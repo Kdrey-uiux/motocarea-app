@@ -15,7 +15,7 @@ export interface SharedSettingDef {
 export const SHARED_SETTINGS = {
   serviceCatalog: {
     key: 'service_catalog',
-    storageKey: 'motocare_shared_services_catalog_v2',
+    storageKey: 'motocare_shared_services_catalog_v3',
     event: 'motocare_services_updated',
   },
   bayMaintenance: {

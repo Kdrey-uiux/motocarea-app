@@ -6,16 +6,11 @@ import {
   Calendar,
   AlertCircle,
   Loader2,
-  Wrench,
   CheckCircle2,
   Search,
   Plus,
   Bike,
-  Droplets,
-  Settings,
   Activity,
-  Disc,
-  Zap,
   ChevronRight,
   ChevronLeft,
   ChevronDown,
@@ -25,8 +20,6 @@ import {
   Lock,
   MessageSquare,
   XCircle,
-  HelpCircle,
-  Sliders,
   CalendarSync
 } from '../../components/icons';
 import { TabType } from '../../types/dashboard';
@@ -58,7 +51,8 @@ import {
   getSharedServiceCatalog, 
   SERVICE_CATEGORIES, 
   ServiceCategoryKey, 
-  ServiceCategoryOption 
+  ServiceCategoryOption,
+  FREE_WITH_SERVICE,
 } from '../../utils/serviceCatalog';
 import { newTicketCode } from '../../utils/ticketCode';
 
@@ -69,13 +63,9 @@ export interface ServicePackageOption {
   id: string;
   title: string;
   category: ServiceCategoryKey;
-  tag?: string;
   estimatedCost: string;
-  basePriceNum?: number;
-  estimatedDuration: string;
   description: string;
   inclusions: string[];
-  icon: typeof Wrench;
   isDiagnostic?: boolean;
 }
 
@@ -85,18 +75,9 @@ const getActiveServicePackages = (): ServicePackageOption[] => {
     id: s.id,
     title: s.title || s.name,
     category: s.category,
-    tag: s.tag,
-    estimatedCost: s.estimatedCost || s.priceRange || 'Quoted on Inspection',
-    basePriceNum: s.basePrice,
-    estimatedDuration: s.estimatedDuration || s.estimatedTime,
+    estimatedCost: s.estimatedCost || 'Quoted at the shop',
     description: s.description,
     inclusions: s.inclusions || s.checklist || [],
-    icon: (s.isDiagnostic || s.category === 'diagnostic') ? HelpCircle :
-          s.category === 'maintenance' ? Droplets :
-          s.category === 'transmission' ? Settings :
-          s.category === 'engine' ? Activity :
-          s.category === 'brakes' ? Disc :
-          s.category === 'electrical' ? Zap : Sliders,
     isDiagnostic: s.isDiagnostic || s.category === 'diagnostic',
   }));
 };
@@ -970,210 +951,125 @@ export default function BookServiceTab({
             {/* Header Title & Subtitle */}
             <div className="pb-3 sm:pb-4 border-b border-slate-100">
               <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-[-0.02em] leading-snug">
-                Select Motorcycle Service
+                Choose a service
               </h2>
-              <p className="text-xs text-slate-500 font-medium mt-0.5">
-                Choose a service package below, or select our diagnostic assessment if you are unsure of the problem.
+              <p className="text-sm text-slate-500 mt-1">
+                Not sure what's wrong? Pick <strong className="font-semibold text-slate-700">Check-up / Diagnose</strong>.
+                The shop gives the price after checking your motorcycle.
               </p>
             </div>
 
-            {/* Category Navigation Bar: swipes edge to edge on phones (the right edge fades to hint
-                there is more), wraps on larger screens; short labels keep it to one line on desktop */}
-            <div className="pt-0.5">
-              <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1 pt-0.5 no-scrollbar sm:flex-wrap -mx-4 px-4 pr-10 sm:mx-0 sm:px-0 [mask-image:linear-gradient(to_right,black_80%,transparent)] sm:[mask-image:none]">
-                {SERVICE_CATEGORIES.map((cat) => {
-                  const isCatActive = selectedCategory === cat.id;
-                  const count =
-                    cat.id === 'all'
-                      ? servicePackages.length
-                      : servicePackages.filter((p) => p.category === cat.id).length;
-
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setSelectedCategory(cat.id)}
-                      className={`px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all shrink-0 cursor-pointer flex items-center gap-1.5 active:scale-95 border ${
-                        isCatActive
-                          ? 'bg-orange-50 text-orange-700 border-orange-200'
-                          : cat.id === 'diagnostic'
-                          ? 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200/90'
-                          : 'bg-white hover:bg-slate-50 text-slate-600 border-slate-200'
-                      }`}
-                    >
-                      {cat.id === 'diagnostic' && (
-                        <HelpCircle className={`w-3.5 h-3.5 shrink-0 ${isCatActive ? 'text-orange-500' : 'text-amber-600'}`} />
-                      )}
-                      <span>{cat.shortLabel}</span>
-                      <span
-                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none tabular-nums ${
-                          isCatActive
-                            ? 'bg-orange-500 text-white'
-                            : cat.id === 'diagnostic'
-                            ? 'bg-amber-200/80 text-amber-950'
-                            : 'bg-slate-200 text-slate-600'
-                        }`}
-                      >
-                        {count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+            {/* Category filter: swipes on phones, wraps on larger screens */}
+            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1 no-scrollbar sm:flex-wrap -mx-4 px-4 pr-10 sm:mx-0 sm:px-0 [mask-image:linear-gradient(to_right,black_80%,transparent)] sm:[mask-image:none]">
+              {SERVICE_CATEGORIES.map((cat) => {
+                const isCatActive = selectedCategory === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setSelectedCategory(cat.id)}
+                    aria-pressed={isCatActive}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition shrink-0 cursor-pointer border ${
+                      isCatActive
+                        ? 'bg-orange-500 text-white border-orange-500'
+                        : 'bg-white hover:bg-slate-50 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {cat.shortLabel}
+                  </button>
+                );
+              })}
             </div>
 
-            {/* Service Packages Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-4">
+            {/* Service list: name + one line; "What's included" only where the shop lists it */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
               {filteredPackages.map((pkg) => {
                 const isSelected = serviceType === pkg.id;
                 const isExpanded = expandedPackageId === pkg.id;
-                const Icon = pkg.icon;
+                const hasList = pkg.inclusions.length > 0;
+                const choose = () => {
+                  setServiceType(pkg.id);
+                  if (errorMsg) setErrorMsg(null);
+                };
 
                 return (
                   <div
                     key={pkg.id}
-                    onClick={() => {
-                      setServiceType(pkg.id);
-                      if (errorMsg) setErrorMsg(null);
+                    role="radio"
+                    aria-checked={isSelected}
+                    tabIndex={0}
+                    onClick={choose}
+                    onKeyDown={(e) => {
+                      if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                        e.preventDefault();
+                        choose();
+                      }
                     }}
-                    className={`p-3 sm:p-5 rounded-2xl border cursor-pointer transition-all flex flex-col justify-between ${
+                    className={`p-3.5 sm:p-4 rounded-2xl border cursor-pointer transition ${
                       isSelected
-                        ? pkg.isDiagnostic
-                          ? 'border-amber-500 bg-amber-50/20 card-elevated ring-2 ring-amber-500/20'
-                          : 'border-orange-500 bg-orange-50/30 card-elevated ring-2 ring-orange-500/20'
-                        : 'border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/50'
+                        ? 'border-orange-500 bg-orange-50/40 ring-2 ring-orange-500/15'
+                        : 'border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/60'
                     }`}
                   >
-                    <div className="space-y-1.5 md:space-y-3">
-                      {/* Top Header Row (Mobile-responsive with title wrap and pinned radio) */}
-                      <div className="flex items-start justify-between gap-2.5 sm:gap-3">
-                        <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 flex-1">
-                          <div
-                            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
-                              isSelected
-                                ? pkg.isDiagnostic
-                                  ? 'bg-amber-500 text-white shadow-xs'
-                                  : 'bg-orange-500 text-white shadow-xs'
-                                : 'bg-slate-100 text-slate-700'
-                            }`}
+                    <div className="flex items-start gap-3">
+                      <span
+                        className={`mt-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition ${
+                          isSelected ? 'border-orange-500' : 'border-slate-300'
+                        }`}
+                        aria-hidden="true"
+                      >
+                        {isSelected && <span className="w-2.5 h-2.5 rounded-full bg-orange-500" />}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="font-semibold text-sm text-slate-900 leading-snug">{pkg.title}</h3>
+                        <p className="text-xs sm:text-[13px] text-slate-500 leading-relaxed mt-0.5">{pkg.description}</p>
+
+                        {hasList && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setExpandedPackageId(isExpanded ? null : pkg.id);
+                            }}
+                            aria-expanded={isExpanded}
+                            className="mt-1.5 text-xs font-semibold text-orange-600 hover:text-orange-700 flex items-center gap-0.5 cursor-pointer py-1 -my-1"
                           >
-                            <Icon className="w-5 h-5" />
-                          </div>
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <h3 className="font-bold text-sm text-slate-900 leading-snug">
-                              {pkg.title}
-                            </h3>
+                            <span>{isExpanded ? 'Hide' : "What's included"}</span>
+                            {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                          </button>
+                        )}
 
-                            {/* Tag badge, with the details toggle beside it on phones */}
-                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                              {pkg.tag && (
-                                <span
-                                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border inline-block ${
-                                    pkg.isDiagnostic
-                                      ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                      : 'bg-slate-100 text-slate-600 border-slate-200'
-                                  }`}
-                                >
-                                  {pkg.tag}
-                                </span>
-                              )}
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setExpandedPackageId(isExpanded ? null : pkg.id);
-                                }}
-                                aria-expanded={isExpanded}
-                                className="md:hidden text-xs font-semibold text-orange-600 hover:text-orange-700 flex items-center gap-0.5 cursor-pointer transition py-1.5 -my-1.5"
-                              >
-                                <span>{isExpanded ? 'Hide details' : "What's included"}</span>
-                                {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
+                        {hasList && isExpanded && (
+                          <ul className="mt-2 pt-2 border-t border-slate-100 space-y-1 text-xs text-slate-600 list-disc pl-4 marker:text-slate-300">
+                            {pkg.inclusions.map((inc, i) => (
+                              <li key={i}>{inc}</li>
+                            ))}
+                          </ul>
+                        )}
 
-                        {/* Right: Radio Selector */}
-                        <div className="flex items-center shrink-0 mt-0.5">
-                          <div
-                            className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-all ${
-                              isSelected
-                                ? pkg.isDiagnostic
-                                  ? 'border-amber-500 bg-amber-500 text-white'
-                                  : 'border-orange-500 bg-orange-500 text-white'
-                                : 'border-slate-300 bg-white hover:border-slate-400'
-                            }`}
-                          >
-                            {isSelected && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* --- MOBILE ACCORDION (md:hidden): details open below the header --- */}
-                      {isExpanded && (
-                          <div className="md:hidden space-y-2.5 pt-2.5 border-t border-slate-100 animate-in fade-in duration-150">
-                            <p className="text-xs text-slate-500 leading-relaxed">{pkg.description}</p>
-
-                            <div className="space-y-1 text-xs">
-                              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                                Included Services & Checks
-                              </span>
-                              {pkg.inclusions.map((inc, i) => (
-                                <div key={i} className="flex items-start gap-2 text-slate-600 text-[11px] leading-tight">
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                                  <span>{inc}</span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                      )}
-
-                      {/* --- DESKTOP VIEW (Always visible on md: and above) --- */}
-                      <div className="hidden md:block space-y-3">
-                        <p className="text-xs text-slate-500 leading-relaxed">{pkg.description}</p>
-
-                        <div className="space-y-1.5 pt-2 border-t border-slate-100 text-xs">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                            Included Services & Checks
-                          </span>
-                          {pkg.inclusions.map((inc, i) => (
-                            <div key={i} className="flex items-center gap-2 text-slate-600 text-[11px]">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                              <span>{inc}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Diagnostic Assessment Reassurance Notice (clean 2-line box when Diagnostic is selected) */}
-                      {pkg.isDiagnostic && isSelected && (
-                        <div className="mt-2.5 p-3 rounded-xl bg-amber-50/80 border border-amber-200/90 flex items-start gap-2.5 text-xs animate-in fade-in duration-150">
-                          <HelpCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                          <div className="text-amber-950 text-[11px] leading-relaxed">
-                            <strong className="font-bold block text-amber-950 mb-0.5">
-                              Senior Mechanic Diagnostic Assessment
-                            </strong>
-                            Our technicians will perform a comprehensive physical and computer inspection upon arrival. You can specify observed symptoms in Step 2.
-                          </div>
-                        </div>
-                      )}
+                        {pkg.isDiagnostic && isSelected && (
+                          <p className="mt-2 text-xs text-slate-600 leading-relaxed">
+                            Tell us what you notice (sounds, leaks, hard to start) in the next step.
+                          </p>
+                        )}
                       </div>
                     </div>
-                  );
-                })}
-              </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <p className="text-xs text-slate-500">{FREE_WITH_SERVICE}</p>
 
             {/* Step 1 Footer Action */}
-            <div className="flex flex-col sm:flex-row items-center justify-between pt-5 sm:pt-6 mt-4 sm:mt-6 border-t border-slate-100 gap-3 sm:pr-36">
+            <div className="flex flex-col sm:flex-row items-center justify-between pt-5 border-t border-slate-100 gap-3">
               <div className="text-xs text-slate-500 text-center sm:text-left">
                 {selectedPackage ? (
                   <>
                     Selected: <strong className="text-slate-900">{selectedPackage.title}</strong>
                   </>
                 ) : (
-                  <span className="text-slate-400 font-medium">
-                    Please tap a service package above to select
-                  </span>
+                  <span className="text-slate-400 font-medium">Tap a service to choose it</span>
                 )}
               </div>
 
@@ -1187,7 +1083,7 @@ export default function BookServiceTab({
                     : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-80'
                 }`}
               >
-                <span>{serviceType ? 'Continue to Vehicle Details' : 'Choose a Service Package'}</span>
+                <span>{serviceType ? 'Next: your motorcycle' : 'Choose a service'}</span>
                 {serviceType && <ChevronRight className="w-4 h-4" />}
               </button>
             </div>
@@ -1960,9 +1856,8 @@ export default function BookServiceTab({
               <div className="pt-3 border-t border-slate-200/70">
                 <strong className="text-slate-900 font-semibold block">About payment</strong>
                 <p className="text-xs sm:text-[13px] text-slate-600 leading-relaxed mt-1">
-                  Prices shown are estimates. The shop gives the final amount after checking your motorcycle, and asks
-                  you first before adding any parts. You pay in cash at the counter when you pick it up, and get your
-                  receipt there.
+                  The shop gives the price after checking your motorcycle, and asks you first before adding any parts.
+                  You pay in cash at the counter when you pick it up, and get your receipt there.
                 </p>
               </div>
             </div>

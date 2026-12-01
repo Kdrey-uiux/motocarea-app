@@ -47,7 +47,7 @@ export default function InternalServicesTab({
 
   // Form states
   const [formName, setFormName] = useState('');
-  const [formCategory, setFormCategory] = useState<ServiceCategoryKey>('maintenance');
+  const [formCategory, setFormCategory] = useState<ServiceCategoryKey>('quick');
   const [formTag, setFormTag] = useState('');
   const [formTime, setFormTime] = useState('');
   const [formBay, setFormBay] = useState('');
@@ -67,7 +67,7 @@ export default function InternalServicesTab({
     setEditingService(srv);
     setIsAddingNew(false);
     setFormName(srv.name || srv.title);
-    setFormCategory(srv.category || 'maintenance');
+    setFormCategory(srv.category || 'quick');
     setFormTag(srv.tag || '');
     setFormTime(srv.estimatedTime || srv.estimatedDuration);
     setFormBay(srv.recommendedBay || '');
@@ -79,7 +79,7 @@ export default function InternalServicesTab({
     setEditingService(null);
     setIsAddingNew(true);
     setFormName('');
-    setFormCategory('maintenance');
+    setFormCategory('quick');
     setFormTag('');
     setFormTime('30 - 45 mins');
     setFormBay('');
