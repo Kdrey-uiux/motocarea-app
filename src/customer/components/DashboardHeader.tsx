@@ -233,6 +233,7 @@ export default function DashboardHeader({
         {/* Left: Brand Logo & Mobile Toggle */}
         <div className="flex items-center gap-3">
           <button
+            id="tour-menu-button"
             type="button"
             onClick={handleToggle}
             className="p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer md:hidden"
@@ -320,7 +321,7 @@ export default function DashboardHeader({
               title="User guide"
               aria-label="User guide"
             >
-              <BookOpen className="w-4 h-4 text-orange-500 shrink-0" />
+              <BookOpen className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline">Guide</span>
             </button>
           )}

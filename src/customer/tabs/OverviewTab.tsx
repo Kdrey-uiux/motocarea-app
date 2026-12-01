@@ -6,7 +6,6 @@ import { ServiceTicket, Motorcycle, UserProfile } from '../../types/dashboard';
 import {
   Wrench,
   Plus,
-  Radio,
   Clock,
   Bike,
   Info,
@@ -23,6 +22,7 @@ import { useShopInfo } from '../../utils/shopInfo';
 import MechanicAvatar from '../../components/MechanicAvatar';
 import { mechanicPhotoKey, useMyMechanicPhotos } from '../../lib/mechanicPhotos';
 import { getTicketDisplayDate } from '../../utils/ticketDates';
+import { parseTicketNotes } from '../../utils/ticketNotesParser';
 import {
   getNextService,
   formatServiceDate,
@@ -31,6 +31,40 @@ import {
   NEXT_SERVICE_BADGE,
   PMS_INTERVAL_MONTHS,
 } from '../../utils/serviceSchedule';
+
+type BikeState = 'idle' | 'waiting' | 'booked' | 'in_shop' | 'ready';
+
+function todayKey(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Where the rider's motorcycle is right now (same rule the shop console uses for "not here yet") */
+function bikeStateOf(ticket: ServiceTicket | null): BikeState {
+  if (!ticket) return 'idle';
+  if (ticket.status === 'READY_FOR_PICKUP') return 'ready';
+  const notes = ticket.notes || '';
+  if (ticket.status === 'PENDING_CONFIRMATION' || notes.includes('[BOOKING:PENDING_CONFIRMATION]')) return 'waiting';
+  const checkedIn = notes.includes('[CHECKED_IN') || notes.includes('[LATE_CHECKIN_OVERRIDE');
+  if (!checkedIn && (notes.includes('[BOOKING:PENDING_DROPOFF]') || (ticket.dropoff_date && ticket.dropoff_date > todayKey()))) {
+    return 'booked';
+  }
+  return 'in_shop';
+}
+
+/** "2026-12-03" -> "Thu, Dec 3" (read as a local calendar day) */
+function formatDropoffDay(dateKey?: string): string {
+  const parts = (dateKey || '').split('-').map((p) => parseInt(p, 10));
+  if (parts.length !== 3 || parts.some(isNaN)) return '';
+  const date = new Date(parts[0], parts[1] - 1, parts[2]);
+  if (dateKey === todayKey()) return 'today';
+  return date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+/** "08:00 AM - 10:00 AM" -> "8:00 AM – 10:00 AM" */
+function formatWindow(window: string): string {
+  return window.replace(/\b0(\d:)/g, '$1').replace(/\s*-\s*/, ' – ');
+}
 
 interface OverviewTabProps {
   userProfile?: UserProfile | null;
@@ -82,6 +116,37 @@ export default function OverviewTab({
     (activeTicket?.motorcycle_id && motorcycles.find((b) => b.id === activeTicket.motorcycle_id)) || primaryBike;
   const nextService = scheduleBike ? getNextService(scheduleBike, serviceHistory) : null;
   const primaryNextService = primaryBike ? getNextService(primaryBike, serviceHistory) : null;
+
+  // "Your motorcycle" card: one plain line about where the motorcycle is
+  const bikeState = bikeStateOf(activeTicket);
+  const bikeStatus = (() => {
+    const arrival = activeTicket ? parseTicketNotes(activeTicket.notes).arrivalWindow : '';
+    const day = formatDropoffDay(activeTicket?.dropoff_date);
+    const dropoff = [day ? day.charAt(0).toUpperCase() + day.slice(1) : '', arrival ? formatWindow(arrival) : '']
+      .filter(Boolean)
+      .join(', ');
+    const service = activeTicket?.service_type || '—';
+    switch (bikeState) {
+      case 'waiting':
+        return { label: 'Waiting for approval', tone: 'text-slate-700', secondLabel: 'Drop-off', secondValue: dropoff || '—' };
+      case 'booked':
+        return { label: 'Booked', tone: 'text-orange-600', secondLabel: 'Drop-off', secondValue: dropoff || '—' };
+      case 'in_shop':
+        return { label: 'Being repaired', tone: 'text-orange-600', secondLabel: 'Service', secondValue: service };
+      case 'ready':
+        return { label: 'Ready for pickup', tone: 'text-emerald-600', secondLabel: 'Service', secondValue: service };
+      default:
+        return { label: 'Not in the shop', tone: 'text-slate-700', secondLabel: '', secondValue: '' };
+    }
+  })();
+
+  // Most recent finished job, for the "Last service" line
+  const lastServiceLabel = (() => {
+    const done = (serviceHistory || []).filter((t) => t.status === 'COMPLETED');
+    if (done.length === 0) return 'None yet';
+    const latest = done.reduce((a, b) => (getTicketDisplayDate(b) > getTicketDisplayDate(a) ? b : a));
+    return getTicketDisplayDate(latest).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  })();
 
   const isReady = activeTicket?.status === 'READY_FOR_PICKUP';
   const isPending =
@@ -471,64 +536,58 @@ export default function OverviewTab({
         viewport={{ once: true, margin: '0px 0px -10% 0px' }}
         transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
       >
-        {/* Card 1: Active Service Unit / Motorcycle Bay Pass */}
+        {/* Card 1: the rider's motorcycle and where it is right now */}
         <div className="lg:col-span-5 bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] p-4 sm:p-5 card-elevated flex flex-col justify-between space-y-3.5">
           <div>
-            <h3 className="text-sm font-bold text-slate-900">
-              {activeTicket ? 'Active Service Unit' : 'Primary Motorcycle'}
-            </h3>
-            <p className="text-xs text-slate-400">
-              {activeTicket ? 'Vehicle currently in repair' : 'Registered in garage fleet'}
-            </p>
+            <h3 className="text-sm font-bold text-slate-900">Your motorcycle</h3>
+            <p className="text-xs text-slate-400">{activeTicket ? 'Booked for service' : 'Saved in your account'}</p>
           </div>
 
-          {/* Digital Motorcycle Garage Card */}
-          <div
-            className={`rounded-2xl p-5 text-white shadow-md relative overflow-hidden space-y-3.5 ${
-              activeTicket
-                ? 'bg-gradient-to-br from-[#ea580c] via-[#b45309] to-[#111827]'
-                : 'bg-gradient-to-br from-[#065f46] via-[#134e4a] to-[#020617]'
-            }`}
-          >
-            <div className="flex items-center justify-between relative z-10">
-              <span className="text-xs font-bold tracking-wider uppercase text-white/90 flex items-center gap-1.5 whitespace-nowrap">
+          {/* Orange motorcycle card (fixed colours so it looks the same in light and dark mode) */}
+          <div className="rounded-2xl p-4 sm:p-5 text-white shadow-md shadow-orange-500/20 relative overflow-hidden space-y-3.5 bg-gradient-to-br from-[#fb923c] via-[#f97316] to-[#c2410c]">
+            <Bike
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-5 -bottom-7 w-36 h-36 text-white/10"
+              strokeWidth={1.25}
+            />
+
+            <div className="flex items-center justify-between gap-2 relative z-10">
+              <span className="text-xs font-bold tracking-wider uppercase text-white flex items-center gap-1.5 whitespace-nowrap">
                 <Bike className="w-4 h-4" />
-                {activeTicket ? 'Service Bay Pass' : 'Garage Vehicle Pass'}
+                MotoCare
               </span>
-              {activeTicket ? (
-                <Radio className="w-4 h-4 text-white/80 rotate-90" />
-              ) : (
-                <span className="text-[10px] bg-white/20 backdrop-blur-xs px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider text-emerald-100 border border-white/20 whitespace-nowrap">
-                  {primaryBike?.year_model ? `${primaryBike.year_model} Model` : 'Garage Unit'}
+              {scheduleBike?.year_model && (
+                <span className="text-[10px] bg-white/20 px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider text-white border border-white/25 whitespace-nowrap">
+                  {scheduleBike.year_model} model
                 </span>
               )}
             </div>
 
-            <div className="relative z-10 space-y-0.5">
-              <div className="text-[11px] text-white/80 font-medium uppercase tracking-wide">
+            <div className="relative z-10 space-y-0.5 min-w-0">
+              <div className="text-[11px] text-white/90 font-semibold uppercase tracking-wide break-words">
                 {activeBikeModel}
               </div>
-              <div className="text-2xl sm:text-3xl font-bold tracking-tight text-white font-mono">
+              <div className="text-2xl sm:text-3xl font-bold tracking-tight text-white font-mono break-all">
                 {activeBikePlate}
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 text-[11px] text-white/90 pt-2.5 border-t border-white/20 relative z-10">
-              <div>
-                <span className="text-white/60 text-[10px] block uppercase tracking-wider">
-                  {activeTicket ? 'Ticket Ref' : 'Odometer'}
+            <div className="grid grid-cols-2 gap-3 text-[11px] text-white pt-2.5 border-t border-white/25 relative z-10">
+              <div className="min-w-0">
+                <span className="text-white/75 text-[10px] block uppercase tracking-wider">
+                  {activeTicket ? 'Ticket code' : 'Odometer'}
                 </span>
-                <span className="font-mono font-bold">
+                <span className="font-mono font-bold truncate block">
                   {activeTicket ? `#${activeTicket.ticket_code}` : primaryBike?.odometer || '—'}
                 </span>
               </div>
-              <div className="text-right">
-                <span className="text-white/60 text-[10px] block uppercase tracking-wider">
-                  {activeTicket ? 'Assigned Bay' : 'Next Due'}
+              <div className="text-right min-w-0">
+                <span className="text-white/75 text-[10px] block uppercase tracking-wider">
+                  {activeTicket ? 'Bay' : 'Next check-up'}
                 </span>
                 <span className="font-bold truncate block">
                   {activeTicket
-                    ? activeTicket.assigned_bay || 'Bay Pending'
+                    ? activeTicket.assigned_bay || 'Not yet'
                     : primaryNextService
                     ? nextServiceShort(primaryNextService)
                     : '—'}
@@ -537,50 +596,32 @@ export default function OverviewTab({
             </div>
           </div>
 
-          {/* Operational Workshop Summary (Eliminates empty white gaps on desktop) */}
+          {/* Summary below the card */}
           <div className="p-3 sm:p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-slate-500 font-medium text-xs">Workshop Bay Status</span>
-              <span
-                className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold flex items-center gap-1 ${
-                  activeTicket
-                    ? isReady
-                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                      : 'bg-orange-50 text-orange-700 border border-orange-200'
-                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                }`}
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" />
-                {activeTicket ? (isReady ? 'Ready for Pickup' : 'Bay In-Progress') : 'Ready for Service'}
-              </span>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-slate-500 font-medium shrink-0">Status</span>
+              {/* Plain coloured text, no badge */}
+              <span className={`font-bold text-right ${bikeStatus.tone}`}>{bikeStatus.label}</span>
             </div>
 
-            <div className="flex items-center justify-between pt-1 border-t border-slate-200/60 text-slate-600">
-              <span className="text-slate-400">
-                {activeTicket ? 'Lead Mechanic' : 'Vehicle Condition'}
-              </span>
+            <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-200/60">
+              <span className="text-slate-400 shrink-0">{activeTicket ? 'Mechanic' : 'Last service'}</span>
               <span className="font-bold text-slate-800 flex items-center gap-2 min-w-0">
                 {activeTicket?.assigned_mechanic && activeMechanicPhoto && (
                   <MechanicAvatar name={activeTicket.assigned_mechanic} photoUrl={activeMechanicPhoto} size={28} />
                 )}
                 <span className="truncate">
-                  {activeTicket ? (activeTicket.assigned_mechanic || 'Pending Assignment') : (primaryBike?.status || '—')}
+                  {activeTicket ? activeTicket.assigned_mechanic || 'Not assigned yet' : lastServiceLabel}
                 </span>
               </span>
             </div>
 
-            <div className="flex items-center justify-between text-slate-600">
-              <span className="text-slate-400">
-                {activeTicket ? 'Drop-off / Schedule' : 'Next PMS Due'}
-              </span>
-              <span className="font-bold text-slate-800">
-                {activeTicket
-                  ? activeTicket.dropoff_date || activeTicket.estimated_pickup || 'Standard Queue'
-                  : primaryNextService
-                  ? nextServiceShort(primaryNextService)
-                  : '—'}
-              </span>
-            </div>
+            {activeTicket && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-slate-400 shrink-0">{bikeStatus.secondLabel}</span>
+                <span className="font-bold text-slate-800 text-right break-words min-w-0">{bikeStatus.secondValue}</span>
+              </div>
+            )}
           </div>
         </div>
 

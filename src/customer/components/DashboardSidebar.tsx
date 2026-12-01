@@ -211,7 +211,7 @@ export default function DashboardSidebar({
           {/* The logo lives in the header, so the rail starts with the pages */}
           <div className="flex flex-col items-center gap-5 w-full">
             {/* Desktop Navigation Items (Icon-only with Tooltip) */}
-            <nav className="flex flex-col items-center gap-2.5 w-full">
+            <nav id="tour-side-nav" className="flex flex-col items-center gap-2.5 w-full">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = activeTab === item.id;

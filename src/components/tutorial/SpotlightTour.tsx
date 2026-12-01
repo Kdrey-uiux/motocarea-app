@@ -1,142 +1,171 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-import {
-  Compass,
-  Wrench,
-  Calendar,
-  FileText,
-  MessageSquare,
-  Lightbulb,
-  ChevronRight,
-  ChevronLeft,
-  X,
-  CheckCircle2
-} from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import { TabType } from '../../types/dashboard';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
 
-export interface TourStep {
-  id: number;
-  targetSelector: string;
-  requiredTab: TabType;
-  icon: typeof Compass;
-  badge: { en: string; tl: string };
-  title: { en: string; tl: string };
-  description: { en: string; tl: string };
-  tip: { en: string; tl: string };
+type Lang = 'en' | 'tl';
+
+interface TourStep {
+  /** First one that is visible on this screen size wins */
+  targets: string[];
+  tab: TabType;
+  title: Record<Lang, string>;
+  body: Record<Lang, string>;
 }
 
 const TOUR_STEPS: TourStep[] = [
   {
-    id: 1,
-    targetSelector: '#tour-nav-tabs',
-    requiredTab: 'overview',
-    icon: Compass,
-    badge: {
-      en: 'STEP 1 OF 5 • NAVIGATION',
-      tl: 'HAKBANG 1 NG 5 • MENU',
-    },
-    title: {
-      en: 'Main Navigation Menu',
-      tl: 'Pangunahing Menu ng Dashboard',
-    },
-    description: {
-      en: 'Quickly switch between live repair tracking, booking a service slot, and viewing your certified maintenance records.',
-      tl: 'Madaling lumipat sa live repair status, pagpapa-schedule ng serbisyo, at pagtingin sa iyong opisyal na service history.',
-    },
-    tip: {
-      en: 'Tip: Your active repair status stays saved in real-time when switching tabs.',
-      tl: 'Tip: Ligtas at naka-save ang iyong data kahit magpalipat-lipat ka ng tab.',
+    // Wide screens: tabs in the header. Tablets/laptops: left sidebar. Phones: menu button.
+    targets: ['#tour-nav-tabs', '#tour-side-nav', '#tour-menu-button'],
+    tab: 'overview',
+    title: { en: 'Getting around', tl: 'Paglipat ng page' },
+    body: {
+      en: 'Switch between your Dashboard, Book Service and Service Records here.',
+      tl: 'Dito ka lilipat sa Dashboard, Book Service at Service Records.',
     },
   },
   {
-    id: 2,
-    targetSelector: '#tour-active-tracker',
-    requiredTab: 'overview',
-    icon: Wrench,
-    badge: {
-      en: 'STEP 2 OF 5 • LIVE PROGRESS',
-      tl: 'HAKBANG 2 NG 5 • LIVE PROGRESS',
-    },
-    title: {
-      en: 'Live 5-Stage Repair Progress',
-      tl: 'Live 5-Stage Pagsubaybay sa Gawa',
-    },
-    description: {
-      en: 'Watch your motorcycle advance live from Intake → Inspection → Active Repair → Road QA → Ready for Pickup without refreshing.',
-      tl: 'Subaybayan ang motor nang live mula Check-in hanggang Road QA at Pickup nang hindi mo na kailangang mag-refresh.',
-    },
-    tip: {
-      en: 'Tip: Tap any milestone pillar to view the mechanic\'s inspection checklist.',
-      tl: 'Tip: Pindutin ang bawat milestone para makita ang eksaktong ginawa ng mekaniko.',
+    targets: ['#tour-active-tracker'],
+    tab: 'overview',
+    title: { en: 'Your repair, step by step', tl: 'Nasaan na ang motor mo' },
+    body: {
+      en: 'While your motorcycle is in the shop, this shows where it is: Intake, Bay Inspection, Repair, Quality Testing, then Ready for Release. It updates on its own.',
+      tl: 'Habang nasa shop ang motor mo, makikita mo rito kung nasaan na ito: Intake, Bay Inspection, Repair, Quality Testing, tapos Ready for Release. Kusa itong nag-a-update.',
     },
   },
   {
-    id: 3,
-    targetSelector: '#tour-booking-packages',
-    requiredTab: 'book',
-    icon: Calendar,
-    badge: {
-      en: 'STEP 3 OF 5 • SERVICE BOOKING',
-      tl: 'HAKBANG 3 NG 5 • PAG-BOOK NG SERBISYO',
-    },
-    title: {
-      en: 'Daily Slots & Service Packages',
-      tl: 'Arawang Slots at Serbisyo',
-    },
-    description: {
-      en: 'Select from our maintenance suites with upfront pricing. We maintain a strict 10-motorcycle daily cap to ensure technician focus.',
-      tl: 'Pumili ng tamang serbisyo na may malinaw na presyo. May 10-motor limit kada araw para tutok at pulido ang asikaso sa motor.',
-    },
-    tip: {
-      en: 'Tip: Reserve the Morning Intake window (8–10 AM) for expedited same-day release.',
-      tl: 'Tip: Piliin ang Morning slot (8–10 AM) para mas maagang makuha ang motor sa parehong araw.',
+    targets: ['#tour-booking-packages'],
+    tab: 'book',
+    title: { en: 'Booking a service', tl: 'Pag-book ng service' },
+    body: {
+      en: 'Pick a service, a drop-off day and an arrival time. Slots per day are limited and we are closed on Sundays. Prices are estimates; you pay cash at the counter.',
+      tl: 'Pumili ng service, araw ng drop-off at oras ng dating. Limitado ang slot kada araw at sarado kami tuwing Linggo. Estimate lang ang presyo; cash sa counter ang bayad.',
     },
   },
   {
-    id: 4,
-    targetSelector: '#tour-records-header',
-    requiredTab: 'history',
-    icon: FileText,
-    badge: {
-      en: 'STEP 4 OF 5 • SERVICE RECORDS',
-      tl: 'HAKBANG 4 NG 5 • OPISYAL NA REKORD',
-    },
-    title: {
-      en: 'Certified Stamped Records',
-      tl: 'Opisyal na Rekord at Tatak ng Talyer',
-    },
-    description: {
-      en: 'Review your complete digital logbook or tap "Request Certified Hardcopy" for an officially stamped document with our workshop dry seal.',
-      tl: 'Nakatala rito ang pinalitang piyesa. Pindutin ang "Request Certified Hardcopy" para humiling ng may opisyal na tatak (dry seal) na papel.',
-    },
-    tip: {
-      en: 'Tip: Stamped service records provide verified proof of maintenance to boost resale value.',
-      tl: 'Tip: Mas mataas maibebenta ang motor kapag may kumpletong rekord at tatak ng regular na maintenance.',
+    targets: ['#tour-records-header'],
+    tab: 'history',
+    title: { en: 'Service records', tl: 'Mga nagawa sa motor mo' },
+    body: {
+      en: 'Every job we have done on your motorcycle is listed here. Need it on paper? Request a printed copy and pick it up at the shop.',
+      tl: 'Nandito ang lahat ng nagawa namin sa motor mo. Kailangan mo ng papel? Mag-request ng printed copy at kunin sa shop.',
     },
   },
   {
-    id: 5,
-    targetSelector: '#tour-helpdesk-chat',
-    requiredTab: 'overview',
-    icon: MessageSquare,
-    badge: {
-      en: 'STEP 5 OF 5 • SUPPORT & CHAT',
-      tl: 'HAKBANG 5 NG 5 • CHAT AT GABAY',
-    },
-    title: {
-      en: 'Workshop Chat & Public Tracking',
-      tl: 'Mensahe sa Mekaniko at Gabay',
-    },
-    description: {
-      en: 'Message our service advisors directly using the chat button, or track your repair anywhere at /track with your Ticket Code (#MC-XXXXXX).',
-      tl: 'Direktang kausapin ang service advisor gamit ang chat button, o i-track ang motor sa /track gamit ang Ticket Code (#MC-XXXXXX).',
-    },
-    tip: {
-      en: 'Tip: You can re-open this guide anytime via the User Guide button in the top menu.',
-      tl: 'Tip: Maaari mong buksan muli ang gabay na ito gamit ang User Guide button sa menu.',
+    targets: ['#tour-helpdesk-chat'],
+    tab: 'overview',
+    title: { en: 'Message the shop', tl: 'Mag-message sa shop' },
+    body: {
+      en: 'Questions about your booking or repair? Chat with us here. You can open this guide again from the Guide button at the top.',
+      tl: 'May tanong sa booking o sa gawa? I-chat mo kami rito. Mabubuksan mo ulit ang guide na ito sa Guide button sa itaas.',
     },
   },
 ];
+
+const UI: Record<Lang, { of: string; back: string; next: string; done: string; close: string; other: string }> = {
+  en: { of: 'of', back: 'Back', next: 'Next', done: 'Done', close: 'Close guide', other: 'Tagalog' },
+  tl: { of: 'sa', back: 'Bumalik', next: 'Susunod', done: 'Tapos na', close: 'Isara ang guide', other: 'English' },
+};
+
+/** Space between the highlighted part and its outline */
+const PAD = 6;
+/** Space between the outline and the card (room for the arrow) */
+const GAP = 14;
+/** Card never touches the screen edge */
+const EDGE = 12;
+const CARD_WIDTH = 360;
+/** Below this width the card sits at the top or bottom of the screen with no arrow */
+const MOBILE_BREAKPOINT = 640;
+
+type Side = 'bottom' | 'top' | 'right' | 'left';
+
+interface Box {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+  radius: number;
+}
+
+interface Placement {
+  top: number;
+  left: number;
+  side: Side | null;
+  /** Arrow position along the card edge, in px */
+  arrow: number;
+}
+
+function isShown(el: Element): el is HTMLElement {
+  if (!(el instanceof HTMLElement)) return false;
+  const rect = el.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) return false;
+  // Collapsed sidebars slide off screen instead of hiding
+  if (rect.right <= 0 || rect.left >= window.innerWidth) return false;
+  const style = window.getComputedStyle(el);
+  return style.visibility !== 'hidden' && style.display !== 'none';
+}
+
+function findTarget(step: TourStep): HTMLElement | null {
+  for (const selector of step.targets) {
+    const el = document.querySelector(selector);
+    if (el && isShown(el)) return el;
+  }
+  return null;
+}
+
+function measure(el: HTMLElement): Box {
+  const rect = el.getBoundingClientRect();
+  const radius = parseFloat(window.getComputedStyle(el).borderTopLeftRadius) || 12;
+  return {
+    top: rect.top - PAD,
+    left: rect.left - PAD,
+    width: rect.width + PAD * 2,
+    height: rect.height + PAD * 2,
+    radius: Math.min(radius + PAD, 32),
+  };
+}
+
+function sameBox(a: Box | null, b: Box | null) {
+  if (!a || !b) return a === b;
+  return (
+    Math.round(a.top) === Math.round(b.top) &&
+    Math.round(a.left) === Math.round(b.left) &&
+    Math.round(a.width) === Math.round(b.width) &&
+    Math.round(a.height) === Math.round(b.height)
+  );
+}
+
+/** Next to the highlighted part: below, above, right, then left; a corner if none fits */
+function place(box: Box, card: { width: number; height: number }, vw: number, vh: number): Placement {
+  const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
+  const centerX = box.left + box.width / 2;
+  const centerY = box.top + box.height / 2;
+  const fitsX = (left: number) => left >= EDGE && left + card.width <= vw - EDGE;
+  const fitsY = (top: number) => top >= EDGE && top + card.height <= vh - EDGE;
+
+  const horizontalLeft = clamp(centerX - card.width / 2, EDGE, vw - card.width - EDGE);
+  const verticalTop = clamp(centerY - card.height / 2, EDGE, vh - card.height - EDGE);
+
+  const options: Placement[] = [
+    { side: 'bottom', top: box.top + box.height + GAP, left: horizontalLeft, arrow: centerX - horizontalLeft },
+    { side: 'top', top: box.top - GAP - card.height, left: horizontalLeft, arrow: centerX - horizontalLeft },
+    { side: 'right', top: verticalTop, left: box.left + box.width + GAP, arrow: centerY - verticalTop },
+    { side: 'left', top: verticalTop, left: box.left - GAP - card.width, arrow: centerY - verticalTop },
+  ];
+
+  for (const option of options) {
+    if (!fitsX(option.left) || !fitsY(option.top)) continue;
+    const edgeLength = option.side === 'bottom' || option.side === 'top' ? card.width : card.height;
+    return { ...option, arrow: clamp(option.arrow, 22, edgeLength - 22) };
+  }
+
+  // Highlighted part fills the screen: bottom-right corner, no arrow
+  return { side: null, top: vh - card.height - EDGE - 72, left: vw - card.width - EDGE - 8, arrow: 0 };
+}
+
+function prefersReducedMotion() {
+  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+}
 
 interface SpotlightTourProps {
   isOpen: boolean;
@@ -146,572 +175,327 @@ interface SpotlightTourProps {
   onTabChange: (tab: TabType) => void;
 }
 
-interface TargetRect {
-  top: number;
-  left: number;
-  width: number;
-  height: number;
-  bottom: number;
-  right: number;
-}
-
-export default function SpotlightTour({
-  isOpen,
-  onClose,
-  userId,
-  activeTab,
-  onTabChange,
-}: SpotlightTourProps) {
-  const [currentStepIdx, setCurrentStepIdx] = useState(0);
-  const [lang, setLang] = useState<'en' | 'tl'>(() => {
+export default function SpotlightTour({ isOpen, onClose, userId, activeTab, onTabChange }: SpotlightTourProps) {
+  const [stepIdx, setStepIdx] = useState(0);
+  const [lang, setLang] = useState<Lang>(() => {
     try {
       return localStorage.getItem('motocare_tour_lang') === 'tl' ? 'tl' : 'en';
     } catch {
       return 'en';
     }
   });
-  const [targetRect, setTargetRect] = useState<TargetRect | null>(null);
-  const [isTransitioning, setIsTransitioning] = useState(false);
-  const [viewport, setViewport] = useState({
+  const [box, setBox] = useState<Box | null>(null);
+  /** False while the tab switches and the page scrolls to the next part */
+  const [settled, setSettled] = useState(false);
+  const [viewport, setViewport] = useState(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 1024,
     height: typeof window !== 'undefined' ? window.innerHeight : 768,
-  });
+  }));
+  const [cardSize, setCardSize] = useState({ width: CARD_WIDTH, height: 190 });
 
-  const mountTimeoutRef = useRef<number | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const nextRef = useRef<HTMLButtonElement>(null);
+  const targetRef = useRef<HTMLElement | null>(null);
 
-  const currentStep = TOUR_STEPS[currentStepIdx];
-  const isFirstStep = currentStepIdx === 0;
-  const isLastStep = currentStepIdx === TOUR_STEPS.length - 1;
+  const step = TOUR_STEPS[stepIdx];
+  const isFirst = stepIdx === 0;
+  const isLast = stepIdx === TOUR_STEPS.length - 1;
+  const text = UI[lang];
+  const isMobile = viewport.width < MOBILE_BREAKPOINT;
 
-
-  const handleToggleLang = (newLang: 'en' | 'tl') => {
-    setLang(newLang);
-    try {
-      localStorage.setItem('motocare_tour_lang', newLang);
-    } catch {
-      // ignore
-    }
-  };
-
-  // Measure target DOM element accurately
-  const measureTarget = useCallback((selector: string) => {
-    let el = document.querySelector(selector);
-    // Mobile fallback if navbar tabs are hidden inside hamburger menu or have 0 width
-    if (selector === '#tour-nav-tabs') {
-      if (!el || (el instanceof HTMLElement && (el.offsetParent === null || el.getBoundingClientRect().width === 0))) {
-        el = document.querySelector('#tour-header-bar');
-      }
-    }
-
-    if (el) {
-      const rect = el.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        setTargetRect({
-          top: rect.top,
-          left: rect.left,
-          width: rect.width,
-          height: rect.height,
-          bottom: rect.bottom,
-          right: rect.right,
-        });
-        return true;
-      }
-    }
-    setTargetRect(null);
-    return false;
-  }, []);
-
-  // Window resize & scroll listeners (immediate measurement on open)
+  // Go to the step's tab, wait for its part to appear, then scroll it into view
   useEffect(() => {
     if (!isOpen) return;
+    targetRef.current = null;
+    if (activeTab !== step.tab) {
+      onTabChange(step.tab);
+    }
 
-    const updateDimensions = () => {
-      if (typeof window === 'undefined') return;
-      setViewport({
-        width: window.innerWidth,
-        height: window.innerHeight,
-      });
-      if (currentStep) {
-        measureTarget(currentStep.targetSelector);
+    let cancelled = false;
+    let tries = 0;
+    let timer: number | undefined;
+
+    const look = () => {
+      if (cancelled) return;
+      const el = findTarget(step);
+      if (!el && tries++ < 30) {
+        timer = window.setTimeout(look, 50);
+        return;
       }
+      targetRef.current = el;
+      if (el) {
+        const behavior: ScrollBehavior = prefersReducedMotion() ? 'auto' : 'smooth';
+        const rect = el.getBoundingClientRect();
+        const header = document.querySelector('#tour-header-bar')?.getBoundingClientRect();
+        const covered = header && window.getComputedStyle(el).position !== 'fixed' && rect.top < header.bottom;
+        if (covered || rect.top < 0 || rect.bottom > window.innerHeight) {
+          el.scrollIntoView({ behavior, block: 'center' });
+        }
+      }
+      timer = window.setTimeout(() => !cancelled && setSettled(true), prefersReducedMotion() ? 0 : 260);
     };
+    look();
 
-    updateDimensions();
-
-    window.addEventListener('resize', updateDimensions, { passive: true });
-    window.addEventListener('scroll', updateDimensions, { passive: true });
     return () => {
-      window.removeEventListener('resize', updateDimensions);
-      window.removeEventListener('scroll', updateDimensions);
+      cancelled = true;
+      if (timer) window.clearTimeout(timer);
     };
-  }, [isOpen, currentStep, measureTarget]);
+    // activeTab is left out on purpose: switching the tab here must not restart the step
+  }, [isOpen, stepIdx]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Navigate to step with calm tab switching and smooth scrolling
-  const navigateToStep = useCallback((stepIdx: number) => {
-    if (stepIdx < 0 || stepIdx >= TOUR_STEPS.length) return;
-    const nextStep = TOUR_STEPS[stepIdx];
-
-    if (mountTimeoutRef.current) {
-      window.clearTimeout(mountTimeoutRef.current);
-      mountTimeoutRef.current = null;
-    }
-
-    setIsTransitioning(true);
-    setCurrentStepIdx(stepIdx);
-
-    if (nextStep.requiredTab !== activeTab) {
-      onTabChange(nextStep.requiredTab);
-      // Wait for tab view to mount in the DOM smoothly
-      mountTimeoutRef.current = window.setTimeout(() => {
-        let el = document.querySelector(nextStep.targetSelector);
-        if (nextStep.targetSelector === '#tour-nav-tabs') {
-          if (!el || (el instanceof HTMLElement && (el.offsetParent === null || el.getBoundingClientRect().width === 0))) {
-            el = document.querySelector('#tour-header-bar');
-          }
-        }
-
-        if (nextStep.targetSelector === '#tour-nav-tabs' || nextStep.targetSelector === '#tour-header-bar') {
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        } else if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
-
-        window.setTimeout(() => {
-          measureTarget(nextStep.targetSelector);
-          setIsTransitioning(false);
-        }, 180);
-      }, 150);
-    } else {
-      let el = document.querySelector(nextStep.targetSelector);
-      if (nextStep.targetSelector === '#tour-nav-tabs') {
-        if (!el || (el instanceof HTMLElement && (el.offsetParent === null || el.getBoundingClientRect().width === 0))) {
-          el = document.querySelector('#tour-header-bar');
-        }
-      }
-
-      if (nextStep.targetSelector === '#tour-nav-tabs' || nextStep.targetSelector === '#tour-header-bar') {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      } else if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-
-      mountTimeoutRef.current = window.setTimeout(() => {
-        measureTarget(nextStep.targetSelector);
-        setIsTransitioning(false);
-      }, 150);
-    }
-  }, [activeTab, onTabChange, measureTarget]);
-
-  // Initial trigger on open (next frame, once the dashboard is painted and measurable)
+  // Follow the highlighted part every frame (scrolling, resizing, content loading in)
   useEffect(() => {
-    const frame = window.requestAnimationFrame(() => {
-      if (isOpen) {
-        navigateToStep(0);
-      } else {
-        setTargetRect(null);
-      }
-    });
-    return () => {
-      window.cancelAnimationFrame(frame);
-      if (mountTimeoutRef.current) {
-        window.clearTimeout(mountTimeoutRef.current);
-        mountTimeoutRef.current = null;
-      }
+    if (!isOpen) return;
+    let frame = 0;
+    const tick = () => {
+      const el = targetRef.current;
+      const next = el && el.isConnected && isShown(el) ? measure(el) : null;
+      setBox((prev) => (sameBox(prev, next) ? prev : next));
+      setViewport((prev) =>
+        prev.width === window.innerWidth && prev.height === window.innerHeight
+          ? prev
+          : { width: window.innerWidth, height: window.innerHeight }
+      );
+      frame = window.requestAnimationFrame(tick);
     };
-  }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+    frame = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(frame);
+  }, [isOpen]);
 
-  const handleDismiss = () => {
+  // Real card size, so it is placed without overlapping
+  useLayoutEffect(() => {
+    const card = cardRef.current;
+    if (!isOpen || !card) return;
+    const read = () => {
+      const width = card.offsetWidth;
+      const height = card.offsetHeight;
+      setCardSize((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
+    };
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [isOpen, isMobile]);
+
+  // Keyboard users land on the main button of each step
+  useEffect(() => {
+    if (isOpen && settled) nextRef.current?.focus({ preventScroll: true });
+  }, [isOpen, settled, stepIdx]);
+
+  const finish = useCallback(() => {
     try {
-      const storageKey = userId ? `motocare_tour_seen_${userId}` : 'motocare_tour_seen_guest';
-      localStorage.setItem(storageKey, 'true');
+      localStorage.setItem(userId ? `motocare_tour_seen_${userId}` : 'motocare_tour_seen_guest', 'true');
       localStorage.setItem('motocare_tour_seen', 'true');
     } catch {
-      // ignore
+      // Private window: the tour may show again next time
     }
+    // The next opening (Guide button) starts at step 1
+    setStepIdx(0);
+    setSettled(false);
     onClose();
-  };
+  }, [userId, onClose]);
 
-  const handleNext = () => {
-    if (isTransitioning) return;
-    if (!isLastStep) {
-      navigateToStep(currentStepIdx + 1);
-    } else {
-      handleDismiss();
+  const goNext = useCallback(() => {
+    if (!settled) return;
+    if (isLast) finish();
+    else {
+      setSettled(false);
+      setStepIdx((i) => i + 1);
     }
-  };
+  }, [settled, isLast, finish]);
 
-  const handlePrev = () => {
-    if (isTransitioning) return;
-    if (!isFirstStep) {
-      navigateToStep(currentStepIdx - 1);
-    }
-  };
+  const goBack = useCallback(() => {
+    if (!settled || isFirst) return;
+    setSettled(false);
+    setStepIdx((i) => i - 1);
+  }, [settled, isFirst]);
 
-  // Keyboard navigation
   useEffect(() => {
     if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        handleDismiss();
-      } else if (e.key === 'ArrowRight' && !isTransitioning) {
-        handleNext();
-      } else if (e.key === 'ArrowLeft' && !isTransitioning) {
-        handlePrev();
-      }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') finish();
+      else if (e.key === 'ArrowRight') goNext();
+      else if (e.key === 'ArrowLeft') goBack();
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isTransitioning, currentStepIdx]); // eslint-disable-line react-hooks/exhaustive-deps
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, finish, goNext, goBack]);
+
+  const switchLang = () => {
+    const next: Lang = lang === 'en' ? 'tl' : 'en';
+    setLang(next);
+    try {
+      localStorage.setItem('motocare_tour_lang', next);
+    } catch {
+      // ignore
+    }
+  };
 
   if (!isOpen) return null;
 
-  const StepIcon = currentStep.icon;
-  const isMobile = viewport.width < 768;
+  const visibleBox = settled ? box : null;
+  const placement = visibleBox && !isMobile ? place(visibleBox, cardSize, viewport.width, viewport.height) : null;
+  // Phones: card at the bottom, or at the top when the highlighted part is low on the screen
+  const mobileAtTop = isMobile && visibleBox ? visibleBox.top + visibleBox.height / 2 > viewport.height / 2 : false;
+  const progress = ((stepIdx + 1) / TOUR_STEPS.length) * 100;
 
-  // Anti-clipping dynamic placement for mobile & desktop
-  const targetCenterY = targetRect ? targetRect.top + targetRect.height / 2 : viewport.height / 2;
-  const isTargetInLowerHalf = targetCenterY > viewport.height / 2;
-
-  // Multi-Directional Anti-Collision Placement Engine for Desktop / Tablet
-  const getDesktopStyle = (): React.CSSProperties => {
-    // Mobile screens strictly use pure CSS classes (inset-x-3 etc.), NO inline positioning!
-    if (!targetRect || isMobile) return {};
-
-    const cardWidth = Math.min(390, viewport.width - 32);
-    const cardEstHeight = 245;
-    const gap = 16;
-    const padding = 16;
-
-    const clampX = (val: number) => Math.max(padding, Math.min(val, viewport.width - cardWidth - padding));
-    const clampY = (val: number) => Math.max(padding, Math.min(val, viewport.height - cardEstHeight - padding));
-
-    interface PositionCandidate {
-      name: string;
-      left: number;
-      top: number;
-    }
-
-    // Directional candidates around target
-    const candidates: PositionCandidate[] = [
-      // 1. To the Left of target (Center vertically)
-      {
-        name: 'left-center',
-        left: targetRect.left - cardWidth - gap,
-        top: clampY(targetRect.top + targetRect.height / 2 - cardEstHeight / 2),
-      },
-      // 2. To the Right of target (Center vertically)
-      {
-        name: 'right-center',
-        left: targetRect.right + gap,
-        top: clampY(targetRect.top + targetRect.height / 2 - cardEstHeight / 2),
-      },
-      // 3. Below target (Center horizontally)
-      {
-        name: 'bottom-center',
-        left: clampX(targetRect.left + targetRect.width / 2 - cardWidth / 2),
-        top: targetRect.bottom + gap,
-      },
-      // 4. Above target (Center horizontally)
-      {
-        name: 'top-center',
-        left: clampX(targetRect.left + targetRect.width / 2 - cardWidth / 2),
-        top: targetRect.top - cardEstHeight - gap,
-      },
-      // 5. To the Left of target (Top aligned)
-      {
-        name: 'left-top',
-        left: targetRect.left - cardWidth - gap,
-        top: clampY(targetRect.top),
-      },
-      // 6. To the Right of target (Top aligned)
-      {
-        name: 'right-top',
-        left: targetRect.right + gap,
-        top: clampY(targetRect.top),
-      },
-      // 7. Below target (Right aligned)
-      {
-        name: 'bottom-right',
-        left: clampX(targetRect.right - cardWidth),
-        top: targetRect.bottom + gap,
-      },
-      // 8. Above target (Right aligned)
-      {
-        name: 'top-right',
-        left: clampX(targetRect.right - cardWidth),
-        top: targetRect.top - cardEstHeight - gap,
-      },
-      // 9. Floating Bottom-Right Corner (Safe fallback for huge screen-filling containers)
-      {
-        name: 'viewport-bottom-right',
-        left: viewport.width - cardWidth - padding - 8,
-        top: viewport.height - cardEstHeight - padding - 8,
-      },
-      // 10. Floating Top-Right Corner (Safe fallback)
-      {
-        name: 'viewport-top-right',
-        left: viewport.width - cardWidth - padding - 8,
-        top: padding + 60,
-      },
-    ];
-
-    // Helper to calculate overlap area with target
-    const getOverlap = (candLeft: number, candTop: number) => {
-      const cRight = candLeft + cardWidth;
-      const cBottom = candTop + cardEstHeight;
-      const xOverlap = Math.max(0, Math.min(cRight, targetRect.right) - Math.max(candLeft, targetRect.left));
-      const yOverlap = Math.max(0, Math.min(cBottom, targetRect.bottom) - Math.max(candTop, targetRect.top));
-      return xOverlap * yOverlap;
-    };
-
-    // Helper to test if completely within viewport
-    const isInsideViewport = (candLeft: number, candTop: number) => {
-      return (
-        candLeft >= padding - 1 &&
-        candLeft + cardWidth <= viewport.width - padding + 1 &&
-        candTop >= padding - 1 &&
-        candTop + cardEstHeight <= viewport.height - padding + 1
-      );
-    };
-
-    // 1st priority: Find candidates with ZERO overlap that fit completely in viewport
-    const zeroOverlapCandidates = candidates.filter(
-      (c) => isInsideViewport(c.left, c.top) && getOverlap(c.left, c.top) === 0
-    );
-
-    let chosenLeft: number;
-    let chosenTop: number;
-
-    if (zeroOverlapCandidates.length > 0) {
-      chosenLeft = zeroOverlapCandidates[0].left;
-      chosenTop = zeroOverlapCandidates[0].top;
-    } else {
-      // 2nd priority: Find candidate that strictly minimizes overlap with target
-      let best = candidates[0];
-      let minOverlap = Infinity;
-      for (const c of candidates) {
-        const clampedL = clampX(c.left);
-        const clampedT = clampY(c.top);
-        const overlap = getOverlap(clampedL, clampedT);
-        if (overlap < minOverlap) {
-          minOverlap = overlap;
-          best = { name: c.name, left: clampedL, top: clampedT };
-        }
-      }
-      chosenLeft = clampX(best.left);
-      chosenTop = clampY(best.top);
-    }
-
-    return {
-      top: `${chosenTop}px`,
-      left: `${chosenLeft}px`,
-      width: `${cardWidth}px`,
-    };
-  };
+  const cardPosition = isMobile
+    ? mobileAtTop
+      ? 'top-3 inset-x-3'
+      : 'bottom-3 inset-x-3'
+    : '';
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden select-none pointer-events-auto font-sans">
+    <div className="fixed inset-0 z-50 select-none">
       <ScrollLock />
-      {/* 1. Calm, Eye-Friendly Backdrop Mask (Soft Slate, No Blinking) */}
-      <svg
-        className={`fixed inset-0 w-full h-full pointer-events-none transition-opacity duration-300 ${
-          isTransitioning ? 'opacity-30' : 'opacity-100'
-        }`}
-        style={{ width: '100vw', height: '100vh' }}
-      >
+
+      {/* Dim everything except the highlighted part */}
+      <svg className="fixed inset-0 w-full h-full" aria-hidden="true">
         <defs>
-          <mask id="motocare-spotlight-mask">
-            <rect x="0" y="0" width="100%" height="100%" fill="white" />
-            {targetRect && (
+          <mask id="motocare-tour-mask">
+            <rect width="100%" height="100%" fill="white" />
+            {visibleBox && (
               <rect
-                x={Math.max(0, targetRect.left - 6)}
-                y={Math.max(0, targetRect.top - 6)}
-                width={targetRect.width + 12}
-                height={targetRect.height + 12}
-                rx="20"
-                ry="20"
+                x={visibleBox.left}
+                y={visibleBox.top}
+                width={visibleBox.width}
+                height={visibleBox.height}
+                rx={visibleBox.radius}
                 fill="black"
               />
             )}
           </mask>
         </defs>
+        {/* Plain black (no blue tint); darker in dark mode so the highlighted part still stands out */}
         <rect
-          x="0"
-          y="0"
           width="100%"
           height="100%"
-          fill="rgba(15, 23, 42, 0.58)"
-          mask="url(#motocare-spotlight-mask)"
+          className="fill-black/55 dark:fill-black/70"
+          mask="url(#motocare-tour-mask)"
         />
       </svg>
 
-      {/* 2. Smooth Element Highlight Focus Ring */}
-      {targetRect && (
+      {visibleBox && (
         <div
-          className={`fixed pointer-events-none transition-all duration-300 ease-out z-50 rounded-2xl sm:rounded-3xl border-2 border-orange-500 shadow-[0_0_0_4px_rgba(249,115,22,0.25)] ${
-            isTransitioning ? 'opacity-0 scale-95' : 'opacity-100 scale-100'
-          }`}
+          // Softer outline in dark mode so it doesn't glare
+          className="fixed pointer-events-none ring-2 ring-white/85 dark:ring-white/50 motion-safe:transition-all motion-safe:duration-200"
           style={{
-            top: `${Math.max(0, targetRect.top - 6)}px`,
-            left: `${Math.max(0, targetRect.left - 6)}px`,
-            width: `${targetRect.width + 12}px`,
-            height: `${targetRect.height + 12}px`,
+            top: visibleBox.top,
+            left: visibleBox.left,
+            width: visibleBox.width,
+            height: visibleBox.height,
+            borderRadius: visibleBox.radius,
           }}
+          aria-hidden="true"
         />
       )}
 
-      {/* 3. Streamlined, Compact Guide Card (Guaranteed Zero Clipping on Any Screen) */}
       <div
-        className={`fixed z-[60] transition-all duration-200 ease-out box-border ${
-          isTransitioning ? 'opacity-0 translate-y-2' : 'opacity-100 translate-y-0'
-        } ${
-          isMobile
-            ? isTargetInLowerHalf
-              ? 'top-4 inset-x-3 w-auto max-w-[calc(100vw-24px)]'
-              : 'bottom-4 inset-x-3 w-auto max-w-[calc(100vw-24px)]'
-            : 'w-[420px] max-w-[calc(100vw-32px)]'
+        ref={cardRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="motocare-tour-title"
+        aria-describedby="motocare-tour-body"
+        className={`fixed z-[60] select-text motion-safe:transition-opacity motion-safe:duration-150 ${cardPosition} ${
+          settled ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
-        style={!isMobile ? getDesktopStyle() : undefined}
+        style={
+          isMobile
+            ? undefined
+            : placement
+              ? { top: placement.top, left: placement.left, width: CARD_WIDTH }
+              : { top: '50%', left: '50%', width: CARD_WIDTH, transform: 'translate(-50%, -50%)' }
+        }
       >
-        <div className="bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl sm:rounded-3xl shadow-2xl p-4 sm:p-5 flex flex-col space-y-2.5 max-h-[85vh] sm:max-h-[300px] overflow-y-auto">
-          
-          {/* Header Row: Badge, Language Toggle (EN/TL), and Close Button */}
-          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2 shrink-0">
-            <span className="text-[10px] font-extrabold tracking-wider text-orange-600 bg-orange-50 border border-orange-200/80 px-2.5 py-0.5 rounded-full uppercase">
-              {currentStep.badge[lang]}
-            </span>
+        <div className="relative bg-white border border-slate-200 rounded-2xl shadow-2xl">
+          {placement?.side && <Arrow side={placement.side} offset={placement.arrow} />}
 
-            <div className="flex items-center gap-1.5">
-              {/* Language Switcher */}
-              <div className="flex items-center bg-slate-100 p-0.5 rounded-full border border-slate-200/60 text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() => handleToggleLang('en')}
-                  className={`px-2 py-0.5 rounded-full transition-all text-[10px] cursor-pointer ${
-                    lang === 'en'
-                      ? 'bg-orange-500 text-white shadow-xs font-bold'
-                      : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                  title="Switch to English"
-                >
-                  EN
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleToggleLang('tl')}
-                  className={`px-2 py-0.5 rounded-full transition-all text-[10px] cursor-pointer ${
-                    lang === 'tl'
-                      ? 'bg-orange-500 text-white shadow-xs font-bold'
-                      : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                  title="Lumipat sa Tagalog"
-                >
-                  TL
-                </button>
-              </div>
-
-              {/* Dismiss Button */}
+          <div className="relative px-5 pt-4 pb-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-500 tabular-nums">
+                {stepIdx + 1} {text.of} {TOUR_STEPS.length}
+              </span>
               <button
                 type="button"
-                onClick={handleDismiss}
-                className="p-1 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
-                title={lang === 'tl' ? 'Isara' : 'Dismiss Tour'}
+                onClick={finish}
+                className="-mr-2 w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                aria-label={text.close}
+                title={text.close}
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
-          </div>
 
-          {/* Punchy, Short Content Body */}
-          <div className="space-y-1.5 flex-1 min-h-0 text-slate-700">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-xl bg-orange-500 text-white flex items-center justify-center shrink-0 shadow-xs shadow-orange-500/25">
-                <StepIcon className="w-4 h-4" />
-              </div>
-              <h3 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight leading-tight">
-                {currentStep.title[lang]}
-              </h3>
-            </div>
-
-            <p className="text-xs text-slate-600 leading-snug">
-              {currentStep.description[lang]}
+            <h2 id="motocare-tour-title" className="mt-1 text-base font-semibold text-slate-900 leading-snug">
+              {step.title[lang]}
+            </h2>
+            <p id="motocare-tour-body" className="mt-1.5 text-sm text-slate-600 leading-relaxed">
+              {step.body[lang]}
             </p>
 
-            <div className="bg-amber-50/70 border border-amber-200/80 rounded-xl px-2.5 py-1.5 flex items-start gap-1.5 text-xs text-amber-900">
-              <Lightbulb className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
-              <span className="text-[11px] font-medium leading-tight">
-                {currentStep.tip[lang]}
-              </span>
-            </div>
-          </div>
-
-          {/* Footer Controls: Dots, Skip, Back, Next */}
-          <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 shrink-0">
-            {/* Step Dots */}
-            <div className="flex items-center gap-1">
-              {TOUR_STEPS.map((step, idx) => (
-                <button
-                  key={step.id}
-                  type="button"
-                  onClick={() => !isTransitioning && navigateToStep(idx)}
-                  className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                    idx === currentStepIdx
-                      ? 'w-4 bg-orange-500'
-                      : idx < currentStepIdx
-                      ? 'w-1.5 bg-orange-300'
-                      : 'w-1.5 bg-slate-200 hover:bg-slate-300'
-                  }`}
-                  title={`Step ${idx + 1}`}
-                />
-              ))}
+            <div
+              className="mt-4 h-1 rounded-full bg-slate-100 overflow-hidden"
+              role="progressbar"
+              aria-valuemin={1}
+              aria-valuemax={TOUR_STEPS.length}
+              aria-valuenow={stepIdx + 1}
+              aria-label={`${stepIdx + 1} ${text.of} ${TOUR_STEPS.length}`}
+            >
+              <div
+                className="h-full rounded-full bg-orange-500 motion-safe:transition-[width] motion-safe:duration-300"
+                style={{ width: `${progress}%` }}
+              />
             </div>
 
-            {/* Actions */}
-            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <div className="mt-3 flex items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={handleDismiss}
-                className="px-2 py-1 text-slate-500 hover:text-slate-800 text-xs font-semibold transition cursor-pointer whitespace-nowrap"
+                onClick={switchLang}
+                className="text-xs font-medium text-slate-500 hover:text-slate-800 underline underline-offset-2 decoration-slate-300 cursor-pointer"
+                lang={lang === 'en' ? 'tl' : 'en'}
               >
-                {lang === 'tl' ? 'Laktawan' : 'Skip'}
+                {text.other}
               </button>
 
-              <button
-                type="button"
-                onClick={handlePrev}
-                disabled={isFirstStep || isTransitioning}
-                className={`px-2 sm:px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-0.5 transition cursor-pointer whitespace-nowrap ${
-                  isFirstStep || isTransitioning
-                    ? 'opacity-30 cursor-not-allowed text-slate-400'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                }`}
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-                <span>{lang === 'tl' ? 'Bumalik' : 'Back'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleNext}
-                disabled={isTransitioning}
-                className="px-3 sm:px-3.5 py-1 rounded-lg bg-orange-500 hover:bg-orange-600 active:scale-95 text-white text-xs font-bold transition flex items-center gap-1 shadow-xs shadow-orange-500/25 cursor-pointer whitespace-nowrap"
-              >
-                {isLastStep ? (
-                  <>
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>{lang === 'tl' ? 'Tapos' : 'Finish'}</span>
-                  </>
-                ) : (
-                  <>
-                    <span>{lang === 'tl' ? 'Susunod' : 'Next'}</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </>
+              <div className="flex items-center gap-2">
+                {!isFirst && (
+                  <button
+                    type="button"
+                    onClick={goBack}
+                    className="h-10 sm:h-9 px-3 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
+                  >
+                    {text.back}
+                  </button>
                 )}
-              </button>
+                <button
+                  ref={nextRef}
+                  type="button"
+                  onClick={goNext}
+                  className="h-10 sm:h-9 px-4 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-500"
+                >
+                  {isLast ? text.done : text.next}
+                </button>
+              </div>
             </div>
           </div>
         </div>
       </div>
     </div>
   );
+}
+
+/** Small pointer on the card edge, aimed at the highlighted part */
+function Arrow({ side, offset }: { side: Side; offset: number }) {
+  const base = 'absolute w-3 h-3 rotate-45 bg-white border-slate-200';
+  const half = 6; // half of the 12px square
+  if (side === 'bottom') {
+    return <span aria-hidden="true" className={`${base} border-l border-t`} style={{ top: -half - 1, left: offset - half }} />;
+  }
+  if (side === 'top') {
+    return <span aria-hidden="true" className={`${base} border-r border-b`} style={{ bottom: -half - 1, left: offset - half }} />;
+  }
+  if (side === 'right') {
+    return <span aria-hidden="true" className={`${base} border-l border-b`} style={{ left: -half - 1, top: offset - half }} />;
+  }
+  return <span aria-hidden="true" className={`${base} border-t border-r`} style={{ right: -half - 1, top: offset - half }} />;
 }

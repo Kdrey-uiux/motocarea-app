@@ -23,11 +23,8 @@ import {
   ArrowLeft,
   Check,
   Lock,
-  ShieldCheck,
-  CreditCard,
   MessageSquare,
   XCircle,
-  FileText,
   HelpCircle,
   Sliders,
   CalendarSync
@@ -929,7 +926,7 @@ export default function BookServiceTab({
                 <div
                   className={`w-7 h-7 rounded-xl text-xs font-bold flex items-center justify-center shrink-0 ${
                     isCurrent
-                      ? 'bg-white text-orange-600'
+                      ? 'bg-[#ffffff] text-[#ea580c]'
                       : isCompleted
                       ? 'bg-emerald-600 text-white'
                       : 'bg-slate-200 text-slate-500'
@@ -1504,7 +1501,7 @@ export default function BookServiceTab({
             </div>
 
             {/* Step 2 Actions */}
-            <div className="flex flex-col-reverse sm:flex-row items-center justify-between pt-6 border-t border-slate-100 gap-3 sm:pr-36">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between pt-5 border-t border-slate-100 gap-3">
               <button
                 type="button"
                 onClick={() => setCurrentStep(1)}
@@ -1901,39 +1898,33 @@ export default function BookServiceTab({
         <div className="space-y-4">
           <div className="bg-white border border-slate-200/80 rounded-[1.75rem] sm:rounded-[2rem] p-4 sm:p-7 card-elevated space-y-6">
             <div className="pb-4 border-b border-slate-100">
-              <span className="text-[10px] font-bold text-orange-600 uppercase tracking-widest block">
-                Final Step • Transparent Summary
-              </span>
+              <span className="text-xs font-semibold text-orange-600 block">Last step</span>
               <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-[-0.02em] leading-snug mt-0.5">
-                Review Your Reservation
+                Check your booking
               </h2>
-              <p className="text-xs text-slate-500 font-medium mt-0.5">
-                Please verify your appointment details below. You will only pay upon vehicle completion.
+              <p className="text-sm text-slate-500 mt-1">
+                Make sure everything is right. The shop will confirm it before your drop-off day.
               </p>
             </div>
 
-            {/* Transparent Booking Details Card */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
-                  Vehicle
-                </span>
-                <strong className="text-sm font-bold text-slate-900 block mt-1">
+            {/* Booking details */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 min-w-0">
+                <span className="text-xs text-slate-500 block">Motorcycle</span>
+                <strong className="text-sm font-bold text-slate-900 block mt-1 break-words">
                   {bikeMode === 'existing' && selectedExistingBike
                     ? selectedExistingBike.model
-                    : newBikeModel || 'Pending'}
+                    : newBikeModel || 'Not set'}
                 </strong>
                 <span className="text-xs text-slate-600 font-semibold block mt-0.5">
                   {bikeMode === 'existing' && selectedExistingBike
                     ? selectedExistingBike.plate_number
-                    : newBikePlate || 'NO PLATE'}
+                    : newBikePlate || 'No plate'}
                 </span>
               </div>
 
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
-                  Scheduled Drop-off
-                </span>
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 min-w-0">
+                <span className="text-xs text-slate-500 block">Drop-off</span>
                 <strong className="text-sm font-bold text-slate-900 block mt-1">
                   {dropoffDate
                     ? new Date(`${dropoffDate}T00:00:00`).toLocaleDateString('en-US', {
@@ -1942,19 +1933,17 @@ export default function BookServiceTab({
                         day: 'numeric',
                         year: 'numeric',
                       })
-                    : 'Date Pending'}
+                    : 'Not set'}
                 </strong>
                 <span className="text-xs text-orange-600 font-semibold block mt-0.5">
-                  {selectedTimeWindow}
+                  {selectedTimeWindow.replace(/\b0(\d:)/g, '$1').replace(/\s*-\s*/, ' – ')}
                 </span>
               </div>
 
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
-                  Booking status
-                </span>
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 min-w-0">
+                <span className="text-xs text-slate-500 block">Slot</span>
                 <strong className="text-sm font-bold text-slate-900 block mt-1">
-                  Slot {currentCapacity.occupiedCount + 1} of {currentCapacity.totalSlots}
+                  {currentCapacity.occupiedCount + 1} of {currentCapacity.totalSlots} for this day
                 </strong>
                 <span className="text-xs text-amber-700 font-semibold block mt-0.5">
                   Waiting for the shop to confirm
@@ -1962,57 +1951,19 @@ export default function BookServiceTab({
               </div>
             </div>
 
-            {/* Clean Appointment Summary & Workshop Receipt Policy */}
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-3.5">
-              <span className="text-xs font-bold text-slate-900 block">
-                Appointment Summary
-              </span>
-
-              <div className="space-y-2.5 text-xs divide-y divide-slate-200/70">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-3 pt-1">
-                  <span className="text-slate-600 font-medium whitespace-nowrap">Selected Service</span>
-                  <span className="font-bold text-slate-900 sm:text-right">{selectedPackage?.title || 'Selected Service'}</span>
-                </div>
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-3 pt-2">
-                  <span className="text-slate-600 whitespace-nowrap">Arrival window</span>
-                  <span className="font-semibold text-slate-800 sm:text-right">{selectedTimeWindow}</span>
-                </div>
-                <div className="pt-3">
-                  <div className="p-3.5 bg-white rounded-xl border border-slate-200 flex items-start gap-2.5">
-                    <FileText className="w-4 h-4 text-orange-500 shrink-0 mt-0.5" />
-                    <div className="text-[11px] text-slate-600 leading-relaxed">
-                      <strong className="text-slate-900 font-bold block mb-0.5">
-                        Workshop Payment & Official Receipt Policy
-                      </strong>
-                      This is an appointment booking for workshop bay scheduling. The final amount is confirmed at the shop after the inspection, and you approve any extra parts first. You pay in cash at the counter and get your receipt when you pick up your motorcycle.
-                    </div>
-                  </div>
-                </div>
+            {/* Service and payment */}
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-3 text-sm">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-4">
+                <span className="text-slate-500">Service</span>
+                <span className="font-bold text-slate-900 sm:text-right break-words">{selectedPackage?.title || '—'}</span>
               </div>
-            </div>
-
-            {/* Consumer Protection / Guarantees Box */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 text-xs">
-              <div className="p-3 rounded-2xl border border-slate-200 bg-white flex items-start gap-2.5">
-                <CreditCard className="w-4 h-4 text-orange-500 shrink-0 mt-0.5" />
-                <div>
-                  <strong className="block text-slate-900 font-semibold">Zero Advance Payment</strong>
-                  <span className="text-slate-500 text-[11px]">Pay in cash at the counter on pickup.</span>
-                </div>
-              </div>
-              <div className="p-3 rounded-2xl border border-slate-200 bg-white flex items-start gap-2.5">
-                <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <div>
-                  <strong className="block text-slate-900 font-semibold">Service Warranty</strong>
-                  <span className="text-slate-500 text-[11px]">7-day workshop guarantee on all repairs.</span>
-                </div>
-              </div>
-              <div className="p-3 rounded-2xl border border-slate-200 bg-white flex items-start gap-2.5">
-                <FileText className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <div>
-                  <strong className="block text-slate-900 font-semibold">Official Receipt on Release</strong>
-                  <span className="text-slate-500 text-[11px]">Itemized receipt provided at shop counter.</span>
-                </div>
+              <div className="pt-3 border-t border-slate-200/70">
+                <strong className="text-slate-900 font-semibold block">About payment</strong>
+                <p className="text-xs sm:text-[13px] text-slate-600 leading-relaxed mt-1">
+                  Prices shown are estimates. The shop gives the final amount after checking your motorcycle, and asks
+                  you first before adding any parts. You pay in cash at the counter when you pick it up, and get your
+                  receipt there.
+                </p>
               </div>
             </div>
 
@@ -2042,17 +1993,17 @@ export default function BookServiceTab({
                 {loading ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Confirming reservation...</span>
+                    <span>Sending your booking…</span>
                   </>
                 ) : activeDuplicate ? (
                   <>
                     <AlertCircle className="w-4 h-4 text-amber-700" />
-                    <span>Active Booking Exists for this Bike</span>
+                    <span>This motorcycle already has a booking</span>
                   </>
                 ) : (
                   <>
                     {activeReschedule ? <CalendarSync className="w-4 h-4" /> : <Calendar className="w-4 h-4" />}
-                    <span>{activeReschedule ? 'Confirm Rescheduled Appointment' : 'Confirm Reservation'}</span>
+                    <span>{activeReschedule ? 'Confirm new schedule' : 'Confirm booking'}</span>
                   </>
                 )}
               </button>
