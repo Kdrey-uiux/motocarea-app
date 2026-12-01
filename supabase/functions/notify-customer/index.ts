@@ -83,7 +83,8 @@ function formatDate(dateKey: string | null): string {
 }
 
 function arrivalWindow(notes: string | null): string | null {
-  return notes?.match(/Arrival Window:\s*([^,\n|]+)/i)?.[1]?.trim() || null;
+  // Stops before a shop tag such as [BOOKING:PENDING_DROPOFF], which riders must never see
+  return notes?.match(/Arrival Window:\s*([^,\n|[]+)/i)?.[1]?.trim() || null;
 }
 
 /** The state each email is about must still be true when we send it */
