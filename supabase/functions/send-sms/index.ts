@@ -35,9 +35,12 @@ const MAX_PER_USER_PER_DAY = 8;
 const SEMAPHORE_OTP_URL = 'https://api.semaphore.co/api/v4/otp';
 
 interface HookPayload {
-  user: { id?: string; phone?: string };
-  sms: { otp: string };
+  user: { id?: string; phone?: string; phone_change?: string };
+  sms: { otp: string | number; sms_type?: string; phone?: string };
 }
+
+const onlyDigits = (v: unknown) => String(v ?? '').replace(/\D/g, '');
+const isPhMobile = (digits: string) => /^639\d{9}$/.test(digits);
 
 // Supabase Auth reads { error: { http_code, message } } and shows the message to the app
 function fail(httpCode: number, message: string): Response {
@@ -69,14 +72,32 @@ Deno.serve(async (req) => {
     return fail(401, 'Invalid request.');
   }
 
-  const otp = payload?.sms?.otp;
+  const otp = onlyDigits(payload?.sms?.otp);
   const userId = payload?.user?.id ?? null;
-  // Auth stores numbers without "+", e.g. 639171234567
-  const digits = String(payload?.user?.phone ?? '').replace(/\D/g, '');
-  if (!otp || !/^\d{4,10}$/.test(otp)) return fail(400, 'Invalid request.');
+  const smsType = payload?.sms?.sms_type ?? '';
+  // Auth stores numbers without "+", e.g. 639171234567. When a rider adds or changes a
+  // number, the NEW number is in user.phone_change (user.phone is the old one or empty).
+  const candidates = [
+    smsType === 'phone_change' ? payload?.user?.phone_change : undefined,
+    payload?.sms?.phone,
+    payload?.user?.phone,
+    payload?.user?.phone_change,
+  ].map(onlyDigits);
+  const digits = candidates.find(isPhMobile) ?? '';
+  if (!/^\d{4,10}$/.test(otp)) {
+    console.error('send-sms: no usable code in the request', { smsType, otpLength: otp.length });
+    return fail(400, 'Invalid request.');
+  }
 
   // 2. Philippine mobile numbers only
-  if (!/^639\d{9}$/.test(digits)) {
+  if (!digits) {
+    // Only the shape is logged, never the number or the code
+    console.error('send-sms: no PH mobile number', {
+      smsType,
+      has_user_phone: Boolean(payload?.user?.phone),
+      has_phone_change: Boolean(payload?.user?.phone_change),
+      has_sms_phone: Boolean(payload?.sms?.phone),
+    });
     return fail(400, 'Please use a Philippine mobile number (+63 9XX XXX XXXX).');
   }
 
