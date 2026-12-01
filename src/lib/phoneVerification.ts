@@ -18,13 +18,17 @@ export function toE164(digits10: string): string {
   return `+63${digits10}`;
 }
 
-function friendly(raw: string | undefined): string {
+function friendly(raw: string | undefined, step: 'send' | 'verify'): string {
   const msg = (raw || '').toLowerCase();
   if (msg.includes('already') && (msg.includes('registered') || msg.includes('exists') || msg.includes('use'))) {
     return 'This mobile number is already used by another MotoCare account. Use your own number, or sign in to that account.';
   }
-  if (msg.includes('expired') || msg.includes('invalid') || msg.includes('token')) {
+  // Only a code check can mean a wrong code; a failed send must not say so
+  if (step === 'verify' && (msg.includes('expired') || msg.includes('invalid') || msg.includes('token'))) {
     return 'That code is wrong or has expired. Check the text message, or send a new code.';
+  }
+  if (step === 'send' && (msg.includes('invalid request') || msg.includes('hook') || msg.includes('sms provider'))) {
+    return 'We could not send the code right now. Please try again in a few minutes.';
   }
   if (msg.includes('rate limit') || msg.includes('too many') || msg.includes('seconds')) {
     return raw && /too many codes/i.test(raw)
@@ -41,7 +45,7 @@ function friendly(raw: string | undefined): string {
 /** Texts a code to the number. The number is not saved until the code is entered. */
 export async function sendPhoneCode(phoneE164: string): Promise<{ ok: true } | { ok: false; error: string }> {
   const { error } = await supabase.auth.updateUser({ phone: phoneE164 });
-  if (error) return { ok: false, error: friendly(error.message) };
+  if (error) return { ok: false, error: friendly(error.message, 'send') };
   return { ok: true };
 }
 
@@ -53,6 +57,6 @@ export async function verifyPhoneCode(
   const token = code.replace(/\D/g, '');
   if (token.length !== CODE_LENGTH) return { ok: false, error: `Enter the ${CODE_LENGTH}-digit code from the text message.` };
   const { error } = await supabase.auth.verifyOtp({ phone: phoneE164, token, type: 'phone_change' });
-  if (error) return { ok: false, error: friendly(error.message) };
+  if (error) return { ok: false, error: friendly(error.message, 'verify') };
   return { ok: true };
 }
