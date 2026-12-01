@@ -22,7 +22,14 @@ import {
   phMobileDigits,
   toPHMobileInput,
 } from '../utils/validators';
-import { isRiderProfileComplete, TERMS_VERSION } from '../utils/riderProfile';
+import {
+  fetchRiderProfile,
+  hasRiderDetails,
+  isRiderPhoneVerified,
+  isRiderProfileComplete,
+  TERMS_VERSION,
+} from '../utils/riderProfile';
+import PhoneVerifyStep from '../components/auth/PhoneVerifyStep';
 
 /** "Juan Dela Cruz" -> first "Juan Dela", last "Cruz" (riders can fix it on the form) */
 function splitName(full: string): { first: string; last: string } {
@@ -89,6 +96,9 @@ export default function CompleteProfile() {
   const [triedSubmit, setTriedSubmit] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Details first, then the SMS code for the number (migration 29)
+  const [step, setStep] = useState<'details' | 'verify'>('details');
+  const [verificationAvailable, setVerificationAvailable] = useState(true);
 
   // Load what we already know (Google name, any saved number) and skip the page if nothing is missing
   useEffect(() => {
@@ -102,17 +112,16 @@ export default function CompleteProfile() {
         return;
       }
       const user = session.user;
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('full_name, phone_number, terms_accepted_at')
-        .eq('id', user.id)
-        .maybeSingle();
+      const profile = await fetchRiderProfile(user.id);
       if (!isMounted) return;
 
       if (isRiderProfileComplete(profile)) {
         navigate('/dashboard', { replace: true });
         return;
       }
+      setVerificationAvailable(profile?.verificationAvailable !== false);
+      // Details already filled in (e.g. the normal sign-up): straight to the SMS code
+      if (hasRiderDetails(profile) && !isRiderPhoneVerified(profile)) setStep('verify');
 
       const meta = user.user_metadata || {};
       const savedName = profile?.full_name && profile.full_name !== 'Rider Customer' ? profile.full_name : '';
@@ -181,7 +190,12 @@ export default function CompleteProfile() {
           data: { first_name: firstName.trim(), last_name: lastName.trim(), full_name: fullName, phone_number: canonicalPhone },
         })
         .catch(() => {});
-      navigate('/dashboard', { replace: true });
+      if (verificationAvailable) {
+        setSaving(false);
+        setStep('verify');
+      } else {
+        navigate('/dashboard', { replace: true });
+      }
     } catch (err) {
       console.error('Could not save the profile:', err);
       setErrorMessage('We couldn’t save your details. Check your internet and try again.');
@@ -249,6 +263,34 @@ export default function CompleteProfile() {
           </ul>
         </section>
 
+        {step === 'verify' ? (
+          <div className="w-full max-w-md lg:max-w-none mx-auto bg-white border border-slate-200/80 rounded-[1.75rem] sm:rounded-[2rem] p-5 sm:p-7 shadow-xl shadow-slate-900/[0.05] animate-in fade-in slide-in-from-bottom-3 duration-500">
+            <PhoneVerifyStep
+              phoneDigits={phone}
+              onVerified={async () => {
+                // The database marks the number verified as soon as the code is accepted
+                if (userId) {
+                  const fresh = await fetchRiderProfile(userId).catch(() => null);
+                  if (fresh && !isRiderProfileComplete(fresh)) {
+                    setErrorMessage('Your number was confirmed, but your profile still needs a detail. Please check the form.');
+                    setStep('details');
+                    return;
+                  }
+                }
+                navigate('/dashboard', { replace: true });
+              }}
+              onChangeNumber={() => {
+                setErrorMessage(null);
+                setStep('details');
+                window.setTimeout(() => document.getElementById('cp-phone')?.focus(), 50);
+              }}
+            />
+            <p className="mt-5 flex items-center justify-center gap-1.5 text-xs text-slate-400 text-center">
+              <Lock className="w-3.5 h-3.5 shrink-0" />
+              Protected by the Data Privacy Act
+            </p>
+          </div>
+        ) : (
         <form
           onSubmit={handleSubmit}
           noValidate
@@ -449,7 +491,7 @@ export default function CompleteProfile() {
               </>
             ) : (
               <>
-                Continue to dashboard
+                {verificationAvailable ? 'Continue to verify number' : 'Continue to dashboard'}
                 <ArrowRight className="w-4 h-4" />
               </>
             )}
@@ -460,6 +502,7 @@ export default function CompleteProfile() {
             Protected by the Data Privacy Act
           </p>
         </form>
+        )}
       </main>
 
       <LegalTermsModal

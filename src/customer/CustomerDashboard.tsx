@@ -25,7 +25,7 @@ import { HardcopyRequest, fetchHardcopyRequests } from '../lib/hardcopyService';
 import { runMissedBookingScanInBackground, checkAndSendBookingReminders } from '../utils/bookingLifecycle';
 import { TICKET_SYNC_CHANNEL, TICKET_SYNC_EVENT, broadcastTicketSync, debounce } from '../lib/realtimeSync';
 import { useThemePreference } from '../utils/theme';
-import { isRiderProfileComplete } from '../utils/riderProfile';
+import { fetchRiderProfile, isRiderBlocked, isRiderProfileComplete } from '../utils/riderProfile';
 import LoadingScreen from '../components/brand/LoadingScreen';
 
 export default function CustomerDashboard() {
@@ -54,6 +54,8 @@ export default function CustomerDashboard() {
 
   // User States
   const [userId, setUserId] = useState<string | null>(null);
+  // Set (possibly '') when the owner blocked this rider; null otherwise
+  const [blockedReason, setBlockedReason] = useState<string | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   // The owner approved a new mobile number (Profile tab hears it live)
   const handlePhoneUpdated = useCallback((phone: string) => {
@@ -160,17 +162,15 @@ export default function CustomerDashboard() {
           } catch {
             // ignore
           }
-          const { data: profile } = await supabase
-            .from('profiles')
-            .select('full_name, phone_number, terms_accepted_at')
-            .eq('id', user.id)
-            .maybeSingle();
+          const profile = await fetchRiderProfile(user.id);
 
-          // Missing a mobile number or Terms consent (e.g. a Google sign-up): finish the profile first
+          // Missing a mobile number, its SMS check or Terms consent: finish the profile first
           if (!isRiderProfileComplete(profile)) {
             navigate('/complete-profile', { replace: true });
             return;
           }
+          // Blocked by the owner: the dashboard still opens (history), but booking and chat are refused
+          setBlockedReason(isRiderBlocked(profile) ? profile?.blocked_reason || '' : null);
 
           setUserProfile({
             full_name: profile?.full_name || user.user_metadata?.full_name || 'Rider Member',
@@ -407,6 +407,15 @@ export default function CustomerDashboard() {
         />
 
         <main className="p-3 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6 pb-36 sm:pb-32 md:pt-32 lg:pt-36 print:!p-0 print:max-w-none">
+          {blockedReason !== null && (
+            <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 print:hidden">
+              <p className="font-semibold">Your account is blocked by the shop.</p>
+              <p className="mt-0.5">
+                You can still see your service history, but you can&apos;t book or send messages.
+                {blockedReason ? ` Reason: ${blockedReason}` : ''} Please visit or call the shop.
+              </p>
+            </div>
+          )}
           {/* Each page fades in when you switch tabs. Opacity only: a transform or filter here
               would trap the pages' full-screen modals inside this box. */}
           <motion.div

@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { db } from '../../lib/supabase';
 import { readSharedSetting, saveSharedSetting, SHARED_SETTINGS } from '../../lib/sharedSettings';
-import { InternalTicket } from '../types/internal';
+import { InternalTicket, UserRole } from '../types/internal';
+import { recordAuditLog } from '../utils/databaseAuditLogger';
 import {
   MessageSquare,
   Send,
@@ -15,6 +16,9 @@ import {
   Bell,
   Zap,
   Phone,
+  ShieldCheck,
+  UserX,
+  UserCheck,
 } from '../../components/icons';
 import { toast } from '../utils/toast';
 import { SkeletonGroup, SkeletonRow } from '../../components/ui/Skeleton';
@@ -23,6 +27,8 @@ import { findWaitingMessage, isSystemMessage, summarizeMessage } from '../../uti
 interface InternalMessagesTabProps {
   tickets: InternalTicket[];
   currentStaffName?: string;
+  /** Only the owner can block or unblock a rider */
+  currentRole?: UserRole;
   /** Customer conversation to open first (e.g. "Reply" from the Action Center) */
   initialUserId?: string;
 }
@@ -41,6 +47,10 @@ interface CustomerConversation {
   userId: string;
   customerName: string;
   customerPhone: string;
+  /** Number confirmed by SMS code; null before migration 29 */
+  phoneVerified: boolean | null;
+  blocked: boolean;
+  blockedReason: string | null;
   bikeModel?: string;
   latestMessage: string;
   latestTime: string;
@@ -57,9 +67,20 @@ const PRESET_REPLIES = [
 ];
 
 
+interface ChatProfile {
+  full_name: string;
+  phone_number: string;
+  phone_verified: boolean | null;
+  blocked: boolean;
+  blocked_reason: string | null;
+}
+
+// Postgres error code for a column that does not exist yet (migration 29 not run)
+const COLUMN_NOT_FOUND = '42703';
+
 interface ChatData {
   messages: ChatMessage[];
-  profiles: Map<string, { full_name: string; phone_number: string }>;
+  profiles: Map<string, ChatProfile>;
   bikes: Map<string, string>;
 }
 
@@ -70,15 +91,38 @@ async function queryChatData(): Promise<ChatData> {
   const messages: ChatMessage[] = data || [];
 
   const userIds = Array.from(new Set(messages.map((m) => m.user_id).filter(Boolean)));
-  const profiles = new Map<string, { full_name: string; phone_number: string }>();
+  const profiles = new Map<string, ChatProfile>();
   const bikes = new Map<string, string>();
   if (userIds.length > 0) {
-    const [{ data: profs }, { data: bikeRows }] = await Promise.all([
-      db().from('profiles').select('id, full_name, phone_number').in('id', userIds),
+    type ProfileRow = {
+      id: string;
+      full_name: string | null;
+      phone_number: string | null;
+      phone_verified_at?: string | null;
+      is_active?: boolean | null;
+      blocked_reason?: string | null;
+    };
+    const [profResult, { data: bikeRows }] = await Promise.all([
+      db()
+        .from('profiles')
+        .select('id, full_name, phone_number, phone_verified_at, is_active, blocked_reason')
+        .in('id', userIds),
       db().from('motorcycles').select('user_id, model').in('user_id', userIds),
     ]);
+    let profs = profResult.data as ProfileRow[] | null;
+    const hasVerification = profResult.error?.code !== COLUMN_NOT_FOUND;
+    if (!hasVerification) {
+      const basic = await db().from('profiles').select('id, full_name, phone_number, is_active').in('id', userIds);
+      profs = basic.data as ProfileRow[] | null;
+    }
     profs?.forEach((p) =>
-      profiles.set(p.id, { full_name: p.full_name || 'Rider Customer', phone_number: p.phone_number || 'N/A' })
+      profiles.set(p.id, {
+        full_name: p.full_name || 'Rider Customer',
+        phone_number: p.phone_number || 'N/A',
+        phone_verified: hasVerification ? Boolean(p.phone_verified_at) : null,
+        blocked: p.is_active === false,
+        blocked_reason: p.blocked_reason ?? null,
+      })
     );
     bikeRows?.forEach((b) => {
       if (b.user_id && !bikes.has(b.user_id)) bikes.set(b.user_id, b.model);
@@ -110,9 +154,14 @@ function dayLabel(iso: string): string {
 export default function InternalMessagesTab({
   tickets,
   currentStaffName = 'Workshop Reception',
+  currentRole,
   initialUserId,
 }: InternalMessagesTabProps) {
   const [chatData, setChatData] = useState<ChatData | null>(null);
+  // Owner: the rider whose Block / Unblock panel is open, and the reason typed
+  const [blockPanelFor, setBlockPanelFor] = useState<string | null>(null);
+  const [blockReason, setBlockReason] = useState('');
+  const [blockSaving, setBlockSaving] = useState(false);
   const [pickedUserId, setSelectedUserId] = useState<string | null>(initialUserId ?? null);
   const [inputText, setInputText] = useState('');
   const [loading, setLoading] = useState(true);
@@ -154,6 +203,47 @@ export default function InternalMessagesTab({
       .finally(() => setLoading(false));
   }, []);
 
+  // Owner only: block a rider (no booking, no chat) or let them back in
+  const isOwner = currentRole === 'admin';
+  const setRiderBlocked = async (convo: CustomerConversation, block: boolean) => {
+    const reason = blockReason.trim();
+    if (block && reason.length < 5) {
+      toast.error('Write the reason (at least 5 characters). It is shown to the rider.');
+      return;
+    }
+    setBlockSaving(true);
+    const { data, error } = await db()
+      .from('profiles')
+      .update(block ? { is_active: false, blocked_reason: reason } : { is_active: true })
+      .eq('id', convo.userId)
+      .eq('role', 'customer')
+      .select('id');
+    if (error || !data?.length) {
+      setBlockSaving(false);
+      toast.error(
+        error?.code === COLUMN_NOT_FOUND
+          ? 'Blocking is not set up yet. Run migration 29 in Supabase first.'
+          : error?.message || 'The rider could not be changed. Refresh and try again.'
+      );
+      return;
+    }
+    await recordAuditLog({
+      ticketCode: 'RIDER',
+      action: block ? 'RIDER_BLOCKED' : 'RIDER_UNBLOCKED',
+      actor: currentStaffName,
+      details: block
+        ? `Blocked rider ${convo.customerName} (${convo.customerPhone}). Reason: ${reason}`
+        : `Unblocked rider ${convo.customerName} (${convo.customerPhone}).`,
+      previousValue: block ? 'Active' : 'Blocked',
+      newValue: block ? 'Blocked' : 'Active',
+    });
+    setBlockSaving(false);
+    setBlockPanelFor(null);
+    setBlockReason('');
+    toast.success(block ? `${convo.customerName} is blocked.` : `${convo.customerName} can book and chat again.`);
+    fetchMessages();
+  };
+
   const conversations = useMemo<CustomerConversation[]>(() => {
     if (!chatData) return [];
     const userMap = new Map<string, ChatMessage[]>();
@@ -172,6 +262,9 @@ export default function InternalMessagesTab({
         userId: uid,
         customerName: matchingTicket?.customer_name || profile?.full_name || 'Rider Customer',
         customerPhone: matchingTicket?.customer_phone || profile?.phone_number || 'N/A',
+        phoneVerified: profile ? profile.phone_verified : null,
+        blocked: profile?.blocked ?? false,
+        blockedReason: profile?.blocked_reason ?? null,
         bikeModel: matchingTicket?.motorcycles?.model || chatData.bikes.get(uid) || 'Motorcycle Unit',
         latestMessage: last?.message || '',
         latestTime: last?.created_at || '',
@@ -448,10 +541,42 @@ export default function InternalMessagesTab({
                         </a>
                       </>
                     )}
+                    {currentConvo.blocked ? (
+                      <span className="shrink-0 font-semibold text-rose-600">Blocked</span>
+                    ) : currentConvo.phoneVerified === true ? (
+                      <span className="shrink-0 inline-flex items-center gap-0.5 font-semibold text-emerald-600" title="Mobile number verified by text code">
+                        <ShieldCheck className="w-3 h-3" />
+                        Verified
+                      </span>
+                    ) : currentConvo.phoneVerified === false ? (
+                      <span className="shrink-0 font-semibold text-amber-600" title="Mobile number not verified yet">
+                        Not verified
+                      </span>
+                    ) : null}
                   </p>
                 </div>
               </div>
 
+              <div className="flex items-center gap-2 shrink-0">
+              {isOwner && currentConvo.userId !== 'guest-rider' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBlockReason('');
+                    setBlockPanelFor(blockPanelFor === currentConvo.userId ? null : currentConvo.userId);
+                  }}
+                  aria-expanded={blockPanelFor === currentConvo.userId}
+                  className={`shrink-0 px-3.5 py-2 rounded-full text-sm font-semibold transition cursor-pointer flex items-center gap-1.5 border ${
+                    currentConvo.blocked
+                      ? 'border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50'
+                      : 'border-rose-200 bg-white text-rose-600 hover:bg-rose-50'
+                  }`}
+                  title={currentConvo.blocked ? 'Let this rider book and chat again' : 'Stop this rider from booking and chatting'}
+                >
+                  {currentConvo.blocked ? <UserCheck className="w-4 h-4" /> : <UserX className="w-4 h-4" />}
+                  <span className="hidden sm:inline">{currentConvo.blocked ? 'Unblock' : 'Block rider'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => toggleResolved(currentConvo.userId)}
@@ -464,7 +589,63 @@ export default function InternalMessagesTab({
                 <CheckCheck className="w-4 h-4" />
                 <span className="hidden sm:inline">{resolvedIds.includes(currentConvo.userId) ? 'Reopen' : 'Mark resolved'}</span>
               </button>
+              </div>
             </div>
+
+            {/* Owner: block / unblock this rider */}
+            {isOwner && blockPanelFor === currentConvo.userId && (
+              <div className="px-4 sm:px-6 py-3 border-b border-slate-100 bg-rose-50/50 space-y-2">
+                {currentConvo.blocked ? (
+                  <>
+                    <p className="text-sm text-slate-700">
+                      <span className="font-semibold">Unblock {currentConvo.customerName}?</span> They can book and send
+                      messages again.
+                      {currentConvo.blockedReason ? ` Blocked for: ${currentConvo.blockedReason}` : ''}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-sm text-slate-700">
+                      <span className="font-semibold">Block {currentConvo.customerName}?</span> They can&apos;t book or send
+                      messages until you unblock them. Their bookings already in the Queue stay; decline them there if
+                      they are fake.
+                    </p>
+                    <label htmlFor="block-reason" className="sr-only">
+                      Reason
+                    </label>
+                    <input
+                      id="block-reason"
+                      value={blockReason}
+                      maxLength={200}
+                      onChange={(e) => setBlockReason(e.target.value)}
+                      placeholder="Reason, shown to the rider (e.g. fake name and number)"
+                      className="w-full bg-white border border-slate-200 rounded-2xl px-3.5 py-2.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-orange-500"
+                    />
+                  </>
+                )}
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={blockSaving}
+                    onClick={() => setBlockPanelFor(null)}
+                    className="h-9 px-3.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-sm font-medium text-slate-700 cursor-pointer disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={blockSaving}
+                    onClick={() => setRiderBlocked(currentConvo, !currentConvo.blocked)}
+                    className={`h-9 px-3.5 rounded-full text-white text-sm font-semibold cursor-pointer disabled:opacity-50 flex items-center gap-1.5 ${
+                      currentConvo.blocked ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
+                    }`}
+                  >
+                    {blockSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    {currentConvo.blocked ? 'Yes, unblock' : 'Yes, block rider'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Messages */}
             <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4 bg-slate-50/50">
