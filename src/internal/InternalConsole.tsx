@@ -116,19 +116,32 @@ async function queryWorkshopTickets(): Promise<InternalTicket[]> {
 
   // Resolve profile names using staff client if available (to bypass RLS restriction on profiles)
   const userIds = Array.from(new Set(rawTickets.map((t) => t.user_id).filter(Boolean)));
-  const profileMap = new Map<string, { full_name: string; phone_number: string }>();
+  const profileMap = new Map<
+    string,
+    { full_name: string; phone_number: string; phone_verified: boolean | null; blocked: boolean }
+  >();
 
   if (userIds.length > 0) {
     try {
-      const { data: profs } = await db()
+      // phone_verified_at arrives with migration 29; without it the badge just doesn't show
+      type ProfileRow = { id: string; full_name: string | null; phone_number: string | null; phone_verified_at?: string | null; is_active?: boolean | null };
+      const withVerification = await db()
         .from('profiles')
-        .select('id, full_name, phone_number')
+        .select('id, full_name, phone_number, phone_verified_at, is_active')
         .in('id', userIds);
+      const hasVerification = withVerification.error?.code !== COLUMN_NOT_FOUND;
+      let profs = withVerification.data as ProfileRow[] | null;
+      if (!hasVerification) {
+        const basic = await db().from('profiles').select('id, full_name, phone_number, is_active').in('id', userIds);
+        profs = basic.data as ProfileRow[] | null;
+      }
 
       profs?.forEach((p) => {
         profileMap.set(p.id, {
           full_name: p.full_name || 'Rider Customer',
           phone_number: p.phone_number || 'N/A',
+          phone_verified: hasVerification ? Boolean(p.phone_verified_at) : null,
+          blocked: p.is_active === false,
         });
       });
     } catch {
@@ -148,6 +161,8 @@ async function queryWorkshopTickets(): Promise<InternalTicket[]> {
       ...t,
       customer_name: resolvedName,
       customer_phone: resolvedPhone,
+      customer_phone_verified: prof ? prof.phone_verified : null,
+      customer_blocked: prof?.blocked ?? false,
       dropoff_window: t.dropoff_window || parsed.arrivalWindow || undefined,
       profiles: {
         full_name: resolvedName,
@@ -694,6 +709,7 @@ export default function InternalConsole() {
             <InternalMessagesTab
               tickets={tickets}
               currentStaffName={currentUserName}
+              currentRole={currentRole}
               initialUserId={messagesFocusUserId}
             />
           )}

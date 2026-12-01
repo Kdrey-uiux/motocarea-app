@@ -23,7 +23,7 @@ import MotoCareLogo from '../components/brand/MotoCareLogo';
 import { CAPTCHA_ENABLED, getCaptchaToken } from '../lib/captcha';
 import TurnstileWidget, { type TurnstileHandle } from '../components/auth/TurnstileWidget';
 import GoogleSignInButton from '../components/auth/GoogleSignInButton';
-import { validateFirstName, validateLastName } from '../utils/validators';
+import { phMobileDigits, validateFirstName, validateLastName } from '../utils/validators';
 import { TERMS_VERSION } from '../utils/riderProfile';
 
 type AuthMode = 'signin' | 'register' | 'forgot_password';
@@ -233,7 +233,17 @@ export default function Login() {
   const lastNameValidation = useMemo(() => validateLastName(lastName), [lastName]);
   const phoneValidation = useMemo(() => validatePhone(phone), [phone]);
   const emailValidation = useMemo(() => validateEmail(email), [email]);
-  const loginIdentifierValidation = useMemo(() => validateEmail(loginIdentifier), [loginIdentifier]);
+  // Sign in: email or a verified PH mobile number. Password reset: email only.
+  const loginPhoneDigits = mode === 'signin' && !loginIdentifier.includes('@') ? phMobileDigits(loginIdentifier) : null;
+  const loginIdentifierValidation = useMemo(() => {
+    if (mode === 'signin' && !loginIdentifier.includes('@')) {
+      if (phMobileDigits(loginIdentifier)) return { isValid: true, error: null };
+      if (/^[\d\s+()-]+$/.test(loginIdentifier.trim()) && loginIdentifier.trim()) {
+        return { isValid: false, error: 'Enter your mobile number like 0917 123 4567.' };
+      }
+    }
+    return validateEmail(loginIdentifier);
+  }, [loginIdentifier, mode]);
 
   // Overall Form Validation for Register
   const isFormValid = useMemo(() => {
@@ -564,18 +574,30 @@ export default function Login() {
         setResendCooldown(60);
 
       } else if (mode === 'signin') {
-        const targetEmail = loginIdentifier.trim().toLowerCase();
-
-        const { data: authData, error: authError } = await withAuthTimeout(supabase.auth.signInWithPassword({
-          email: targetEmail,
-          password: signInPassword,
-          options: { captchaToken: tokenForRequest },
-        }));
+        // A verified mobile number works as well as the email (migration 29)
+        const { data: authData, error: authError } = await withAuthTimeout(
+          supabase.auth.signInWithPassword(
+            loginPhoneDigits
+              ? { phone: `+63${loginPhoneDigits}`, password: signInPassword, options: { captchaToken: tokenForRequest } }
+              : {
+                  email: loginIdentifier.trim().toLowerCase(),
+                  password: signInPassword,
+                  options: { captchaToken: tokenForRequest },
+                }
+          )
+        );
 
         if (authError) {
           const msg = authError.message.toLowerCase();
           if (msg.includes('invalid login credentials')) {
-            throw new Error(WRONG_CREDENTIALS_MESSAGE);
+            throw new Error(
+              loginPhoneDigits
+                ? 'Wrong mobile number or password. Signing in with a number works only after it was verified with a text code. You can always use your email.'
+                : WRONG_CREDENTIALS_MESSAGE
+            );
+          }
+          if (msg.includes('phone') && (msg.includes('disabled') || msg.includes('not enabled'))) {
+            throw new Error('Signing in with a mobile number is not available yet. Please use your email.');
           }
           if (msg.includes('email not confirmed')) {
             throw new Error('Please confirm your email address first before signing in.');
@@ -895,16 +917,17 @@ export default function Login() {
               {/* SIGN IN & FORGOT PASSWORD: Email OR 10-Digit Mobile Number (Neutral Slate Styling) */}
               {mode !== 'register' && (
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Email Address <span className="text-orange-500">*</span>
+                  <label htmlFor="login-identifier" className="block text-xs font-semibold text-slate-700 mb-1">
+                    {mode === 'signin' ? 'Email or mobile number' : 'Email Address'} <span className="text-orange-500">*</span>
                   </label>
                   <div className="relative">
                     <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
                       <Mail className="w-3.5 h-3.5" />
                     </div>
                     <input
-                      type="email"
-                      autoComplete="email"
+                      id="login-identifier"
+                      type={mode === 'signin' ? 'text' : 'email'}
+                      autoComplete={mode === 'signin' ? 'username' : 'email'}
                       value={loginIdentifier}
                       aria-invalid={touched.loginIdentifier && !loginIdentifierValidation.isValid}
                       onBlur={() => setTouched((p) => ({ ...p, loginIdentifier: true }))}

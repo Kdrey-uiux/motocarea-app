@@ -44,6 +44,10 @@ export interface InternalTicket {
   user_id?: string;
   customer_name?: string;
   customer_phone?: string;
+  /** Rider's number confirmed by SMS code (migration 29); null for walk-ins or before the migration */
+  customer_phone_verified?: boolean | null;
+  /** The owner blocked this rider (migration 29) */
+  customer_blocked?: boolean;
   is_walk_in?: boolean;
   odometer?: string;
   // Over-The-Counter Billing Fields

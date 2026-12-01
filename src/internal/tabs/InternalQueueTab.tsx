@@ -738,6 +738,17 @@ export function InternalQueueTab({
               <span className="font-medium">{ticket.motorcycles?.plate_number || 'No plate'}</span>
               <span className="text-slate-400"> · </span>
               {customerName}
+              {!ticket.is_walk_in && ticket.customer_blocked ? (
+                <span className="ml-1.5 text-[11px] font-semibold text-rose-600">Blocked</span>
+              ) : !ticket.is_walk_in && ticket.customer_phone_verified === true ? (
+                <span className="ml-1.5 text-[11px] font-semibold text-emerald-600" title="Mobile number verified by text code">
+                  ✓ Verified
+                </span>
+              ) : !ticket.is_walk_in && ticket.customer_phone_verified === false ? (
+                <span className="ml-1.5 text-[11px] font-semibold text-amber-600" title="Mobile number not verified yet">
+                  Not verified
+                </span>
+              ) : null}
             </p>
             <p className="mt-0.5 flex text-sm text-slate-500">
               <span className="truncate" title={ticket.service_type || undefined}>
