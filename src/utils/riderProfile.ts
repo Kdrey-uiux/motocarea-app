@@ -18,8 +18,8 @@ export interface RiderProfileFields {
   is_active?: boolean | null;
   blocked_reason?: string | null;
   /**
-   * False when the database has no phone verification yet (migration 29 not run):
-   * the number then only needs to look right, as before.
+   * False when the SMS code is not in use: migration 29 not run, or the switch from
+   * migration 30 is OFF. The number then only needs to look right, as before.
    */
   verificationAvailable?: boolean;
 }
@@ -60,14 +60,27 @@ export function isRiderBlocked(profile: RiderProfileFields | null | undefined): 
 // Postgres error code for a column that does not exist yet
 const COLUMN_NOT_FOUND = '42703';
 
-/** The signed-in rider's own profile, working with or without migration 29 */
+/**
+ * Is the SMS code switched on (migration 30)? Before migration 30 there is no switch,
+ * so the SMS step stays on as in migration 29.
+ */
+async function isPhoneVerificationRequired(): Promise<boolean> {
+  const { data, error } = await supabase.rpc('phone_verification_required');
+  if (error) return true;
+  return data !== false;
+}
+
+/** The signed-in rider's own profile, working with or without migrations 29 and 30 */
 export async function fetchRiderProfile(userId: string): Promise<RiderProfileFields | null> {
   const full = await supabase
     .from('profiles')
     .select('full_name, phone_number, terms_accepted_at, phone_verified_at, is_active, blocked_reason')
     .eq('id', userId)
     .maybeSingle();
-  if (!full.error) return full.data ? { ...full.data, verificationAvailable: true } : null;
+  if (!full.error) {
+    if (!full.data) return null;
+    return { ...full.data, verificationAvailable: await isPhoneVerificationRequired() };
+  }
   if (full.error.code !== COLUMN_NOT_FOUND) throw full.error;
 
   const basic = await supabase
