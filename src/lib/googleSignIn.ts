@@ -19,6 +19,8 @@ interface GoogleButtonOptions {
   shape?: 'rectangular' | 'pill' | 'circle' | 'square';
   logo_alignment?: 'left' | 'center';
   width?: number;
+  /** Button language; without it Google follows the visitor's browser/account language */
+  locale?: string;
 }
 
 declare global {

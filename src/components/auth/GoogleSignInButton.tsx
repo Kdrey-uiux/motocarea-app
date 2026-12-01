@@ -55,6 +55,8 @@ export default function GoogleSignInButton({ onCredential, busy = false, fallbac
           shape: 'pill',
           logo_alignment: 'center',
           width,
+          // Same English label as the rest of the site, whatever language the visitor's Google uses
+          locale: 'en',
         });
         setReady(true);
       } catch (err) {
