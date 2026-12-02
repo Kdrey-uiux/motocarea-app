@@ -109,16 +109,35 @@ export default function MessagesModal({
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const feedRef = useRef<HTMLDivElement>(null);
 
+  // The part of the screen the rider can see. On phones the keyboard covers the bottom,
+  // so the chat is sized to what is left above it (otherwise the messages scroll off-screen).
+  const [visibleArea, setVisibleArea] = useState<{ top: number; height: number } | null>(null);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!isOpen || !vv) return;
+    const update = () => setVisibleArea({ top: vv.offsetTop, height: vv.height });
+    update();
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    return () => {
+      vv.removeEventListener('resize', update);
+      vv.removeEventListener('scroll', update);
+    };
+  }, [isOpen]);
+
+  // Scroll only the message list (never the page), so the newest message stays in view
   const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const feed = feedRef.current;
+    if (feed) feed.scrollTop = feed.scrollHeight;
   };
 
   useEffect(() => {
     if (isOpen) {
       scrollToBottom();
     }
-  }, [messages, isOpen]);
+  }, [messages, isOpen, visibleArea?.height]);
 
   useEffect(() => {
     if (!userId || !isOpen) return;
@@ -344,9 +363,13 @@ export default function MessagesModal({
 
   // Rendered at the end of <body> so the dark overlay always covers the whole screen
   return createPortal(
-    <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-end sm:items-center justify-end sm:justify-end sm:p-6 transition-all duration-200">
+    <div
+      className="fixed inset-x-0 top-0 h-[100dvh] z-50 bg-black/40 backdrop-blur-xs flex items-end sm:items-center justify-end sm:justify-end sm:p-6"
+      style={visibleArea ? { top: visibleArea.top, height: visibleArea.height } : undefined}
+    >
       <ScrollLock />
-      <div className="bg-white w-full sm:w-[420px] h-[580px] max-h-[90vh] rounded-t-[2rem] sm:rounded-[2rem] shadow-2xl border border-slate-200/90 flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-5 duration-200">
+      {/* Phones: as tall as 580px or the space above the keyboard, whichever is smaller */}
+      <div className="bg-white w-full sm:w-[420px] h-[min(580px,100%)] sm:h-[580px] sm:max-h-[90vh] rounded-t-[2rem] sm:rounded-[2rem] shadow-2xl border border-slate-200/90 flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-5 duration-200">
         
         {/* Header Bar (Light Green Theme, Clean & Harmonious) */}
         <div className="px-5 py-3.5 border-b border-emerald-100 bg-emerald-50/80 flex items-center justify-between shrink-0">
@@ -378,7 +401,7 @@ export default function MessagesModal({
         </div>
 
         {/* Message Feed Area */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-2 bg-slate-50">
+        <div ref={feedRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-2 bg-slate-50">
           {loading ? (
             <SkeletonGroup label="Loading your messages" className="space-y-4 pt-1">
               {/* Chat bubbles, shop on the left and rider on the right */}
@@ -464,14 +487,14 @@ export default function MessagesModal({
         )}
 
         {/* Quick messages */}
-        <div className="px-3.5 pt-3 bg-white border-t border-slate-100 flex flex-wrap gap-1.5 shrink-0" role="group" aria-label="Quick messages">
+        <div className="px-3.5 pt-3 bg-white border-t border-slate-100 flex gap-1.5 overflow-x-auto no-scrollbar shrink-0" role="group" aria-label="Quick messages">
           {QUICK_MESSAGES.map((quick) => (
             <button
               key={quick.label}
               type="button"
               disabled={sending || loading}
               onClick={() => setInputText(quick.text)}
-              className="px-3 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-orange-50 hover:border-orange-200 hover:text-orange-700 text-xs text-slate-600 whitespace-nowrap transition cursor-pointer disabled:opacity-50"
+              className="shrink-0 px-3 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-orange-50 hover:border-orange-200 hover:text-orange-700 text-xs text-slate-600 whitespace-nowrap transition cursor-pointer disabled:opacity-50"
               title="Put this in the message box"
             >
               {quick.label}
@@ -488,6 +511,7 @@ export default function MessagesModal({
             type="text"
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
+            onFocus={() => window.setTimeout(scrollToBottom, 300)}
             maxLength={2000}
             placeholder="Type your message to workshop..."
             className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-base sm:text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:bg-white focus:ring-4 focus:ring-orange-500/10 transition"
