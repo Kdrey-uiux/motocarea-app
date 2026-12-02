@@ -4,7 +4,8 @@
 // Called by the database (see migrations/14_email_notifications.sql), never by the app:
 //   { "kind": "confirmed", "ticket_id": "..." }  online booking accepted by the shop
 //   { "kind": "ready",     "ticket_id": "..." }  motorcycle is ready for pickup
-//   { "kind": "reminders" }                       daily: drop-off reminder for tomorrow's bookings
+//   { "kind": "reminders" }                       daily 6:00 PM: reminder for tomorrow's drop-offs
+//   { "kind": "reminders_today" }                 daily 6:30 AM: reminder for today's drop-offs (migration 32)
 //
 // Each email is sent at most once (public.notification_log), and only when the ticket
 // really is in that state, so calling this endpoint by hand cannot spam a customer.
@@ -29,7 +30,7 @@ declare const Deno: {
   serve(handler: (req: Request) => Response | Promise<Response>): void;
 };
 
-type Kind = 'confirmed' | 'ready' | 'reminder';
+type Kind = 'confirmed' | 'ready' | 'reminder' | 'reminder_today';
 
 interface TicketRow {
   id: string;
@@ -84,7 +85,22 @@ function formatDate(dateKey: string | null): string {
 
 function arrivalWindow(notes: string | null): string | null {
   // Stops before a shop tag such as [BOOKING:PENDING_DROPOFF], which riders must never see
-  return notes?.match(/Arrival Window:\s*([^,\n|[]+)/i)?.[1]?.trim() || null;
+  const raw = notes?.match(/Arrival Window:\s*([^,\n|[]+)/i)?.[1]?.trim();
+  if (!raw) return null;
+  return raw.replace(/\b0(\d:)/g, '$1').replace(/\s*-\s*/, ' – ');
+}
+
+/** Booked for a day, not at the shop yet */
+function awaitingDropoff(t: TicketRow, dateKey: string): boolean {
+  const notes = t.notes || '';
+  return (
+    t.status === 'IN_PROGRESS' &&
+    t.stage === 1 &&
+    t.dropoff_date === dateKey &&
+    !notes.includes('[BOOKING:PENDING_CONFIRMATION]') &&
+    !notes.includes('[CHECKED_IN') &&
+    !notes.includes('[LATE_CHECKIN_OVERRIDE')
+  );
 }
 
 /** The state each email is about must still be true when we send it */
@@ -100,14 +116,9 @@ function isStillValid(kind: Kind, t: TicketRow): boolean {
         !notes.includes('[BOOKING:PENDING_CONFIRMATION]')
       );
     case 'reminder':
-      return (
-        t.status === 'IN_PROGRESS' &&
-        t.stage === 1 &&
-        t.dropoff_date === manilaDate(1) &&
-        !notes.includes('[BOOKING:PENDING_CONFIRMATION]') &&
-        !notes.includes('[CHECKED_IN') &&
-        !notes.includes('[LATE_CHECKIN_OVERRIDE')
-      );
+      return awaitingDropoff(t, manilaDate(1));
+    case 'reminder_today':
+      return awaitingDropoff(t, manilaDate(0));
   }
 }
 
@@ -137,36 +148,61 @@ function buildEmail(kind: Kind, t: TicketRow, name: string, shop: ShopInfo): { s
     .join(' ') || 'your motorcycle';
   const window = arrivalWindow(t.notes);
   const trackUrl = siteUrl ? `${siteUrl}/track/${t.ticket_code}` : '';
+  const dashboardUrl = siteUrl ? `${siteUrl}/dashboard/overview` : '';
+  const when = `<strong>${escapeHtml(formatDate(t.dropoff_date))}</strong>${window ? `, ${escapeHtml(window)}` : ''}`;
+  const graceLine =
+    'Please come within your time. If you are not here 30 minutes after it ends, the booking is marked as missed.';
+  // Accepted late in the day: the confirmation itself says the drop-off is soon
+  const soon =
+    t.dropoff_date === manilaDate(0) ? ' That is <strong>today</strong>.' : t.dropoff_date === manilaDate(1) ? ' That is <strong>tomorrow</strong>.' : '';
 
-  const copy: Record<Kind, { subject: string; heading: string; lines: string[] }> = {
+  const copy: Record<Kind, { subject: string; heading: string; lines: string[]; showReschedule: boolean }> = {
     confirmed: {
-      subject: `Booking confirmed: ${t.ticket_code}`,
-      heading: 'Your booking is confirmed',
+      subject: `Booking accepted: ${t.ticket_code}`,
+      heading: 'Your booking is accepted',
       lines: [
         `We accepted your ${escapeHtml(t.service_type)} booking for ${escapeHtml(bike)}.`,
-        `Drop-off: <strong>${escapeHtml(formatDate(t.dropoff_date))}</strong>${window ? `, ${escapeHtml(window)}` : ''}.`,
-        'Please bring your motorcycle to the MotoCare counter on that day.',
+        `Drop-off: ${when}.${soon}`,
+        graceLine,
       ],
+      showReschedule: true,
     },
     ready: {
       subject: `Ready for pickup: ${t.ticket_code}`,
       heading: 'Your motorcycle is ready',
       lines: [
-        `${escapeHtml(bike)} passed quality testing and is ready for pickup.`,
-        'Payment is settled in cash at the counter when you claim it.',
+        `${escapeHtml(bike)} is ready for pickup.`,
+        'You pay in cash at the counter when you pick it up.',
       ],
+      showReschedule: false,
     },
     reminder: {
       subject: `Reminder: drop-off tomorrow (${t.ticket_code})`,
       heading: 'See you tomorrow',
       lines: [
-        `This is a reminder to bring ${escapeHtml(bike)} for ${escapeHtml(t.service_type)}.`,
-        `Drop-off: <strong>${escapeHtml(formatDate(t.dropoff_date))}</strong>${window ? `, ${escapeHtml(window)}` : ''}.`,
-        "Can't make it? Reschedule or cancel from your MotoCare dashboard so we can give the slot to another rider.",
+        `Please bring ${escapeHtml(bike)} for ${escapeHtml(t.service_type)}.`,
+        `Drop-off: ${when}.`,
+        graceLine,
       ],
+      showReschedule: true,
+    },
+    reminder_today: {
+      subject: `Today: drop-off at ${window || 'your booked time'} (${t.ticket_code})`,
+      heading: 'Your drop-off is today',
+      lines: [
+        `Please bring ${escapeHtml(bike)} for ${escapeHtml(t.service_type)}.`,
+        `Drop-off: ${when}.`,
+        graceLine,
+      ],
+      showReschedule: true,
     },
   };
   const c = copy[kind];
+
+  const button = (href: string, label: string, primary: boolean) =>
+    `<a href="${href}" style="display:inline-block;margin:8px 8px 0 0;${
+      primary ? 'background:#f97316;color:#ffffff;' : 'background:#ffffff;color:#0f172a;border:1px solid #e2e8f0;'
+    }text-decoration:none;font-weight:700;padding:12px 20px;border-radius:999px">${label}</a>`;
 
   const html = `<!doctype html>
 <html><body style="margin:0;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif;color:#0f172a">
@@ -177,7 +213,8 @@ function buildEmail(kind: Kind, t: TicketRow, name: string, shop: ShopInfo): { s
       <h1 style="margin:0 0 16px;font-size:22px">${c.heading}</h1>
       <p style="margin:0 0 12px;font-size:15px">Hi ${escapeHtml(name)},</p>
       ${c.lines.map((line) => `<p style="margin:0 0 12px;font-size:15px;line-height:1.5">${line}</p>`).join('')}
-      ${trackUrl ? `<a href="${trackUrl}" style="display:inline-block;margin-top:8px;background:#f97316;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:999px">Track your repair</a>` : ''}
+      ${trackUrl ? button(trackUrl, c.showReschedule ? 'View your booking' : 'Track your repair', true) : ''}
+      ${c.showReschedule && dashboardUrl ? button(dashboardUrl, "Can't make it? Pick a new date", false) : ''}
     </div>
     <p style="margin:16px 0 0;font-size:12px;color:#64748b;line-height:1.6">
       MotoCare Motorcycle Workshop<br>${escapeHtml(shop.address)}<br>${escapeHtml(shop.phone)} · ${escapeHtml(shop.hours)}
@@ -215,7 +252,7 @@ async function notify(kind: Kind, t: TicketRow, shop: ShopInfo): Promise<string>
   if (!email) return 'skipped: no email on file';
 
   // Claim the send first; the unique key stops a second email for the same event
-  const ref = kind === 'reminder' ? t.dropoff_date || '' : '';
+  const ref = kind === 'reminder' || kind === 'reminder_today' ? t.dropoff_date || '' : '';
   const { data: claimed, error: claimError } = await supabase
     .from('notification_log')
     .upsert({ ticket_id: t.id, kind, ref }, { onConflict: 'ticket_id,kind,ref', ignoreDuplicates: true })
@@ -272,11 +309,14 @@ Deno.serve(async (req) => {
       return json({ result: await notify(body.kind, ticket as unknown as TicketRow, await loadShopInfo()) });
     }
 
-    if (body.kind === 'reminders') {
+    if (body.kind === 'reminders' || body.kind === 'reminders_today') {
+      // 6:00 PM run: tomorrow's drop-offs. 6:30 AM run: today's drop-offs.
+      const today = body.kind === 'reminders_today';
+      const dateKey = manilaDate(today ? 0 : 1);
       const { data: tickets, error } = await supabase
         .from('service_tickets')
         .select(TICKET_COLUMNS)
-        .eq('dropoff_date', manilaDate(1))
+        .eq('dropoff_date', dateKey)
         .eq('status', 'IN_PROGRESS')
         .eq('stage', 1)
         .not('user_id', 'is', null);
@@ -286,12 +326,12 @@ Deno.serve(async (req) => {
       const shop = await loadShopInfo();
       for (const t of (tickets || []) as unknown as TicketRow[]) {
         try {
-          results[t.ticket_code] = await notify('reminder', t, shop);
+          results[t.ticket_code] = await notify(today ? 'reminder_today' : 'reminder', t, shop);
         } catch (err) {
           results[t.ticket_code] = `failed: ${err instanceof Error ? err.message : String(err)}`;
         }
       }
-      return json({ date: manilaDate(1), results });
+      return json({ date: dateKey, results });
     }
 
     return json({ error: 'Unknown kind' }, 400);
