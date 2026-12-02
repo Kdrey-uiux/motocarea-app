@@ -3,13 +3,10 @@ import { supabase } from '../../lib/supabase';
 import { broadcastTicketSync } from '../../lib/realtimeSync';
 import { Motorcycle, BikeModel, ServiceTicket } from '../../types/dashboard';
 import {
-  Calendar,
   AlertCircle,
   Loader2,
   CheckCircle2,
   Search,
-  Plus,
-  Bike,
   Activity,
   ChevronRight,
   ChevronLeft,
@@ -765,10 +762,10 @@ export default function BookServiceTab({
   };
 
   const stepsList = [
-    { num: 1, title: 'Service Package' },
-    { num: 2, title: 'Vehicle & Notes' },
-    { num: 3, title: 'Schedule & Time' },
-    { num: 4, title: 'Review & Confirm' },
+    { num: 1, title: 'Service' },
+    { num: 2, title: 'Motorcycle' },
+    { num: 3, title: 'Day & time' },
+    { num: 4, title: 'Confirm' },
   ];
 
   return (
@@ -835,9 +832,7 @@ export default function BookServiceTab({
         <div className="sm:hidden space-y-2">
           <div className="flex items-center justify-between">
             <div>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-orange-600 block">
-                Step {currentStep} of 4
-              </span>
+              <span className="text-xs font-semibold text-orange-600 block">Step {currentStep} of 4</span>
               <span className="text-xs font-bold text-slate-900 block">
                 {stepsList[currentStep - 1].title}
               </span>
@@ -861,7 +856,7 @@ export default function BookServiceTab({
                       isCurrent
                         ? 'bg-orange-500 text-white shadow-xs scale-105'
                         : isPast
-                        ? 'bg-emerald-500 text-white cursor-pointer active:scale-95'
+                        ? 'bg-orange-100 text-orange-600 cursor-pointer active:scale-95'
                         : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                     }`}
                   >
@@ -900,30 +895,26 @@ export default function BookServiceTab({
                   isCurrent
                     ? 'bg-orange-500 text-white shadow-md shadow-orange-500/20'
                     : isCompleted
-                    ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 cursor-pointer border border-emerald-200'
+                    ? 'bg-white hover:bg-slate-50 text-slate-800 cursor-pointer border border-slate-200'
                     : 'bg-slate-50 text-slate-400 cursor-not-allowed border border-slate-200/60'
                 }`}
               >
                 <div
-                  className={`w-7 h-7 rounded-xl text-xs font-bold flex items-center justify-center shrink-0 ${
+                  className={`w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center shrink-0 ${
                     isCurrent
                       ? 'bg-[#ffffff] text-[#ea580c]'
                       : isCompleted
-                      ? 'bg-emerald-600 text-white'
+                      ? 'bg-orange-100 text-orange-600'
                       : 'bg-slate-200 text-slate-500'
                   }`}
                 >
                   {isCompleted ? <Check className="w-4 h-4" /> : step.num}
                 </div>
                 <div className="truncate">
-                  <span
-                    className={`text-[10px] uppercase font-bold block tracking-wider ${
-                      isCurrent ? 'text-orange-100' : 'text-slate-400'
-                    }`}
-                  >
+                  <span className={`text-[11px] block ${isCurrent ? 'text-white/80' : 'text-slate-400'}`}>
                     Step {step.num}
                   </span>
-                  <span className="text-xs font-bold truncate block">{step.title}</span>
+                  <span className="text-sm font-semibold truncate block">{step.title}</span>
                 </div>
               </button>
             );
@@ -1100,10 +1091,10 @@ export default function BookServiceTab({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-2">
               <div>
                 <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-[-0.02em] leading-snug">
-                  Vehicle Information & Special Requests
+                  Your motorcycle
                 </h2>
-                <p className="text-xs text-slate-500 font-medium mt-0.5">
-                  Confirm the motorcycle receiving service and report any symptoms to the mechanics.
+                <p className="text-sm text-slate-500 mt-1">
+                  Pick the motorcycle you will bring in, and tell us what you notice.
                 </p>
               </div>
 
@@ -1116,17 +1107,7 @@ export default function BookServiceTab({
                   }}
                   className="text-xs font-semibold text-orange-600 hover:text-orange-700 bg-orange-50 px-3.5 py-2 rounded-full transition flex items-center gap-1 self-start sm:self-auto cursor-pointer"
                 >
-                  {bikeMode === 'existing' ? (
-                    <>
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Book a different motorcycle</span>
-                    </>
-                  ) : (
-                    <>
-                      <Bike className="w-3.5 h-3.5" />
-                      <span>Choose saved vehicle ({motorcycles.length})</span>
-                    </>
-                  )}
+                  {bikeMode === 'existing' ? 'Add another motorcycle' : `Use a saved motorcycle (${motorcycles.length})`}
                 </button>
               )}
             </div>
@@ -1143,58 +1124,39 @@ export default function BookServiceTab({
                     return (
                       <div
                         key={bike.id}
+                        role="radio"
+                        aria-checked={isSelected}
+                        tabIndex={0}
                         onClick={() => setSelectedBikeId(bike.id)}
-                        className={`p-4 rounded-2xl border cursor-pointer transition-all flex items-center justify-between ${
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedBikeId(bike.id);
+                          }
+                        }}
+                        className={`p-3.5 sm:p-4 rounded-2xl border cursor-pointer transition flex items-start gap-3 ${
                           isSelected
-                            ? isBikeActive
-                              ? 'border-amber-500 bg-amber-50/40 ring-2 ring-amber-500/20 card-elevated'
-                              : 'border-orange-500 bg-orange-50/30 ring-2 ring-orange-500/20 card-elevated'
-                            : isBikeActive
-                            ? 'border-amber-200/80 bg-amber-50/20 hover:border-amber-300'
-                            : 'border-slate-200 hover:border-slate-300 bg-white'
+                            ? 'border-orange-500 bg-orange-50/40 ring-2 ring-orange-500/15'
+                            : 'border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/60'
                         }`}
                       >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div
-                            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                              isSelected
-                                ? isBikeActive
-                                  ? 'bg-amber-500 text-white shadow-xs'
-                                  : 'bg-orange-500 text-white shadow-xs'
-                                : isBikeActive
-                                ? 'bg-amber-100 text-amber-700'
-                                : 'bg-slate-100 text-slate-600'
-                            }`}
-                          >
-                            <Bike className="w-5 h-5" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <p className="font-bold text-xs text-slate-900 line-clamp-2 break-words">{bike.model}</p>
-                              {isBikeActive ? (
-                                <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 shrink-0">
-                                  In Workshop
-                                </span>
-                              ) : (
-                                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 shrink-0">
-                                  Available
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-[11px] text-slate-500 font-semibold">{bike.plate_number}</p>
-                          </div>
-                        </div>
-
-                        <div
-                          className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ml-2 ${
-                            isSelected
-                              ? isBikeActive
-                                ? 'border-amber-500 bg-amber-500 text-white'
-                                : 'border-orange-500 bg-orange-500 text-white'
-                              : 'border-slate-300 bg-white'
+                        <span
+                          className={`mt-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition ${
+                            isSelected ? 'border-orange-500' : 'border-slate-300'
                           }`}
+                          aria-hidden="true"
                         >
-                          {isSelected && <Check className="w-3 h-3" />}
+                          {isSelected && <span className="w-2.5 h-2.5 rounded-full bg-orange-500" />}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="font-semibold text-sm text-slate-900 leading-snug break-words">{bike.model}</p>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            <span className="font-semibold tracking-wide text-slate-700">{bike.plate_number}</span>
+                            {bike.year_model ? <span> · {bike.year_model}</span> : null}
+                          </p>
+                          {isBikeActive && (
+                            <p className="text-xs font-semibold text-amber-700 mt-1">Already has a booking</p>
+                          )}
                         </div>
                       </div>
                     );
@@ -1352,7 +1314,7 @@ export default function BookServiceTab({
             {/* Special Request Checklist (Quick Symptoms) */}
             <div className="space-y-2 pt-2">
               <label className="text-xs font-bold text-slate-800 block">
-                Quick Symptoms / Special Focus Check (Optional)
+                What do you notice? (optional)
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {COMMON_SYMPTOMS.map((symptom, idx) => {
@@ -1404,7 +1366,7 @@ export default function BookServiceTab({
                 className="w-full sm:w-auto text-slate-600 hover:text-slate-900 font-semibold text-xs py-2.5 px-4 rounded-full border border-slate-200 hover:bg-slate-50 flex items-center justify-center gap-1.5 transition cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span>Back to Packages</span>
+                <span>Back</span>
               </button>
 
               <button
@@ -1418,7 +1380,7 @@ export default function BookServiceTab({
                 }`}
               >
                 <span>
-                  {activeTicketForSelectedBike ? 'Vehicle Has Active Ticket' : 'Continue to Schedule'}
+                  {activeTicketForSelectedBike ? 'This motorcycle already has a booking' : 'Next: day & time'}
                 </span>
                 {!activeTicketForSelectedBike && <ChevronRight className="w-4 h-4" />}
               </button>
@@ -1437,44 +1399,34 @@ export default function BookServiceTab({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-2">
               <div>
                 <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-[-0.02em] leading-snug">
-                  Select Drop-off Date & Arrival Window
+                  Pick a drop-off day and time
                 </h2>
-                <p className="text-xs text-slate-500 font-medium mt-0.5">
-                  Pick an available day from the monthly calendar, then choose your arrival time window.
+                <p className="text-sm text-slate-500 mt-1">
+                  Choose a day on the calendar, then the time you will arrive.
                 </p>
               </div>
 
               {dropoffDate && (
-                <span
-                  className={`text-xs font-bold px-3 py-1 rounded-full border self-start sm:self-auto flex items-center gap-1.5 ${
+                /* Plain coloured text: no badge, no dot */
+                <p
+                  className={`text-sm font-semibold sm:text-right ${
                     currentCapacity.status === 'CLOSED' || currentCapacity.isSunday
-                      ? 'bg-slate-100 text-slate-700 border-slate-300'
+                      ? 'text-slate-500'
                       : currentCapacity.status === 'FULL'
-                      ? 'bg-rose-50 text-rose-700 border-rose-200'
+                      ? 'text-rose-600'
                       : currentCapacity.status === 'LIMITED'
-                      ? 'bg-amber-50 text-amber-800 border-amber-200'
-                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      ? 'text-amber-600'
+                      : 'text-emerald-600'
                   }`}
                 >
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      currentCapacity.status === 'CLOSED' || currentCapacity.isSunday
-                        ? 'bg-slate-400'
-                        : currentCapacity.status === 'FULL'
-                        ? 'bg-rose-600'
-                        : currentCapacity.status === 'LIMITED'
-                        ? 'bg-amber-500 animate-pulse'
-                        : 'bg-emerald-500'
-                    }`}
-                  />
                   {currentCapacity.status === 'CLOSED' || currentCapacity.isSunday
-                    ? 'Closed on Sundays (Shop Rest Day)'
+                    ? 'Closed on Sundays'
                     : currentCapacity.status === 'FULL'
-                    ? 'Fully Booked for Selected Date'
+                    ? 'Fully booked on this day'
                     : currentCapacity.status === 'LIMITED'
                     ? `Almost full: ${currentCapacity.remainingSlots} slot${currentCapacity.remainingSlots === 1 ? '' : 's'} left`
-                    : `${currentCapacity.remainingSlots} of ${dailyCapacity} slots available`}
-                </span>
+                    : `${currentCapacity.remainingSlots} of ${dailyCapacity} slots open`}
+                </p>
               )}
             </div>
 
@@ -1704,7 +1656,7 @@ export default function BookServiceTab({
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 text-orange-600 shrink-0" />
                     <span className="text-xs font-bold text-slate-900">
-                      Selected Date:{' '}
+                      Drop-off:{' '}
                       {new Date(`${dropoffDate}T00:00:00`).toLocaleDateString('en-US', {
                         weekday: 'long',
                         month: 'short',
@@ -1713,8 +1665,8 @@ export default function BookServiceTab({
                       })}
                     </span>
                   </div>
-                  <span className="text-[11px] font-bold text-orange-700 bg-white/90 px-2.5 py-0.5 rounded-full border border-orange-200 self-start sm:self-auto">
-                    {currentCapacity.remainingSlots} of {currentCapacity.totalSlots} Slots Available
+                  <span className="text-xs font-semibold text-orange-700">
+                    {currentCapacity.remainingSlots} of {currentCapacity.totalSlots} slots open
                   </span>
                 </div>
               )}
@@ -1763,14 +1715,14 @@ export default function BookServiceTab({
             </div>
 
             {/* Step 3 Actions */}
-            <div className="flex flex-col-reverse sm:flex-row items-center justify-between pt-6 border-t border-slate-100 gap-3 sm:pr-36">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between pt-5 border-t border-slate-100 gap-3">
               <button
                 type="button"
                 onClick={() => setCurrentStep(2)}
                 className="w-full sm:w-auto text-slate-600 hover:text-slate-900 font-semibold text-xs py-2.5 px-4 rounded-full border border-slate-200 hover:bg-slate-50 flex items-center justify-center gap-1.5 transition cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span>Back to Vehicle Details</span>
+                <span>Back</span>
               </button>
 
               <button
@@ -1779,7 +1731,7 @@ export default function BookServiceTab({
                 onClick={handleNextStep}
                 className="w-full sm:w-auto bg-orange-500 hover:bg-orange-600 text-white font-semibold text-xs py-2.5 px-6 rounded-full flex items-center justify-center gap-1.5 shadow-sm shadow-orange-500/20 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <span>Proceed to Review Booking</span>
+                <span>Next: check your booking</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
@@ -1798,86 +1750,95 @@ export default function BookServiceTab({
               <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-[-0.02em] leading-snug mt-0.5">
                 Check your booking
               </h2>
-              <p className="text-sm text-slate-500 mt-1">
-                Make sure everything is right. The shop will confirm it before your drop-off day.
-              </p>
+              <p className="text-sm text-slate-500 mt-1">Make sure everything is right before you confirm.</p>
             </div>
 
-            {/* Booking details */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 min-w-0">
-                <span className="text-xs text-slate-500 block">Motorcycle</span>
-                <strong className="text-sm font-bold text-slate-900 block mt-1 break-words">
-                  {bikeMode === 'existing' && selectedExistingBike
-                    ? selectedExistingBike.model
-                    : newBikeModel || 'Not set'}
-                </strong>
-                <span className="text-xs text-slate-600 font-semibold block mt-0.5">
-                  {bikeMode === 'existing' && selectedExistingBike
-                    ? selectedExistingBike.plate_number
-                    : newBikePlate || 'No plate'}
-                </span>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 min-w-0">
-                <span className="text-xs text-slate-500 block">Drop-off</span>
-                <strong className="text-sm font-bold text-slate-900 block mt-1">
-                  {dropoffDate
+            {/* One summary list; "Change" jumps back to that step */}
+            <dl className="rounded-2xl border border-slate-200 divide-y divide-slate-100 text-sm">
+              {[
+                {
+                  label: 'Service',
+                  value: selectedPackage?.title || '—',
+                  sub: '',
+                  step: 1 as const,
+                },
+                {
+                  label: 'Motorcycle',
+                  value:
+                    bikeMode === 'existing' && selectedExistingBike
+                      ? selectedExistingBike.model
+                      : newBikeModel || 'Not set',
+                  sub:
+                    bikeMode === 'existing' && selectedExistingBike
+                      ? selectedExistingBike.plate_number
+                      : newBikePlate || 'No plate',
+                  step: 2 as const,
+                },
+                {
+                  label: 'Drop-off',
+                  value: dropoffDate
                     ? new Date(`${dropoffDate}T00:00:00`).toLocaleDateString('en-US', {
                         weekday: 'short',
                         month: 'short',
                         day: 'numeric',
                         year: 'numeric',
                       })
-                    : 'Not set'}
-                </strong>
-                <span className="text-xs text-orange-600 font-semibold block mt-0.5">
-                  {selectedTimeWindow.replace(/\b0(\d:)/g, '$1').replace(/\s*-\s*/, ' – ')}
-                </span>
-              </div>
+                    : 'Not set',
+                  sub: selectedTimeWindow.replace(/\b0(\d:)/g, '$1').replace(/\s*-\s*/, ' – '),
+                  step: 3 as const,
+                },
+              ].map((row) => (
+                <div key={row.label} className="flex items-start gap-3 px-4 py-3.5 sm:px-5">
+                  <dt className="w-24 sm:w-32 shrink-0 text-slate-500 pt-px">{row.label}</dt>
+                  <dd className="min-w-0 flex-1">
+                    <span className="block font-semibold text-slate-900 break-words">{row.value}</span>
+                    {row.sub && <span className="block text-xs text-slate-500 mt-0.5">{row.sub}</span>}
+                  </dd>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErrorMsg(null);
+                      setCurrentStep(row.step);
+                    }}
+                    className="shrink-0 text-xs font-semibold text-orange-600 hover:text-orange-700 cursor-pointer py-1 -my-1"
+                    aria-label={`Change ${row.label.toLowerCase()}`}
+                  >
+                    Change
+                  </button>
+                </div>
+              ))}
+            </dl>
 
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 min-w-0">
-                <span className="text-xs text-slate-500 block">Slot</span>
-                <strong className="text-sm font-bold text-slate-900 block mt-1">
-                  {currentCapacity.occupiedCount + 1} of {currentCapacity.totalSlots} for this day
-                </strong>
-                <span className="text-xs text-amber-700 font-semibold block mt-0.5">
-                  Waiting for the shop to confirm
-                </span>
-              </div>
-            </div>
-
-            {/* Service and payment */}
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-3 text-sm">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-4">
-                <span className="text-slate-500">Service</span>
-                <span className="font-bold text-slate-900 sm:text-right break-words">{selectedPackage?.title || '—'}</span>
-              </div>
-              <div className="pt-3 border-t border-slate-200/70">
-                <strong className="text-slate-900 font-semibold block">About payment</strong>
-                <p className="text-xs sm:text-[13px] text-slate-600 leading-relaxed mt-1">
-                  The shop gives the price after checking your motorcycle, and asks you first before adding any parts.
-                  You pay in cash at the counter when you pick it up, and get your receipt there.
-                </p>
-              </div>
+            {/* What happens next + payment, as plain text */}
+            <div className="space-y-2 text-sm text-slate-600 leading-relaxed">
+              <p>
+                <strong className="font-semibold text-slate-900">What happens next:</strong> the shop checks your booking
+                and lets you know once it is accepted. You will be slot {currentCapacity.occupiedCount + 1} of{' '}
+                {currentCapacity.totalSlots} that day.
+              </p>
+              <p>
+                <strong className="font-semibold text-slate-900">Payment:</strong> the shop gives the price after checking
+                your motorcycle, and asks you first before adding any parts. You pay in cash at the counter when you pick
+                it up.
+              </p>
             </div>
 
             {/* Step 4 Actions */}
-            <div className="flex flex-col-reverse sm:flex-row items-center justify-between pt-6 border-t border-slate-100 gap-3 sm:pr-36">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between pt-5 border-t border-slate-100 gap-3">
               <button
                 type="button"
                 onClick={() => setCurrentStep(3)}
                 className="w-full sm:w-auto text-slate-600 hover:text-slate-900 font-semibold text-xs py-2.5 px-4 rounded-full border border-slate-200 hover:bg-slate-50 flex items-center justify-center gap-1.5 transition cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span>Back to Schedule</span>
+                <span>Back</span>
               </button>
 
               <button
                 type="button"
                 disabled={loading || isDateFullyBooked || Boolean(activeDuplicate)}
                 onClick={() => handleSubmit()}
-                className={`w-full sm:w-auto font-semibold text-xs py-3 px-8 rounded-full transition flex items-center justify-center gap-2 shadow-sm cursor-pointer ${
+                className={`w-full sm:w-auto font-semibold text-sm py-3 px-8 rounded-full transition flex items-center justify-center gap-2 shadow-sm cursor-pointer ${
                   activeDuplicate
                     ? 'bg-amber-100 text-amber-800 border border-amber-300 cursor-not-allowed'
                     : isDateFullyBooked
@@ -1896,10 +1857,7 @@ export default function BookServiceTab({
                     <span>This motorcycle already has a booking</span>
                   </>
                 ) : (
-                  <>
-                    {activeReschedule ? <CalendarSync className="w-4 h-4" /> : <Calendar className="w-4 h-4" />}
-                    <span>{activeReschedule ? 'Confirm new schedule' : 'Confirm booking'}</span>
-                  </>
+                  <span>{activeReschedule ? 'Confirm new schedule' : 'Confirm booking'}</span>
                 )}
               </button>
             </div>

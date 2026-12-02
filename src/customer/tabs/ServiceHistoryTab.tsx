@@ -18,8 +18,6 @@ import {
   ShieldCheck,
   Stamp,
   MapPin,
-  AlertTriangle,
-  CalendarSync,
   Star,
   Loader2
 } from '../../components/icons';
@@ -29,6 +27,7 @@ import { PrintPortal } from '../../components/print/PrintTemplate';
 import { ServiceHistoryDocument, ServiceRecordDocument } from '../../components/print/MotoCareDocuments';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
 import MechanicAvatar from '../../components/MechanicAvatar';
+import CopyTicketCode from '../../components/CopyTicketCode';
 import { mechanicPhotoKey, useMyMechanicPhotos } from '../../lib/mechanicPhotos';
 
 interface ServiceHistoryTabProps {
@@ -549,230 +548,106 @@ export default function ServiceHistoryTab({
           </div>
         ) : (
           <>
-            {/* Mobile Card List (< sm screens) */}
-            <div className="sm:hidden space-y-2.5 pb-2">
-              {filteredHistory.map((item) => (
-                <div
-                  key={item.id}
-                  className="bg-white border border-slate-200/80 rounded-xl p-3.5 shadow-2xs space-y-2.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono font-bold text-orange-600 bg-orange-50 border border-orange-200/80 px-2 py-0.5 rounded-md text-xs">
-                      #{item.ticket_code}
-                    </span>
-                    {item.status === 'MISSED' || item.status === 'NO_SHOW' ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 font-semibold border border-rose-200">
-                        <AlertTriangle className="w-3 h-3 text-rose-600" />
-                        MISSED / NO-SHOW
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
-                        <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                        {item.status}
-                      </span>
-                    )}
-                  </div>
+            {/* One list for every screen size (no sideways scrolling) */}
+            <ul className="bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] card-elevated divide-y divide-slate-100 overflow-hidden">
+              {filteredHistory.map((item) => {
+                const missed = item.status === 'MISSED' || item.status === 'NO_SHOW';
+                const done = item.status === 'COMPLETED';
+                const review = parseTicketReview(item.notes);
+                const date = getTicketDisplayDate(item).toLocaleDateString('en-US', {
+                  month: 'short',
+                  day: 'numeric',
+                  year: 'numeric',
+                });
+                const status = missed
+                  ? { text: 'Missed drop-off', tone: 'text-rose-600' }
+                  : done
+                  ? { text: 'Done', tone: 'text-emerald-600' }
+                  : { text: 'Cancelled', tone: 'text-slate-500' };
 
-                  <div className="space-y-0.5">
-                    <div className="font-bold text-sm text-slate-900 leading-snug">{item.service_type}</div>
-                    <div className="flex items-center gap-1.5 text-xs text-slate-500">
-                      <Bike className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className="truncate">
-                        {item.motorcycles?.model || 'Motorcycle'} ({item.motorcycles?.plate_number || 'N/A'})
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
-                    <div>
-                      <span className="text-slate-400 text-[10px] block">
-                        {item.status === 'MISSED' || item.status === 'NO_SHOW' ? 'Scheduled Date' : 'Date Completed'}
-                      </span>
-                      <span className="font-semibold text-slate-800">
-                        {getTicketDisplayDate(item).toLocaleDateString('en-US', {
-                          month: 'short',
-                          day: 'numeric',
-                          year: 'numeric',
-                        })}
-                      </span>
-                    </div>
-                  </div>
-
-                  {item.status === 'MISSED' || item.status === 'NO_SHOW' ? (
-                    <div className="flex items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => onRescheduleTicket ? onRescheduleTicket(item) : onNavigateTab?.('book')}
-                        className="flex-1 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shadow-2xs"
-                      >
-                        <CalendarSync className="w-3.5 h-3.5" />
-                        <span>Reschedule Slot</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedTicket(item)}
-                        className="px-3.5 py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-full text-xs font-semibold flex items-center justify-center gap-1 transition cursor-pointer"
-                      >
-                        <FileText className="w-3.5 h-3.5" />
-                        <span>Slip</span>
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2 pt-1">
-                      {parseTicketReview(item.notes) ? (
-                        <div className="flex items-center gap-1 px-3 py-1.5 bg-amber-50 text-amber-700 border border-amber-200/80 rounded-full text-xs font-bold">
-                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                          <span>{parseTicketReview(item.notes)?.rating}.0</span>
+                return (
+                  <li key={item.id} className="p-4 sm:px-6 sm:py-5">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6">
+                      {/* What and which motorcycle */}
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-start justify-between gap-3">
+                          <h4 className="font-semibold text-sm text-slate-900 leading-snug break-words">{item.service_type}</h4>
+                          {/* Phones: status beside the title */}
+                          <span className={`sm:hidden text-xs font-semibold shrink-0 ${status.tone}`}>{status.text}</span>
                         </div>
-                      ) : (
+                        <p className="text-xs text-slate-500 break-words">
+                          {item.motorcycles?.model || 'Motorcycle'}
+                          {item.motorcycles?.plate_number ? (
+                            <span className="font-semibold text-slate-700"> · {item.motorcycles.plate_number}</span>
+                          ) : null}
+                        </p>
+                        <p className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span>
+                            {done ? 'Finished' : 'Booked for'} {date}
+                          </span>
+                          <span aria-hidden="true" className="text-slate-300">·</span>
+                          <CopyTicketCode code={item.ticket_code} />
+                          {item.assigned_mechanic && (
+                            <>
+                              <span aria-hidden="true" className="text-slate-300">·</span>
+                              <span className="inline-flex items-center gap-1.5">
+                                {mechanicPhotos.get(item.id) && (
+                                  <MechanicAvatar name={item.assigned_mechanic} photoUrl={mechanicPhotos.get(item.id)} size={20} />
+                                )}
+                                {item.assigned_mechanic}
+                              </span>
+                            </>
+                          )}
+                        </p>
+                      </div>
+
+                      {/* Status (wider screens) and actions */}
+                      <div className="flex items-center gap-2 sm:gap-3 sm:shrink-0">
+                        <span className={`hidden sm:inline text-sm font-semibold w-32 text-right ${status.tone}`}>{status.text}</span>
+
+                        {missed && (
+                          <button
+                            type="button"
+                            onClick={() => (onRescheduleTicket ? onRescheduleTicket(item) : onNavigateTab?.('book'))}
+                            className="flex-1 sm:flex-none px-4 py-2 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold transition cursor-pointer"
+                          >
+                            Reschedule
+                          </button>
+                        )}
+
+                        {done &&
+                          (review ? (
+                            <span className="flex-1 sm:flex-none text-center px-3 py-2 text-xs font-semibold text-amber-600">
+                              Rated {review.rating}/5
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRatingTargetTicket(item);
+                                setReviewRating(5);
+                                setReviewComment('');
+                              }}
+                              className="flex-1 sm:flex-none px-4 py-2 rounded-full border border-orange-200 text-orange-700 hover:bg-orange-50 text-xs font-semibold transition cursor-pointer"
+                            >
+                              Rate
+                            </button>
+                          ))}
+
                         <button
                           type="button"
-                          onClick={() => {
-                            setRatingTargetTicket(item);
-                            setReviewRating(5);
-                            setReviewComment('');
-                          }}
-                          className="flex-1 py-2 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200/80 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                          onClick={() => setSelectedTicket(item)}
+                          className="flex-1 sm:flex-none px-4 py-2 rounded-full border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold transition cursor-pointer"
                         >
-                          <Star className="w-3.5 h-3.5 text-amber-500" />
-                          <span>Rate Service</span>
+                          {done ? 'View slip' : 'Details'}
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setSelectedTicket(item)}
-                        className="flex-1 py-2 bg-orange-50 hover:bg-orange-100 text-orange-600 border border-orange-200/80 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-[0.99]"
-                      >
-                        <FileText className="w-3.5 h-3.5" />
-                        <span>View Official Slip</span>
-                      </button>
+                      </div>
                     </div>
-                  )}
-                </div>
-              ))}
-            </div>
+                  </li>
+                );
+              })}
+            </ul>
 
-            {/* Desktop Table (>= sm screens) */}
-            <div className="hidden sm:block bg-white border border-slate-200/80 rounded-[2rem] overflow-hidden card-elevated">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-500 uppercase text-[10px] font-bold tracking-wider">
-                    <tr>
-                      <th className="py-3.5 px-4 whitespace-nowrap">Ticket</th>
-                      <th className="py-3.5 px-4 whitespace-nowrap">Date Completed</th>
-                      <th className="py-3.5 px-4">Motorcycle Unit</th>
-                      <th className="py-3.5 px-4">Work Rendered</th>
-                      <th className="py-3.5 px-4 whitespace-nowrap">Lead Mechanic</th>
-                      <th className="py-3.5 px-4 whitespace-nowrap text-center">Status</th>
-                      <th className="py-3.5 px-4 whitespace-nowrap text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-slate-700">
-                    {filteredHistory.map((item) => (
-                      <tr key={item.id} className="hover:bg-slate-50/60 transition-colors">
-                        <td className="py-4 px-4 whitespace-nowrap">
-                          <span className="font-mono font-bold text-orange-600 bg-orange-50 border border-orange-200/80 px-2.5 py-1 rounded-lg text-xs inline-block">
-                            #{item.ticket_code}
-                          </span>
-                        </td>
-                        <td className="py-4 px-4 whitespace-nowrap font-medium text-slate-600">
-                          {getTicketDisplayDate(item).toLocaleDateString('en-US', {
-                            month: 'short',
-                            day: 'numeric',
-                            year: 'numeric',
-                          })}
-                        </td>
-                        <td className="py-4 px-4 min-w-[180px]">
-                          <div className="font-semibold text-slate-900 flex items-center gap-1.5">
-                            <Bike className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            <span>{item.motorcycles?.model || 'Motorcycle Unit'}</span>
-                          </div>
-                          <span className="text-[11px] text-slate-400 font-mono font-medium block pl-5">
-                            {item.motorcycles?.plate_number || 'N/A'}
-                          </span>
-                        </td>
-                        <td className="py-4 px-4 min-w-[200px] text-slate-600 font-medium">
-                          {item.service_type}
-                        </td>
-                        <td className="py-4 px-4 whitespace-nowrap text-slate-700">
-                          <span className="font-medium inline-flex items-center gap-2">
-                            {item.assigned_mechanic && mechanicPhotos.get(item.id) && (
-                              <MechanicAvatar name={item.assigned_mechanic} photoUrl={mechanicPhotos.get(item.id)} size={24} />
-                            )}
-                            {item.assigned_mechanic}
-                          </span>
-                        </td>
-                        <td className="py-4 px-4 whitespace-nowrap text-center">
-                          {item.status === 'MISSED' || item.status === 'NO_SHOW' ? (
-                            <span className="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-semibold">
-                              <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
-                              Missed Drop-off
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                              {item.status}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-4 px-4 whitespace-nowrap text-right">
-                          {item.status === 'MISSED' || item.status === 'NO_SHOW' ? (
-                            <div className="flex items-center justify-end gap-2">
-                              <button
-                                type="button"
-                                onClick={() => onRescheduleTicket ? onRescheduleTicket(item) : onNavigateTab?.('book')}
-                                className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-orange-500 hover:bg-orange-600 px-3.5 py-1.5 rounded-full transition cursor-pointer shadow-2xs"
-                              >
-                                <CalendarSync className="w-3.5 h-3.5" />
-                                <span>Reschedule</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setSelectedTicket(item)}
-                                className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-800 bg-slate-50 hover:bg-slate-100 border border-slate-200 px-2.5 py-1.5 rounded-full transition cursor-pointer"
-                              >
-                                <FileText className="w-3.5 h-3.5" />
-                                <span>Slip</span>
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="flex items-center justify-end gap-2">
-                              {parseTicketReview(item.notes) ? (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-amber-50 text-amber-700 border border-amber-200/80 rounded-full text-xs font-bold">
-                                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                                  <span>{parseTicketReview(item.notes)?.rating}.0</span>
-                                </span>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setRatingTargetTicket(item);
-                                    setReviewRating(5);
-                                    setReviewComment('');
-                                  }}
-                                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200/80 px-3 py-1.5 rounded-full transition cursor-pointer"
-                                >
-                                  <Star className="w-3.5 h-3.5 text-amber-500" />
-                                  <span>Rate</span>
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => setSelectedTicket(item)}
-                                className="inline-flex items-center gap-1.5 text-xs font-semibold text-orange-600 hover:text-orange-800 bg-orange-50 hover:bg-orange-100 border border-orange-200/80 px-3.5 py-1.5 rounded-full transition cursor-pointer"
-                              >
-                                <FileText className="w-3.5 h-3.5" />
-                                <span>View Slip</span>
-                              </button>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
           </>
         )}
       </div>
@@ -804,197 +679,189 @@ export default function ServiceHistoryTab({
          ========================================================================= */}
       {selectedTicket && (
         createPortal(
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center sm:p-4"
+          onClick={() => setSelectedTicket(null)}
+        >
           <ScrollLock />
-          <div className="bg-white border border-slate-200 rounded-2xl sm:rounded-[2rem] max-w-lg w-full p-4 sm:p-6 space-y-3.5 sm:space-y-4 shadow-2xl relative max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3 print:border-b-2 print:border-slate-900">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-full bg-orange-50 text-orange-600 flex items-center justify-center font-bold">
-                  <Wrench className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">Official Service Slip</h3>
-                  <p className="text-[10px] text-slate-400 font-mono">
-                    TICKET REF: #{selectedTicket.ticket_code}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedTicket(null)}
-                className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-                title="Close Slip"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3.5 text-xs text-slate-700 bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 font-sans print:bg-white print:border print:border-slate-300">
-              <div className="text-center pb-2 border-b border-dashed border-slate-200">
-                <div className="font-bold text-slate-900 text-sm">MotoCare Workshop Dispatch</div>
-                <div className="text-[11px] text-slate-500">Santa Maria Service Hub • Bulacan</div>
-                <div className="text-[11px] text-emerald-600 font-bold mt-1">
-                  OFFICIAL COMPLETED SERVICE RECORD
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 text-[11px]">
-                <div>
-                  <span className="text-slate-400 block text-[10px]">CUSTOMER NAME</span>
-                  <span className="font-bold text-slate-800">{userProfile?.full_name}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[10px]">CONTACT NO.</span>
-                  <span className="text-slate-800 font-semibold">{userProfile?.phone_number}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[10px]">MOTORCYCLE UNIT</span>
-                  <span className="font-bold text-slate-800">
-                    {selectedTicket.motorcycles?.model || 'Motorcycle'}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[10px]">PLATE / MV FILE</span>
-                  <span className="font-bold text-slate-800">
-                    {selectedTicket.motorcycles?.plate_number || 'N/A'}
-                  </span>
-                </div>
-              </div>
-
-              <div className="pt-2 border-t border-dashed border-slate-200 space-y-1">
-                <div className="text-[10px] text-slate-400 font-semibold">SERVICE RENDERED</div>
-                <div className="font-bold text-slate-900 text-xs bg-white p-2.5 rounded-xl border border-slate-200">
-                  {selectedTicket.service_type}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 text-[11px]">
-                <div>
-                  <span className="text-slate-400 block text-[10px]">SERVICE BAY</span>
-                  <span className="font-semibold text-slate-800">{selectedTicket.assigned_bay || '—'}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[10px]">LEAD MECHANIC</span>
-                  <span className="font-semibold text-orange-600 flex items-center gap-2 min-w-0">
-                    {selectedTicket.assigned_mechanic && mechanicPhotos.get(selectedTicket.id) && (
-                      <MechanicAvatar
-                        name={selectedTicket.assigned_mechanic}
-                        photoUrl={mechanicPhotos.get(selectedTicket.id)}
-                        size={36}
-                      />
-                    )}
-                    <span className="truncate">{selectedTicket.assigned_mechanic || '—'}</span>
-                  </span>
-                </div>
-              </div>
-
-              {/* Payment happens at the counter, outside the system */}
-              <div className="pt-2 border-t border-slate-200 text-xs">
-                <span className="font-bold text-slate-700 block">PAYMENT</span>
-                <span className="text-[10px] text-slate-400 font-medium">Settled in cash at the MotoCare counter</span>
-              </div>
-
-              {/* Customer Rating & Feedback in Slip */}
-              {parseTicketReview(selectedTicket.notes) && (
-                <div className="pt-2 border-t border-dashed border-slate-200 space-y-1">
-                  <div className="text-[10px] text-slate-400 font-semibold uppercase">Customer Review & Rating</div>
-                  <div className="bg-white p-2.5 rounded-xl border border-slate-200 text-xs space-y-1">
-                    <div className="flex items-center gap-1.5">
-                      <div className="flex items-center">
-                        {[1, 2, 3, 4, 5].map((star) => (
-                          <Star
-                            key={star}
-                            className={`w-3.5 h-3.5 ${
-                              star <= (parseTicketReview(selectedTicket.notes)?.rating || 0)
-                                ? 'text-amber-400 fill-amber-400'
-                                : 'text-slate-200'
-                            }`}
+          {/* Phones: sheet from the bottom. Larger screens: centred box. */}
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ticket-details-title"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border border-slate-200 w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[92dvh] sm:max-h-[88vh]"
+          >
+            {(() => {
+              const st = selectedTicket.status;
+              const done = st === 'COMPLETED';
+              const missed = st === 'MISSED' || st === 'NO_SHOW';
+              const cancelled = st === 'CANCELLED' || st === 'CANCELLED_BY_ADMIN';
+              const review = parseTicketReview(selectedTicket.notes);
+              const when = getTicketDisplayDate(selectedTicket).toLocaleDateString('en-US', {
+                weekday: 'short',
+                month: 'short',
+                day: 'numeric',
+                year: 'numeric',
+              });
+              const rows: { label: string; value: React.ReactNode }[] = [
+                { label: done ? 'Service done' : 'Service booked', value: selectedTicket.service_type },
+                { label: 'Motorcycle', value: selectedTicket.motorcycles?.model || 'Motorcycle' },
+                { label: 'Plate', value: selectedTicket.motorcycles?.plate_number || '—' },
+              ];
+              if (done) {
+                rows.push(
+                  { label: 'Bay', value: selectedTicket.assigned_bay || '—' },
+                  {
+                    label: 'Mechanic',
+                    value: (
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        {selectedTicket.assigned_mechanic && mechanicPhotos.get(selectedTicket.id) && (
+                          <MechanicAvatar
+                            name={selectedTicket.assigned_mechanic}
+                            photoUrl={mechanicPhotos.get(selectedTicket.id)}
+                            size={28}
                           />
-                        ))}
-                      </div>
-                      <span className="font-bold text-slate-800 text-xs">
-                        {parseTicketReview(selectedTicket.notes)?.rating}.0 / 5.0
+                        )}
+                        <span className="truncate">{selectedTicket.assigned_mechanic || '—'}</span>
                       </span>
-                    </div>
-                    {parseTicketReview(selectedTicket.notes)?.comment && (
-                      <p className="text-[11px] text-slate-600 italic">
-                        "{parseTicketReview(selectedTicket.notes)?.comment}"
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
+                    ),
+                  },
+                  { label: 'Payment', value: 'Paid in cash at the counter' }
+                );
+              }
 
-              {/* If unreviewed, offer rating directly inside slip */}
-              {!parseTicketReview(selectedTicket.notes) && selectedTicket.status === 'COMPLETED' && (
-                <div className="pt-2 border-t border-dashed border-slate-200 space-y-2">
-                  <div className="text-[10px] text-slate-400 font-semibold uppercase">Rate Your Workshop Service</div>
-                  <div className="bg-white p-3 rounded-xl border border-amber-200/90 space-y-2">
-                    <div className="flex items-center gap-2">
-                      <div className="flex items-center gap-1">
-                        {[1, 2, 3, 4, 5].map((star) => (
-                          <button
-                            key={star}
-                            type="button"
-                            onClick={() => setReviewRating(star)}
-                            onMouseEnter={() => setHoverRating(star)}
-                            onMouseLeave={() => setHoverRating(0)}
-                            className="p-0.5 text-slate-300 hover:scale-110 transition cursor-pointer"
-                          >
-                            <Star
-                              className={`w-4 h-4 ${
-                                (hoverRating || reviewRating) >= star
-                                  ? 'text-amber-400 fill-amber-400'
-                                  : 'text-slate-200'
-                              }`}
-                            />
-                          </button>
-                        ))}
-                      </div>
-                      <span className="text-xs font-bold text-slate-700">
-                        {reviewRating > 0 ? `${reviewRating} / 5` : 'Rate'}
-                      </span>
+              return (
+                <>
+                  {/* Header */}
+                  <div className="flex items-start justify-between gap-3 px-5 pt-4 sm:pt-5 pb-3">
+                    <div className="min-w-0">
+                      {/* Grab handle hint on phones */}
+                      <div className="sm:hidden mx-auto mb-3 h-1 w-10 rounded-full bg-slate-200" aria-hidden="true" />
+                      <h3 id="ticket-details-title" className="text-lg font-bold text-slate-900">
+                        {done ? 'Service record' : 'Booking details'}
+                      </h3>
+                      <p
+                        className={`text-sm font-semibold ${
+                          missed ? 'text-rose-600' : cancelled ? 'text-slate-500' : 'text-emerald-600'
+                        }`}
+                      >
+                        {missed
+                          ? 'Missed drop-off'
+                          : st === 'CANCELLED_BY_ADMIN'
+                          ? 'Cancelled by the shop'
+                          : cancelled
+                          ? 'Cancelled'
+                          : 'Done'}
+                      </p>
                     </div>
-                    <textarea
-                      rows={2}
-                      value={reviewComment}
-                      onChange={(e) => setReviewComment(e.target.value)}
-                      placeholder="Share your experience with our mechanic..."
-                      className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-orange-500"
-                    />
-                    <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTicket(null)}
+                      className="w-10 h-10 -mr-2 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+                      aria-label="Close"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+
+                  {/* Body (scrolls on small screens) */}
+                  <div className="flex-1 overflow-y-auto px-5 pb-4 space-y-4">
+                    <CopyTicketCode code={selectedTicket.ticket_code} size="large" />
+
+                    <p className="text-sm text-slate-600 leading-relaxed">
+                      {missed
+                        ? `The motorcycle was not dropped off on ${when}. No work was done.`
+                        : cancelled
+                        ? `This booking for ${when} was cancelled. No work was done.`
+                        : `Finished on ${when}.`}
+                      {cancelled && selectedTicket.cancellation_reason && (
+                        <span className="block mt-1">
+                          <span className="font-semibold text-slate-800">Reason:</span> {selectedTicket.cancellation_reason}
+                        </span>
+                      )}
+                    </p>
+
+                    <dl className="rounded-2xl border border-slate-200 divide-y divide-slate-100 text-sm">
+                      {rows.map((row) => (
+                        <div key={row.label} className="flex items-start justify-between gap-4 px-4 py-3">
+                          <dt className="text-slate-500 shrink-0">{row.label}</dt>
+                          <dd className="font-semibold text-slate-900 text-right min-w-0 break-words">{row.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+
+                    {/* Their rating, or a short form to rate a finished job */}
+                    {review ? (
+                      <div className="rounded-2xl border border-slate-200 px-4 py-3 text-sm">
+                        <span className="text-slate-500 block">Your rating</span>
+                        <span className="font-semibold text-amber-600">{review.rating} out of 5</span>
+                        {review.comment && <p className="text-slate-600 mt-1">"{review.comment}"</p>}
+                      </div>
+                    ) : done ? (
+                      <div className="rounded-2xl border border-slate-200 px-4 py-3 space-y-2.5">
+                        <span className="text-sm font-semibold text-slate-900 block">Rate this service</span>
+                        <div className="flex items-center gap-1">
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <button
+                              key={star}
+                              type="button"
+                              onClick={() => setReviewRating(star)}
+                              onMouseEnter={() => setHoverRating(star)}
+                              onMouseLeave={() => setHoverRating(0)}
+                              className="p-1 cursor-pointer"
+                              aria-label={`${star} out of 5`}
+                            >
+                              <Star
+                                className={`w-6 h-6 ${
+                                  (hoverRating || reviewRating) >= star ? 'text-amber-400 fill-amber-400' : 'text-slate-200'
+                                }`}
+                              />
+                            </button>
+                          ))}
+                        </div>
+                        <textarea
+                          rows={2}
+                          value={reviewComment}
+                          onChange={(e) => setReviewComment(e.target.value)}
+                          placeholder="How was the work? (optional)"
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-sm text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-orange-500"
+                        />
+                        <button
+                          type="button"
+                          disabled={isSubmittingReview || reviewRating === 0}
+                          onClick={() => handleSubmitReview(selectedTicket)}
+                          className="w-full sm:w-auto px-5 py-2.5 bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white font-semibold text-sm rounded-full transition cursor-pointer flex items-center justify-center gap-1.5"
+                        >
+                          {isSubmittingReview && <Loader2 className="w-4 h-4 animate-spin" />}
+                          <span>Send rating</span>
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {/* Footer stays visible */}
+                  <div className="flex gap-2.5 px-5 py-4 border-t border-slate-100 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTicket(null)}
+                      className="flex-1 h-11 rounded-full border border-slate-200 text-slate-700 font-semibold text-sm hover:bg-slate-50 cursor-pointer"
+                    >
+                      Close
+                    </button>
+                    {done && (
                       <button
                         type="button"
-                        disabled={isSubmittingReview || reviewRating === 0}
-                        onClick={() => handleSubmitReview(selectedTicket)}
-                        className="px-5 py-2.5 bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white font-semibold text-sm rounded-full shadow-md shadow-orange-500/25 transition cursor-pointer flex items-center gap-1.5"
+                        onClick={handlePrint}
+                        className="flex-1 h-11 rounded-full bg-orange-500 hover:bg-orange-600 text-white font-semibold text-sm cursor-pointer"
                       >
-                        {isSubmittingReview && <Loader2 className="w-3 h-3 animate-spin" />}
-                        <span>Submit Review</span>
+                        Print
                       </button>
-                    </div>
+                    )}
                   </div>
-                </div>
-              )}
-            </div>
-
-            <div className="flex gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setSelectedTicket(null)}
-                className="flex-1 py-2.5 rounded-full border border-slate-200 text-slate-700 font-semibold text-xs hover:bg-slate-100 cursor-pointer"
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                onClick={handlePrint}
-                className="flex-1 py-2.5 rounded-full bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm shadow-orange-500/20 cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>Print Official Slip</span>
-              </button>
-            </div>
+                </>
+              );
+            })()}
           </div>
         </div>,
           document.body

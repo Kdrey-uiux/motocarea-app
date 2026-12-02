@@ -8,10 +8,8 @@ import {
   Plus,
   Clock,
   Bike,
-  Info,
   XCircle,
-  AlertTriangle,
-  CalendarSync,
+  X,
   Star,
   Loader2,
   MapPin,
@@ -20,6 +18,7 @@ import {
 } from '../../components/icons';
 import { useShopInfo } from '../../utils/shopInfo';
 import MechanicAvatar from '../../components/MechanicAvatar';
+import CopyTicketCode from '../../components/CopyTicketCode';
 import { mechanicPhotoKey, useMyMechanicPhotos } from '../../lib/mechanicPhotos';
 import { getTicketDisplayDate } from '../../utils/ticketDates';
 import { parseTicketNotes } from '../../utils/ticketNotesParser';
@@ -31,6 +30,10 @@ import {
   NEXT_SERVICE_BADGE,
   PMS_INTERVAL_MONTHS,
 } from '../../utils/serviceSchedule';
+
+/** A missed drop-off stays on the dashboard this many days */
+const MISSED_NOTICE_DAYS = 14;
+const DISMISSED_MISSED_KEY = 'motocare_dismissed_missed_notices';
 
 type BikeState = 'idle' | 'waiting' | 'booked' | 'in_shop' | 'ready';
 
@@ -152,7 +155,8 @@ export default function OverviewTab({
   const isPending =
     activeTicket?.status === 'PENDING_CONFIRMATION' ||
     Boolean(activeTicket?.notes && activeTicket.notes.includes('[BOOKING:PENDING_CONFIRMATION]'));
-  const currentStage = activeTicket ? (isReady ? 5 : isPending ? 0 : activeTicket.stage) : 0;
+  const notArrivedYet = bikeState === 'waiting' || bikeState === 'booked';
+  const currentStage = activeTicket ? (isReady ? 5 : isPending || notArrivedYet ? 0 : activeTicket.stage) : 0;
 
   // Interactive Stage Inspection State (Defaults to active stage or Stage 1)
   const [inspectedStageStep, setInspectedStageStep] = useState<number>(currentStage > 0 ? currentStage : 1);
@@ -176,11 +180,41 @@ export default function OverviewTab({
   }
 
   // Detect any missed drop-off bookings to prompt immediate rescheduling
-  const missedBookings = useMemo(() => {
-    return (serviceHistory || []).filter(
-      (t) => t.status === 'MISSED' || t.status === 'NO_SHOW'
+  // Missed drop-off notice: the latest missed booking from the last 14 days, unless the rider
+  // already has a new booking for that motorcycle or hid the notice on this device
+  const [dismissedMissed, setDismissedMissed] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(DISMISSED_MISSED_KEY) || '[]');
+      return Array.isArray(saved) ? saved.filter((v): v is string => typeof v === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+  const dismissMissed = (ticketId: string) => {
+    const next = [...dismissedMissed, ticketId].slice(-50);
+    setDismissedMissed(next);
+    try {
+      localStorage.setItem(DISMISSED_MISSED_KEY, JSON.stringify(next));
+    } catch {
+      // private window: hidden until the page reloads
+    }
+  };
+  // Fixed when the dashboard opens (enough for a 14-day window)
+  const [missedCutoff] = useState(() => Date.now() - MISSED_NOTICE_DAYS * 24 * 60 * 60 * 1000);
+  const missedNotice = useMemo(() => {
+    const cutoff = missedCutoff;
+    const sameBike = (a: ServiceTicket, b: ServiceTicket) =>
+      (a.motorcycle_id && a.motorcycle_id === b.motorcycle_id) ||
+      (a.motorcycles?.plate_number && a.motorcycles.plate_number === b.motorcycles?.plate_number);
+    return (
+      (serviceHistory || [])
+        .filter((t) => t.status === 'MISSED' || t.status === 'NO_SHOW')
+        .filter((t) => getTicketDisplayDate(t).getTime() >= cutoff)
+        .filter((t) => !dismissedMissed.includes(t.id))
+        .filter((t) => !activeTickets.some((a) => sameBike(a, t)))
+        .sort((a, b) => getTicketDisplayDate(b).getTime() - getTicketDisplayDate(a).getTime())[0] || null
     );
-  }, [serviceHistory]);
+  }, [serviceHistory, activeTickets, dismissedMissed, missedCutoff]);
 
   const [reviewRating, setReviewRating] = useState<number>(5);
   const [hoverRating, setHoverRating] = useState<number>(0);
@@ -230,43 +264,33 @@ export default function OverviewTab({
   const stages = [
     {
       step: 1,
-      name: 'Intake',
-      tag: 'Check-in',
-      height: 'h-24',
-      summary: 'Vehicle Intake & Registration',
-      desc: 'Vehicle received at workshop, initial odometer reading recorded, keys logged into workshop lockbox, and unit transferred to the assigned service bay.',
+      name: 'Check-in',
+      summary: 'We receive your motorcycle',
+      desc: "We note your motorcycle's details and odometer, then bring it to a bay.",
     },
     {
       step: 2,
-      name: 'Inspect',
-      tag: 'Diagnostics',
-      height: 'h-32',
-      summary: '21-Point Multi-System Diagnostic Check',
-      desc: 'Mechanics inspect brake pad thickness, battery voltage, spark plug gap, tire tread depth, and check for any reported electrical or CVT anomalies.',
+      name: 'Inspection',
+      summary: 'We check what needs fixing',
+      desc: 'The mechanic checks your motorcycle and the problem you told us about. If extra parts are needed, we ask you first.',
     },
     {
       step: 3,
-      name: 'Service',
-      tag: 'Active Repair',
-      height: 'h-40',
-      summary: 'Active Mechanical Service & Parts Installation',
-      desc: 'Oil flushed and replaced with certified fluids, CVT belt cleaned and degreased, brake calipers calibrated, and worn parts replaced with OEM components.',
+      name: 'Repair',
+      summary: 'We do the work',
+      desc: 'The mechanic does the service you booked and any repairs you approved.',
     },
     {
       step: 4,
-      name: 'Test',
-      tag: 'Quality Test',
-      height: 'h-28',
-      summary: 'Road Testing & Performance Calibration',
-      desc: 'Engine idle speed tuned, brake responsiveness tested, electrical lighting verified, and quality safety inspection conducted prior to release clearance.',
+      name: 'Testing',
+      summary: 'We test it',
+      desc: 'We start it up and test it to make sure everything works.',
     },
     {
       step: 5,
       name: 'Ready',
-      tag: 'Customer Pickup',
-      height: 'h-36',
-      summary: 'Service Complete & Counter Release',
-      desc: 'Work verified by lead technician, replaced parts packaged for owner verification, official service invoice finalized, and vehicle ready for release.',
+      summary: 'Ready for pickup',
+      desc: 'Your motorcycle is ready. Pick it up at the counter and pay in cash there.',
     },
   ];
 
@@ -392,68 +416,74 @@ export default function OverviewTab({
         </div>
       )}
 
-      {/* 1.8 Missed Drop-off Notice Banner */}
-      {missedBookings.length > 0 && (
-        <div className="bg-white border border-slate-200/70 rounded-2xl sm:rounded-[1.75rem] p-4 sm:p-5 card-elevated flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3.5 animate-in fade-in duration-200">
-          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-            <div className="hidden sm:flex w-10 h-10 rounded-[12px] bg-rose-500 text-white items-center justify-center shrink-0 shadow-sm shadow-rose-500/30">
-              <AlertTriangle className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-sm font-bold text-slate-900">Missed drop-off window</span>
-                <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200/60">
-                  #{missedBookings[0].ticket_code}
-                </span>
+      {/* 1.8 Updates: missed drop-off and waiting-for-approval, in one card */}
+      {(missedNotice || (isPending && activeTicket)) && (
+        <ul className="bg-white border border-slate-200/70 rounded-2xl sm:rounded-[1.75rem] card-elevated divide-y divide-slate-100 overflow-hidden">
+          {missedNotice && (
+            <li className="relative pl-4 pr-12 py-4 sm:pl-5 sm:pr-14">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold text-slate-900 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="text-rose-600">You missed your drop-off</span>
+                    <CopyTicketCode code={missedNotice.ticket_code} className="text-xs font-normal text-slate-500" />
+                  </p>
+                  <p className="text-sm text-slate-600 mt-0.5 leading-relaxed">
+                    Your {missedNotice.motorcycles?.model || 'motorcycle'} was not brought in on{' '}
+                    {getTicketDisplayDate(missedNotice).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}. You
+                    can pick a new date anytime.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => (onRescheduleClick ? onRescheduleClick(missedNotice) : onBookClick())}
+                  className="w-full sm:w-auto shrink-0 h-10 px-5 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition cursor-pointer"
+                >
+                  Pick a new date
+                </button>
               </div>
-              <p className="text-[13px] text-slate-600 mt-1 leading-relaxed">
-                Your {missedBookings[0].motorcycles?.model || 'motorcycle'} wasn&apos;t checked in during its drop-off window. Your booking is saved, so you can pick a new date anytime.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => onRescheduleClick ? onRescheduleClick(missedBookings[0]) : onBookClick()}
-            className="w-full sm:w-auto shrink-0 bg-orange-500 hover:bg-orange-600 text-white px-4 py-2.5 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm shadow-orange-500/20 transition-transform duration-150 hover:scale-105 active:scale-95 cursor-pointer"
-          >
-            <CalendarSync className="w-3.5 h-3.5" />
-            <span>Reschedule Appointment</span>
-          </button>
-        </div>
-      )}
-
-      {/* 1.9 Pending Workshop Confirmation Banner */}
-      {isPending && activeTicket && (
-        <div className="bg-white border border-slate-200/70 rounded-2xl sm:rounded-[1.75rem] p-4 sm:p-5 card-elevated flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3.5 animate-in fade-in duration-200">
-          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-            <div className="hidden sm:flex w-10 h-10 rounded-[12px] bg-orange-500 text-white items-center justify-center shrink-0 shadow-sm shadow-orange-500/30">
-              <Clock className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-sm font-bold text-slate-900">Waiting for the shop to confirm</span>
-                <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200">
-                  #{activeTicket.ticket_code}
-                </span>
-              </div>
-              <p className="text-[13px] text-slate-600 mt-1 leading-relaxed">
-                We got your booking request. The shop is checking the schedule and will confirm it soon.
-              </p>
-            </div>
-          </div>
-
-          {onRequestCancelTicket && (
-            <button
-              type="button"
-              onClick={() => onRequestCancelTicket(activeTicket)}
-              className="w-full sm:w-auto shrink-0 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 px-4 py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
-            >
-              <XCircle className="w-3.5 h-3.5 text-slate-400" />
-              <span>Cancel Request</span>
-            </button>
+              {/* Hide this notice (remembered on this device) */}
+              <button
+                type="button"
+                onClick={() => dismissMissed(missedNotice.id)}
+                className="absolute top-3 right-3 w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                aria-label="Hide this notice"
+                title="Hide"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </li>
           )}
-        </div>
+
+          {isPending && activeTicket && (
+            <li className="px-4 py-4 sm:px-5">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold text-slate-900 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="text-orange-600">Waiting for the shop to accept</span>
+                    <CopyTicketCode code={activeTicket.ticket_code} className="text-xs font-normal text-slate-500" />
+                  </p>
+                  <p className="text-sm text-slate-600 mt-0.5 leading-relaxed">
+                    {(() => {
+                      const day = formatDropoffDay(activeTicket.dropoff_date);
+                      return day
+                        ? `We got your booking for ${day}. You will see an update here once it is accepted.`
+                        : 'We got your booking. You will see an update here once it is accepted.';
+                    })()}
+                  </p>
+                </div>
+                {onRequestCancelTicket && (
+                  <button
+                    type="button"
+                    onClick={() => onRequestCancelTicket(activeTicket)}
+                    className="w-full sm:w-auto shrink-0 h-10 px-5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition cursor-pointer"
+                  >
+                    Cancel booking
+                  </button>
+                )}
+              </div>
+            </li>
+          )}
+        </ul>
       )}
 
       {/* 1.96 Post-Service Star Rating & Customer Review Card */}
@@ -577,9 +607,11 @@ export default function OverviewTab({
                 <span className="text-white/75 text-[10px] block uppercase tracking-wider">
                   {activeTicket ? 'Ticket code' : 'Odometer'}
                 </span>
-                <span className="font-mono font-bold truncate block">
-                  {activeTicket ? `#${activeTicket.ticket_code}` : primaryBike?.odometer || '—'}
-                </span>
+                {activeTicket ? (
+                  <CopyTicketCode code={activeTicket.ticket_code} tone="onColor" className="font-mono font-bold" />
+                ) : (
+                  <span className="font-mono font-bold truncate block">{primaryBike?.odometer || '—'}</span>
+                )}
               </div>
               <div className="text-right min-w-0">
                 <span className="text-white/75 text-[10px] block uppercase tracking-wider">
@@ -634,19 +666,26 @@ export default function OverviewTab({
               </div>
               <div className="min-w-0">
                 <h3 className="text-sm font-bold text-slate-900 leading-tight whitespace-nowrap">
-                  Workshop Progress
+                  Repair progress
                 </h3>
                 <p className="text-xs text-slate-400 truncate">
-                  {activeTicket ? `${activeBikeModel} (${activeBikePlate})` : 'No motorcycle in the shop — tap a stage to see what happens'}
+                  {activeTicket ? `${activeBikeModel} (${activeBikePlate})` : 'Nothing in the shop. Tap a step to see what happens.'}
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
               <div className="flex items-center bg-slate-100 p-0.5 rounded-full text-[11px] font-medium text-slate-600">
-                <span className="hidden sm:inline px-2.5 py-0.5 rounded-full">Stages</span>
-                <span className="px-2.5 py-0.5 rounded-full bg-orange-500 text-white font-semibold shadow-xs">
-                  {activeTicket ? (isPending ? 'Pending Review' : isReady ? 'Ready for Pickup' : `Stage ${currentStage}`) : 'Guide'}
+                <span className="px-2.5 py-0.5 rounded-full bg-orange-500 text-white font-semibold shadow-xs whitespace-nowrap">
+                  {!activeTicket
+                    ? 'How it works'
+                    : bikeState === 'waiting'
+                    ? 'Waiting for approval'
+                    : bikeState === 'booked'
+                    ? 'Not dropped off yet'
+                    : isReady
+                    ? 'Ready for pickup'
+                    : `Step ${currentStage} of 5`}
                 </span>
               </div>
             </div>
@@ -667,14 +706,14 @@ export default function OverviewTab({
                     type="button"
                     onClick={() => setInspectedStageStep(st.step)}
                     className="flex-1 flex flex-col items-center justify-end h-full relative group cursor-pointer focus:outline-none min-w-0"
-                    title={`Click to inspect Stage ${st.step}: ${st.name}`}
+                    title={`See step ${st.step}: ${st.name}`}
                   >
                     {/* Active Floating Badge (Centered perfectly via Flexbox wrapper) */}
                     {isActivePillar && (
                       <div className="absolute -top-4 left-0 right-0 flex justify-center pointer-events-none z-10">
                         <div className="px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200 text-[10px] font-bold flex items-center gap-1 whitespace-nowrap">
                           <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
-                          <span>{isReady && st.step === 5 ? 'Ready' : 'Current'}</span>
+                          <span>{isReady && st.step === 5 ? 'Ready' : 'Now'}</span>
                         </div>
                       </div>
                     )}
@@ -721,29 +760,20 @@ export default function OverviewTab({
           {/* Interactive Inspection Detail Box (Explains What is Done at this Stage) */}
           <div className="p-3 sm:p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2 text-xs">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
-              <div className="flex items-start gap-1.5 min-w-0">
-                <Info className="w-3.5 h-3.5 text-orange-500 shrink-0 mt-px" />
-                <strong className="text-slate-900 font-bold text-xs leading-snug">
-                  Stage {inspectedStage.step}: {inspectedStage.summary}
-                </strong>
-              </div>
-              <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full shrink-0 w-fit self-start sm:self-auto ${
-                activeTicket
-                  ? inspectedStage.step < currentStage
+              <strong className="text-slate-900 font-bold text-xs leading-snug min-w-0">
+                Step {inspectedStage.step}: {inspectedStage.summary}
+              </strong>
+              {activeTicket && currentStage > 0 && (
+                <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full shrink-0 w-fit self-start sm:self-auto ${
+                  inspectedStage.step < currentStage
                     ? 'bg-orange-100 text-orange-800 border border-orange-200/60'
                     : inspectedStage.step === currentStage
-                    ? 'bg-orange-500 text-white shadow-xs animate-pulse'
+                    ? 'bg-orange-500 text-white shadow-xs'
                     : 'bg-slate-200 text-slate-600'
-                  : 'bg-slate-200 text-slate-600'
-              }`}>
-                {activeTicket
-                  ? inspectedStage.step < currentStage
-                    ? 'Completed'
-                    : inspectedStage.step === currentStage
-                    ? 'In progress'
-                    : 'Upcoming'
-                  : 'Stage Overview'}
-              </span>
+                }`}>
+                  {inspectedStage.step < currentStage ? 'Done' : inspectedStage.step === currentStage ? 'Now' : 'Next'}
+                </span>
+              )}
             </div>
             <p className="text-[11px] text-slate-600 leading-relaxed">
               {inspectedStage.desc}
@@ -755,24 +785,24 @@ export default function OverviewTab({
             <div className="space-y-2 pt-2 border-t border-slate-100">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] text-slate-600">
                 <div>
-                  <span className="text-slate-400 text-[10px] block">Booked Vehicle</span>
+                  <span className="text-slate-400 text-[10px] block">Motorcycle</span>
                   <span className="font-bold text-slate-800 truncate block">{activeBikeModel}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 text-[10px] block">Plate Number</span>
+                  <span className="text-slate-400 text-[10px] block">Plate</span>
                   <span className="font-bold text-slate-800 block">{activeBikePlate}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 text-[10px] block">Assigned Bay</span>
-                  <span className="font-bold text-slate-800 block">{activeTicket.assigned_bay || 'To be assigned'}</span>
+                  <span className="text-slate-400 text-[10px] block">Bay</span>
+                  <span className="font-bold text-slate-800 block">{activeTicket.assigned_bay || 'Not yet'}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 text-[10px] block">Lead Mechanic</span>
+                  <span className="text-slate-400 text-[10px] block">Mechanic</span>
                   <span className="font-bold text-slate-800 flex items-center gap-1.5 min-w-0">
                     {activeTicket.assigned_mechanic && activeMechanicPhoto && (
                       <MechanicAvatar name={activeTicket.assigned_mechanic} photoUrl={activeMechanicPhoto} size={24} />
                     )}
-                    <span className="truncate">{activeTicket.assigned_mechanic || 'To be assigned'}</span>
+                    <span className="truncate">{activeTicket.assigned_mechanic || 'Not yet'}</span>
                   </span>
                 </div>
               </div>
@@ -781,9 +811,19 @@ export default function OverviewTab({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100/90 text-xs">
                 <div className="text-[11px] text-slate-500 font-medium">
                   {activeTicket.dropoff_date ? (
-                    <span>Drop-off Date: <strong className="text-slate-700">{activeTicket.dropoff_date}</strong></span>
+                    <span>
+                      Drop-off:{' '}
+                      <strong className="text-slate-700">
+                        {(() => {
+                          const day = formatDropoffDay(activeTicket.dropoff_date);
+                          return day ? day.charAt(0).toUpperCase() + day.slice(1) : activeTicket.dropoff_date;
+                        })()}
+                      </strong>
+                    </span>
                   ) : (
-                    <span>Ticket Ref: <strong className="text-slate-700">#{activeTicket.ticket_code}</strong></span>
+                    <span>
+                      Ticket code: <CopyTicketCode code={activeTicket.ticket_code} className="font-semibold text-slate-700" />
+                    </span>
                   )}
                 </div>
 
@@ -793,22 +833,22 @@ export default function OverviewTab({
                       type="button"
                       onClick={() => onRequestCancelTicket(activeTicket)}
                       className="px-3 py-1 rounded-full border border-rose-200 text-rose-700 hover:bg-rose-50 text-[11px] font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 self-start sm:self-auto"
-                      title="Cancel this booking reservation"
+                      title="Cancel this booking"
                     >
                       <XCircle className="w-3.5 h-3.5 text-rose-500" />
-                      <span>Cancel Reservation</span>
+                      <span>Cancel booking</span>
                     </button>
                   )
                 ) : (
                   <span className="text-[10px] font-medium text-slate-400 bg-slate-100 px-2.5 py-0.5 rounded-full border border-slate-200/50 self-start sm:self-auto">
-                    In Active Service (Contact Advisor to Modify)
+                    Already in the shop. Message us to make changes.
                   </span>
                 )}
               </div>
             </div>
           ) : (
             <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-slate-500">
-              <span>No active service right now.</span>
+              <span>No booking right now.</span>
               <button
                 type="button"
                 onClick={() => onBookClick()}
