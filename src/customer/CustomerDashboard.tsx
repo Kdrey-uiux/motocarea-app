@@ -560,6 +560,8 @@ export default function CustomerDashboard() {
         onClose={() => setIsMessagesModalOpen(false)}
         userId={userId}
         userProfile={userProfile}
+        activeTickets={activeTickets}
+        serviceHistory={serviceHistory}
         onRescheduleTicket={(code) => {
           const match =
             serviceHistory.find((t) => t.ticket_code === code) ||

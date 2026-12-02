@@ -1,7 +1,8 @@
 import { createPortal } from 'react-dom';
 import { useState, useEffect, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
-import { ChatMessage, UserProfile } from '../../types/dashboard';
+import { ChatMessage, ServiceTicket, UserProfile } from '../../types/dashboard';
+import { riderChatState, RiderChatState } from '../../utils/riderBookingState';
 import {
   Send,
   MessageSquare,
@@ -25,17 +26,56 @@ interface MessagesModalProps {
   userId: string | null;
   userProfile: UserProfile | null;
   onRescheduleTicket?: (ticketCode: string) => void;
+  /** The rider's open bookings and history, so the quick replies fit their situation */
+  activeTickets?: ServiceTicket[];
+  serviceHistory?: ServiceTicket[];
 }
 
 // Short label on the chip; the full sentence goes into the message box.
-// The database answers these exact sentences: keep them the same as migrations 23 and 24.
-const QUICK_MESSAGES = [
-  { label: 'Repair status', text: 'Hi, may I know the status of my motorcycle?' },
-  { label: 'Pickup time', text: 'Hi, what time can I pick up my motorcycle?' },
-  { label: 'Cost estimate', text: 'Hi, may I get a cost estimate for my repair?' },
-  { label: 'Running late', text: 'Hi, I may be late for my appointment. Can I still come in?' },
-  { label: 'Change my booking', text: 'Hi, I need help changing my booking.' },
-];
+// The database answers these exact sentences: keep them the same as migration 34.
+const Q = {
+  status: 'Hi, may I know the status of my motorcycle?',
+  pickup: 'Hi, what time can I pick up my motorcycle?',
+  cost: 'Hi, may I get a cost estimate for my repair?',
+  late: 'Hi, I may be late for my appointment. Can I still come in?',
+  change: 'Hi, I need help changing my booking.',
+  book: 'Hi, how do I book a service?',
+  hours: 'Hi, what are your shop hours and location?',
+};
+
+/** Only the questions that make sense for where the rider's booking is */
+const QUICK_MESSAGES: Record<RiderChatState, { label: string; text: string }[]> = {
+  none: [
+    { label: 'How to book', text: Q.book },
+    { label: 'Shop hours & location', text: Q.hours },
+  ],
+  missed: [
+    { label: 'Pick a new date', text: Q.change },
+    { label: 'How to book', text: Q.book },
+  ],
+  idle: [
+    { label: 'How to book', text: Q.book },
+    { label: 'Shop hours & location', text: Q.hours },
+  ],
+  waiting: [
+    { label: 'Booking status', text: Q.status },
+    { label: 'Change my booking', text: Q.change },
+  ],
+  booked: [
+    { label: 'Booking status', text: Q.status },
+    { label: 'Running late', text: Q.late },
+    { label: 'Change my booking', text: Q.change },
+  ],
+  in_shop: [
+    { label: 'Repair status', text: Q.status },
+    { label: 'Pickup time', text: Q.pickup },
+    { label: 'Cost estimate', text: Q.cost },
+  ],
+  ready: [
+    { label: 'Pickup time', text: Q.pickup },
+    { label: 'Shop hours & location', text: Q.hours },
+  ],
+};
 
 function formatMessageTimestamp(dateStr: string): string {
   const date = new Date(dateStr);
@@ -102,7 +142,10 @@ export default function MessagesModal({
   userId,
   userProfile,
   onRescheduleTicket,
+  activeTickets = [],
+  serviceHistory = [],
 }: MessagesModalProps) {
+  const quickMessages = QUICK_MESSAGES[riderChatState(activeTickets, serviceHistory)];
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [loading, setLoading] = useState(true);
@@ -488,7 +531,7 @@ export default function MessagesModal({
 
         {/* Quick messages */}
         <div className="px-3.5 pt-3 bg-white border-t border-slate-100 flex gap-1.5 overflow-x-auto no-scrollbar shrink-0" role="group" aria-label="Quick messages">
-          {QUICK_MESSAGES.map((quick) => (
+          {quickMessages.map((quick) => (
             <button
               key={quick.label}
               type="button"

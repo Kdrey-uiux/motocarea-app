@@ -22,6 +22,7 @@ import CopyTicketCode from '../../components/CopyTicketCode';
 import { mechanicPhotoKey, useMyMechanicPhotos } from '../../lib/mechanicPhotos';
 import { getTicketDisplayDate } from '../../utils/ticketDates';
 import { parseTicketNotes } from '../../utils/ticketNotesParser';
+import { bikeStateOf, todayKey } from '../../utils/riderBookingState';
 import {
   getNextService,
   formatServiceDate,
@@ -34,26 +35,6 @@ import {
 /** A missed drop-off stays on the dashboard this many days */
 const MISSED_NOTICE_DAYS = 14;
 const DISMISSED_MISSED_KEY = 'motocare_dismissed_missed_notices';
-
-type BikeState = 'idle' | 'waiting' | 'booked' | 'in_shop' | 'ready';
-
-function todayKey(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-/** Where the rider's motorcycle is right now (same rule the shop console uses for "not here yet") */
-function bikeStateOf(ticket: ServiceTicket | null): BikeState {
-  if (!ticket) return 'idle';
-  if (ticket.status === 'READY_FOR_PICKUP') return 'ready';
-  const notes = ticket.notes || '';
-  if (ticket.status === 'PENDING_CONFIRMATION' || notes.includes('[BOOKING:PENDING_CONFIRMATION]')) return 'waiting';
-  const checkedIn = notes.includes('[CHECKED_IN') || notes.includes('[LATE_CHECKIN_OVERRIDE');
-  if (!checkedIn && (notes.includes('[BOOKING:PENDING_DROPOFF]') || (ticket.dropoff_date && ticket.dropoff_date > todayKey()))) {
-    return 'booked';
-  }
-  return 'in_shop';
-}
 
 /** "2026-12-03" -> "Thu, Dec 3" (read as a local calendar day) */
 function formatDropoffDay(dateKey?: string): string {
