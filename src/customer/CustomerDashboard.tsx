@@ -445,7 +445,24 @@ export default function CustomerDashboard() {
             />
           )}
 
-          {activeTab === 'book' && (
+          {/* A blocked rider can't book or reschedule (the database refuses it too) */}
+          {activeTab === 'book' && blockedReason !== null && (
+            <div className="bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] p-6 sm:p-10 text-center space-y-2 card-elevated">
+              <p className="text-lg font-bold text-slate-900">Booking is not available</p>
+              <p className="text-sm text-slate-500 max-w-md mx-auto">
+                Your account is blocked by the shop, so you can't book or change a booking. Please visit or call the shop.
+              </p>
+              <button
+                type="button"
+                onClick={() => setActiveTab('overview')}
+                className="mt-2 h-10 px-5 rounded-full border border-slate-200 text-slate-700 hover:bg-slate-50 text-sm font-semibold cursor-pointer"
+              >
+                Back to dashboard
+              </button>
+            </div>
+          )}
+
+          {activeTab === 'book' && blockedReason === null && (
             <BookServiceTab
               key={rescheduleTicket?.id ?? 'new-booking'}
               userId={userId}
@@ -508,7 +525,8 @@ export default function CustomerDashboard() {
         </main>
       </div>
 
-      {/* Floating Action Button (FAB) para sa Helpdesk Chat */}
+      {/* Floating Action Button (FAB) para sa Helpdesk Chat (hidden for a blocked rider: they can't send messages) */}
+      {blockedReason === null && (
       <button
         id="tour-helpdesk-chat"
         type="button"
@@ -526,6 +544,7 @@ export default function CustomerDashboard() {
           Workshop Chat
         </span>
       </button>
+      )}
 
       {/* Cancellation Success Feedback Toast */}
       {cancelSuccessMsg && (
