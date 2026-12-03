@@ -42,14 +42,14 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
   heroHeadline: 'Your Motorcycle Deserves Expert Care',
   heroDescription: 'Book a service online, follow every repair stage live, and ride out knowing exactly what was done.',
   services: [
-    { title: 'Oil Change & Inspection', description: 'Synthetic oil replacement, magnetic plug cleaning, strainer check, and a safety inspection.' },
-    { title: 'Brake System Service', description: 'Brake pad replacement, caliper overhaul, rotor inspection, and DOT 4 fluid bleeding.' },
-    { title: 'Comprehensive PMS', description: 'Full preventive maintenance, valve clearance check, spark plug check, and chassis bolt torquing.' },
-    { title: 'FI & Throttle Body', description: 'Scanner diagnostics, fault code clearing, injector cleaning, and throttle body recalibration.' },
-    { title: 'Custom Mods & Upgrades', description: 'Exhaust fitting, suspension upgrades, crash guards, handlebar setup, and accessories.' },
-    { title: 'Electrical & Diagnostics', description: 'Battery load testing, stator and regulator check, wiring repair, and starter circuit tests.' },
-    { title: 'Tire & Wheel Service', description: 'Scratch-free tire mounting, wheel balancing, rim truing, and puncture repairs.' },
-    { title: 'CVT & Transmission Care', description: 'Drive belt inspection, pulley and roller cleaning, clutch bell deglazing, and regreasing.' },
+    { title: 'CVT Cleaning', description: 'Pulley, clutch bell and clutch cleaning, torque drive re-greasing, oil seal and air filter check.' },
+    { title: 'Throttle Body Cleaning', description: 'Throttle body and manifold cleaning, ECU reset, ISC tuning, checked with diagnostic tools.' },
+    { title: 'Top & Engine Overhaul', description: 'Top overhaul or full engine rebuild for scooters and underbones, 110cc to 150cc and up.' },
+    { title: 'Change Oil & Tune Up', description: 'Engine and gear oil change, tune up, and valve clearance adjustment.' },
+    { title: 'Brakes & Bearings', description: 'Brake pad and shoe replacement, mags bearing, and ball race or knuckle bearing.' },
+    { title: 'Carb & Fuel Injector', description: 'Carburetor cleaning and tuning, and fuel injector cleaning.' },
+    { title: 'Electrical & Lights', description: 'Wiring repair, mini driving light (MDL) and loud horn install, magneto clean and paint.' },
+    { title: 'Chain, Clutch & Shocks', description: 'Chain set change or adjustment, wet clutch lining, and front shock repack.' },
   ],
 };
 

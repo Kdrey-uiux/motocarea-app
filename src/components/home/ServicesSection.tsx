@@ -1,12 +1,17 @@
 import { useRef } from 'react';
+import { Link } from 'react-router-dom';
 import { motion, useScroll, useTransform } from 'motion/react';
-import { Droplets, Disc, ShieldCheck, Activity, Sliders, Zap, Gauge, Layers } from 'lucide-react';
 import { Reveal, SectionPill } from './motion';
 import { staggerChild, staggerParent } from './motionVariants';
 import { useSiteContent } from '../../utils/siteContent';
 
-// One icon per card, in the same order as the cards in Website content
-const SERVICE_ICONS = [Droplets, Disc, ShieldCheck, Activity, Sliders, Zap, Gauge, Layers];
+/** Moves the card's soft light to where the mouse is (CSS variables, no re-render) */
+function followPointer(e: React.MouseEvent<HTMLDivElement>) {
+  const card = e.currentTarget;
+  const box = card.getBoundingClientRect();
+  card.style.setProperty('--x', `${e.clientX - box.left}px`);
+  card.style.setProperty('--y', `${e.clientY - box.top}px`);
+}
 
 export default function ServicesSection() {
   const { services } = useSiteContent();
@@ -31,14 +36,23 @@ export default function ServicesSection() {
                 What we <span className="text-orange-500">fix?</span>
               </h2>
               <p className="mt-4 text-base sm:text-lg text-slate-600 leading-relaxed">
-                From routine maintenance to deep diagnostics, our mechanics handle every part of your motorcycle.
+                Cleaning, overhauls, quick jobs, brakes and electrical work. These are the jobs we do every day.
               </p>
             </Reveal>
-            <Reveal delay={0.1} className="lg:max-w-xs">
-              <p className="text-sm font-semibold text-slate-900">Not sure what's wrong?</p>
-              <p className="mt-1.5 text-sm text-slate-500 leading-relaxed">
-                Book a diagnostic check. A mechanic inspects your motorcycle and gives you a quote before any repair.
-              </p>
+            <Reveal delay={0.1} className="lg:max-w-sm">
+              <div className="rounded-2xl sm:rounded-3xl bg-white border border-orange-200/80 p-4 sm:p-5">
+                <p className="text-sm font-bold text-slate-900">Not sure what's wrong?</p>
+                <p className="mt-1 text-sm text-slate-500 leading-relaxed">
+                  Book a <span className="font-semibold text-slate-700">Check-up / Diagnose</span>. A mechanic checks your
+                  motorcycle and tells you the price before any repair.
+                </p>
+                <Link
+                  to="/login"
+                  className="mt-3 inline-flex items-center h-9 px-4 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition"
+                >
+                  Book a check-up
+                </Link>
+              </div>
             </Reveal>
           </div>
 
@@ -50,26 +64,33 @@ export default function ServicesSection() {
             whileInView="show"
             viewport={{ once: true, margin: '0px 0px -10% 0px' }}
           >
-            {services.map((item, index) => {
-              const Icon = SERVICE_ICONS[index];
-              return (
+            {services.map((item, index) => (
               <motion.div
                 key={index}
                 variants={staggerChild}
-                className="group bg-white rounded-2xl sm:rounded-3xl p-3.5 sm:p-6 border border-slate-200/70 hover:border-orange-300 sm:hover:-translate-y-1 hover:shadow-lg hover:shadow-orange-500/5 transition-[transform,box-shadow,border-color] duration-300"
+                onMouseMove={followPointer}
+                className="group relative overflow-hidden bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 border border-slate-200/70 hover:border-orange-300 sm:hover:-translate-y-1 hover:shadow-xl hover:shadow-orange-500/10 transition-[transform,box-shadow,border-color] duration-300"
               >
-                <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl bg-orange-50 flex items-center justify-center group-hover:bg-orange-500 transition-colors duration-300">
-                  <Icon className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-orange-500 group-hover:text-white transition-colors duration-300" />
-                </div>
-                <h3 className="mt-3 sm:mt-5 font-display text-sm sm:text-lg font-bold tracking-tight text-slate-900 leading-snug">
+                {/* Soft orange light that follows the mouse inside the card */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100 bg-[radial-gradient(260px_circle_at_var(--x,50%)_var(--y,0%),rgba(249,115,22,0.13),transparent_65%)]"
+                />
+                {/* Big faint number instead of an icon; it lifts and lights up on hover */}
+                <span
+                  aria-hidden="true"
+                  className="relative block font-display text-3xl sm:text-5xl font-extrabold leading-none tracking-tight text-orange-100 transition-[color,transform] duration-300 motion-safe:group-hover:-translate-y-1 group-hover:text-orange-500"
+                >
+                  {String(index + 1).padStart(2, '0')}
+                </span>
+                <h3 className="relative mt-3 sm:mt-5 font-display text-sm sm:text-lg font-bold tracking-tight text-slate-900 leading-snug">
                   {item.title}
                 </h3>
-                <p className="mt-1 sm:mt-1.5 text-xs sm:text-sm text-slate-500 leading-relaxed line-clamp-3 sm:line-clamp-none">
+                <p className="relative mt-1 sm:mt-1.5 text-xs sm:text-sm text-slate-500 leading-relaxed line-clamp-4 sm:line-clamp-none">
                   {item.description}
                 </p>
               </motion.div>
-              );
-            })}
+            ))}
           </motion.div>
         </div>
       </motion.div>
