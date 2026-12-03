@@ -120,6 +120,57 @@ export const BASE_MOTORCYCLE_SERVICES: UnifiedServicePackage[] = [
 ];
 
 /**
+ * Which services go together. Keys and names are the service names above.
+ *   includes: picking this one already covers these (they can't be picked too)
+ *   excludes: can't be picked with these (with the reason shown to the rider)
+ * PLEASE CONFIRM WITH THE SHOP / MECHANIC: these are first suggestions, easy to change here.
+ */
+export const SERVICE_RULES: Record<string, { includes?: string[]; excludes?: { names: string[]; reason: string }[] }> = {
+  'Engine Overhaul': {
+    includes: ['Top Overhaul / Refresh', 'Tune Up / Adjust Valve Clearance', 'Change Oil'],
+  },
+  'Top Overhaul / Refresh': {
+    includes: ['Tune Up / Adjust Valve Clearance'],
+  },
+  'Throttle Body Cleaning': {
+    excludes: [{ names: ['Carb Cleaning / Tuning'], reason: 'A motorcycle is either fuel-injected or has a carburetor.' }],
+  },
+  'Fuel Injector Cleaning': {
+    excludes: [{ names: ['Carb Cleaning / Tuning'], reason: 'A motorcycle is either fuel-injected or has a carburetor.' }],
+  },
+  'Carb Cleaning / Tuning': {
+    excludes: [
+      { names: ['Throttle Body Cleaning', 'Fuel Injector Cleaning'], reason: 'A motorcycle is either fuel-injected or has a carburetor.' },
+    ],
+  },
+  'CVT Cleaning': {
+    excludes: [{ names: ['Change Clutch Lining (Wet Clutch)'], reason: 'CVT is for scooters; a wet clutch is for manual motorcycles.' }],
+  },
+  'Change Clutch Lining (Wet Clutch)': {
+    excludes: [{ names: ['CVT Cleaning'], reason: 'CVT is for scooters; a wet clutch is for manual motorcycles.' }],
+  },
+};
+
+/** Why a service can't be picked next to the ones already picked, or null when it can */
+export function serviceBlockReason(name: string, picked: string[]): string | null {
+  for (const other of picked) {
+    if (other === name) continue;
+    if (SERVICE_RULES[other]?.includes?.includes(name)) return `Included in ${other}`;
+    const clash = SERVICE_RULES[other]?.excludes?.find((e) => e.names.includes(name));
+    if (clash) return `Can't be added with ${other}. ${clash.reason}`;
+  }
+  return null;
+}
+
+/** Services the given one already covers (picked ones it makes unnecessary) */
+export function servicesIncludedBy(name: string): string[] {
+  return SERVICE_RULES[name]?.includes ?? [];
+}
+
+/** Text saved on the ticket for several services: "CVT Cleaning, Magneto Clean / Paint" */
+export const SERVICE_JOIN = ', ';
+
+/**
  * Current service catalog. Reads the local cache of the Supabase `app_settings`
  * row (kept in sync by startSharedSettingsSync), falling back to the base catalog.
  */

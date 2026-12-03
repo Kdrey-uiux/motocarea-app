@@ -24,6 +24,9 @@ import { isAlmostFull, isSundayDate } from '../../utils/workshopCapacity';
 import { useBayCount } from '../../utils/workshopBays';
 import {
   getCompleteMotorcycleCatalog,
+  searchMotorcycleModels,
+  modelYearsLabel,
+  yearOptionsFor,
   registerNewMotorcycleModel
 } from '../../utils/motorcycleCatalog';
 import { rescheduleServiceTicket, isArrivalWindowOver } from '../../utils/bookingLifecycle';
@@ -50,6 +53,9 @@ import {
   ServiceCategoryKey, 
   ServiceCategoryOption,
   FREE_WITH_SERVICE,
+  SERVICE_JOIN,
+  serviceBlockReason,
+  servicesIncludedBy,
 } from '../../utils/serviceCatalog';
 import { newTicketCode } from '../../utils/ticketCode';
 import { MISSED_POLICY_TEXT } from '../../lib/missedPolicy';
@@ -127,7 +133,12 @@ export default function BookServiceTab({
 
   // Step 1: Selected service package, category filter & mobile accordion toggle
   const [selectedCategory, setSelectedCategory] = useState<ServiceCategoryKey>('all');
-  const [serviceType, setServiceType] = useState<string>(rescheduleTicket?.service_type || '');
+  // Picked services (several allowed); a reschedule keeps the ones already booked
+  const [pickedServices, setPickedServices] = useState<string[]>(() =>
+    rescheduleTicket?.service_type ? rescheduleTicket.service_type.split(SERVICE_JOIN).filter(Boolean) : []
+  );
+  // Short message after a pick (removed because included, limit reached, can't combine)
+  const [pickNotice, setPickNotice] = useState<string | null>(null);
   const [expandedPackageId, setExpandedPackageId] = useState<string | null>(null);
 
   // Dynamic Service Packages reactive sync
@@ -151,6 +162,8 @@ export default function BookServiceTab({
   );
   const [newBikeModel, setNewBikeModel] = useState('');
   const [newBikePlate, setNewBikePlate] = useState('');
+  // Year of a new motorcycle ('' = not sure); used to be saved as 2024 for everyone
+  const [newBikeYear, setNewBikeYear] = useState('');
   const [catalog, setCatalog] = useState<BikeModel[]>([]);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -315,10 +328,39 @@ export default function BookServiceTab({
   }, [activeTicketForSelectedBike, bikeMode, selectedBikeId, motorcycles, newBikePlate, activeTickets, dropoffDate, activeReschedule]);
 
   // Selected package details (null when nothing is chosen yet)
-  const selectedPackage = useMemo(() => {
-    if (!serviceType) return null;
-    return servicePackages.find((p) => p.id === serviceType) || null;
-  }, [serviceType, servicePackages]);
+  // Picked services in workshop order (the catalog's order), not in the order they were tapped
+  const orderedPicks = useMemo(() => {
+    const index = (name: string) => {
+      const i = servicePackages.findIndex((p) => p.id === name);
+      return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+    };
+    return [...pickedServices].sort((a, b) => index(a) - index(b));
+  }, [pickedServices, servicePackages]);
+  const selectedPackages = useMemo(
+    () => orderedPicks.map((name) => servicePackages.find((p) => p.id === name) ?? { id: name, title: name, isDiagnostic: false }),
+    [orderedPicks, servicePackages]
+  );
+  // What is saved on the ticket: "CVT Cleaning, Magneto Clean / Paint"
+  const serviceType = orderedPicks.join(SERVICE_JOIN);
+
+  const togglePick = (name: string) => {
+    if (errorMsg) setErrorMsg(null);
+    if (pickedServices.includes(name)) {
+      setPickedServices((list) => list.filter((n) => n !== name));
+      setPickNotice(null);
+      return;
+    }
+    const blocked = serviceBlockReason(name, pickedServices);
+    if (blocked) {
+      setPickNotice(blocked);
+      return;
+    }
+    // Picking a bigger job drops the smaller ones it already covers
+    const covered = servicesIncludedBy(name).filter((n) => pickedServices.includes(n));
+    const next = [...pickedServices.filter((n) => !covered.includes(n)), name];
+    setPickedServices(next);
+    setPickNotice(covered.length > 0 ? `${covered.join(' and ')} ${covered.length === 1 ? 'is' : 'are'} already included in ${name}.` : null);
+  };
 
   // Filtered packages based on active category
   const filteredPackages = useMemo(() => {
@@ -498,13 +540,13 @@ export default function BookServiceTab({
     : false;
 
   // Autocomplete bikes list
-  const filteredBikes = useMemo(() => {
-    if (!newBikeModel.trim()) return catalog.slice(0, 8);
-    const query = newBikeModel.toLowerCase();
-    return catalog
-      .filter((b) => b.name.toLowerCase().includes(query) || b.brand.toLowerCase().includes(query))
-      .slice(0, 10);
-  }, [catalog, newBikeModel]);
+  const filteredBikes = useMemo(() => searchMotorcycleModels(catalog, newBikeModel, 12), [catalog, newBikeModel]);
+  // The picked model from the list (undefined for a typed custom model)
+  const pickedCatalogModel = useMemo(
+    () => catalog.find((b) => b.name.toLowerCase() === newBikeModel.trim().toLowerCase()),
+    [catalog, newBikeModel]
+  );
+  const yearChoices = useMemo(() => yearOptionsFor(pickedCatalogModel), [pickedCatalogModel]);
 
   const selectedExistingBike = useMemo(() => {
     return motorcycles.find((b) => b.id === selectedBikeId) || motorcycles[0];
@@ -650,7 +692,7 @@ export default function BookServiceTab({
               user_id: userId,
               model: newBikeModel.trim(),
               plate_number: newBikePlate.trim().toUpperCase(),
-              year_model: '2024',
+              year_model: newBikeYear || '',
               odometer: '0 km',
               status: 'Active',
               next_service: 'Due in 3,000 km',
@@ -734,7 +776,7 @@ export default function BookServiceTab({
           assigned_bay: null,
           assigned_mechanic: null,
           estimated_pickup: 'To be assessed upon arrival',
-          total_estimate: selectedPackage?.estimatedCost || 'Quoted on Inspection',
+          total_estimate: 'Quoted at the shop',
           status: 'IN_PROGRESS',
           dropoff_date: dropoffDate,
           notes: notesWithTag,
@@ -946,7 +988,8 @@ export default function BookServiceTab({
                 Choose a service
               </h2>
               <p className="text-sm text-slate-500 mt-1">
-                Not sure what's wrong? Pick <strong className="font-semibold text-slate-700">Check-up / Diagnose</strong>.
+                Pick one or more. Not sure what's wrong? Pick{' '}
+                <strong className="font-semibold text-slate-700">Check-up / Diagnose</strong>.
                 The shop gives the price after checking your motorcycle.
               </p>
             </div>
@@ -976,19 +1019,19 @@ export default function BookServiceTab({
             {/* Service list: name + one line; "What's included" only where the shop lists it */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
               {filteredPackages.map((pkg) => {
-                const isSelected = serviceType === pkg.id;
+                const isSelected = pickedServices.includes(pkg.id);
                 const isExpanded = expandedPackageId === pkg.id;
                 const hasList = pkg.inclusions.length > 0;
-                const choose = () => {
-                  setServiceType(pkg.id);
-                  if (errorMsg) setErrorMsg(null);
-                };
+                // Included in, or can't be combined with, something already picked
+                const blockedReason = isSelected ? null : serviceBlockReason(pkg.id, pickedServices);
+                const choose = () => togglePick(pkg.id);
 
                 return (
                   <div
                     key={pkg.id}
-                    role="radio"
+                    role="checkbox"
                     aria-checked={isSelected}
+                    aria-disabled={!!blockedReason}
                     tabIndex={0}
                     onClick={choose}
                     onKeyDown={(e) => {
@@ -997,24 +1040,27 @@ export default function BookServiceTab({
                         choose();
                       }
                     }}
-                    className={`p-3.5 sm:p-4 rounded-2xl border cursor-pointer transition ${
+                    className={`p-3.5 sm:p-4 rounded-2xl border transition ${
                       isSelected
-                        ? 'border-orange-500 bg-orange-50/40 ring-2 ring-orange-500/15'
-                        : 'border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/60'
+                        ? 'border-orange-500 bg-orange-50/40 ring-2 ring-orange-500/15 cursor-pointer'
+                        : blockedReason
+                        ? 'border-slate-200 bg-slate-50 opacity-60 cursor-not-allowed'
+                        : 'border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/60 cursor-pointer'
                     }`}
                   >
                     <div className="flex items-start gap-3">
                       <span
-                        className={`mt-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition ${
-                          isSelected ? 'border-orange-500' : 'border-slate-300'
+                        className={`mt-0.5 w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 transition ${
+                          isSelected ? 'border-orange-500 bg-orange-500 text-white' : 'border-slate-300 bg-white'
                         }`}
                         aria-hidden="true"
                       >
-                        {isSelected && <span className="w-2.5 h-2.5 rounded-full bg-orange-500" />}
+                        {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                       </span>
                       <div className="min-w-0 flex-1">
                         <h3 className="font-semibold text-sm text-slate-900 leading-snug">{pkg.title}</h3>
                         <p className="text-xs sm:text-[13px] text-slate-500 leading-relaxed mt-0.5">{pkg.description}</p>
+                        {blockedReason && <p className="mt-1 text-xs font-medium text-slate-600">{blockedReason}</p>}
 
                         {hasList && (
                           <button
@@ -1039,7 +1085,7 @@ export default function BookServiceTab({
                           </ul>
                         )}
 
-                        {pkg.isDiagnostic && isSelected && (
+                        {pkg.isDiagnostic && isSelected && selectedPackages.length >= 1 && (
                           <p className="mt-2 text-xs text-slate-600 leading-relaxed">
                             Tell us what you notice (sounds, leaks, hard to start) in the next step.
                           </p>
@@ -1051,17 +1097,24 @@ export default function BookServiceTab({
               })}
             </div>
 
+            {pickNotice && (
+              <p role="status" className="text-sm font-medium text-orange-700">
+                {pickNotice}
+              </p>
+            )}
+
             <p className="text-xs text-slate-500">{FREE_WITH_SERVICE}</p>
 
             {/* Step 1 Footer Action */}
             <div className="flex flex-col sm:flex-row items-center justify-between pt-5 border-t border-slate-100 gap-3">
-              <div className="text-xs text-slate-500 text-center sm:text-left">
-                {selectedPackage ? (
+              <div className="text-xs text-slate-500 text-center sm:text-left min-w-0">
+                {selectedPackages.length > 0 ? (
                   <>
-                    Selected: <strong className="text-slate-900">{selectedPackage.title}</strong>
+                    {selectedPackages.length} picked:{' '}
+                    <strong className="text-slate-900">{selectedPackages.map((p) => p.title).join(SERVICE_JOIN)}</strong>
                   </>
                 ) : (
-                  <span className="text-slate-400 font-medium">Tap a service to choose it</span>
+                  <span className="text-slate-400 font-medium">Tap the services you need</span>
                 )}
               </div>
 
@@ -1250,11 +1303,13 @@ export default function BookServiceTab({
                             onClick={() => {
                               setNewBikeModel(bike.name);
                               setIsDropdownOpen(false);
+                              // A year outside an older model's years is cleared
+                              if (newBikeYear && !yearOptionsFor(bike).includes(Number(newBikeYear))) setNewBikeYear('');
                             }}
                             className="w-full text-left px-3 py-2 text-xs hover:bg-orange-50 flex items-center justify-between"
                           >
-                            <span className="font-semibold text-slate-800">{bike.name}</span>
-                            <span className="text-[10px] text-slate-400">{bike.brand}</span>
+                            <span className="font-semibold text-slate-800 min-w-0 truncate">{bike.name}</span>
+                            <span className="text-[10px] text-slate-400 shrink-0 pl-2">{modelYearsLabel(bike) || bike.brand}</span>
                           </button>
                         ))}
                         {newBikeModel.trim().length > 0 && !filteredBikes.some((b) => b.name.toLowerCase() === newBikeModel.trim().toLowerCase()) && (
@@ -1271,6 +1326,25 @@ export default function BookServiceTab({
                         )}
                       </div>
                     )}
+                  </div>
+
+                  <div className="space-y-1">
+                    <label htmlFor="new-bike-year" className="text-[11px] font-bold text-slate-700 block">
+                      Year model
+                    </label>
+                    <select
+                      id="new-bike-year"
+                      value={newBikeYear}
+                      onChange={(e) => setNewBikeYear(e.target.value)}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-base sm:text-xs text-slate-800 focus:outline-none focus:border-orange-500"
+                    >
+                      <option value="">Not sure</option>
+                      {yearChoices.map((y) => (
+                        <option key={y} value={String(y)}>
+                          {y}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <div className="space-y-1">
@@ -1348,14 +1422,14 @@ export default function BookServiceTab({
             {/* Custom Notes */}
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-800 block">
-                Additional Instructions for the Mechanic (Optional)
+                Other problems or notes for the mechanic (optional)
               </label>
               <textarea
-                rows={2}
+                rows={3}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Any other specific requests, parts to check, or timeline preferences..."
-                className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-orange-500 transition resize-none leading-relaxed"
+                placeholder="Other problems? Tell us here so the mechanic checks them too (e.g. noise when braking, hard to start)."
+                className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-base sm:text-xs text-slate-800 focus:outline-none focus:border-orange-500 transition resize-none leading-relaxed"
               />
             </div>
 
@@ -1759,7 +1833,7 @@ export default function BookServiceTab({
               {[
                 {
                   label: 'Service',
-                  value: selectedPackage?.title || '—',
+                  value: selectedPackages.length ? selectedPackages.map((p) => p.title).join(SERVICE_JOIN) : '—',
                   sub: '',
                   step: 1 as const,
                 },
