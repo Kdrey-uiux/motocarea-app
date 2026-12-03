@@ -55,7 +55,7 @@ interface TicketRow {
 const DEFAULT_SHOP = {
   address: 'Cay Ban Ban St, Parada, Santa Maria, 3022 Bulacan',
   phone: '+63 985 245 5897',
-  hours: 'Monday – Saturday, 8:00 AM – 6:00 PM',
+  hours: 'Monday – Saturday, 8:00 AM – 8:00 PM',
 };
 type ShopInfo = typeof DEFAULT_SHOP;
 const CLOSED_STATUSES = ['COMPLETED', 'CANCELLED', 'CANCELLED_BY_ADMIN', 'MISSED', 'NO_SHOW'];

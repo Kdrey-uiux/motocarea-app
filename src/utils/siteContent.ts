@@ -36,7 +36,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
   phone: '+63 985 245 5897',
   email: '',
   openDays: 'Monday – Saturday',
-  openHours: '8:00 AM – 6:00 PM',
+  openHours: '8:00 AM – 8:00 PM',
   closedDays: 'Sunday',
   heroLocation: 'Santa Maria, Bulacan',
   heroHeadline: 'Your Motorcycle Deserves Expert Care',

@@ -9,23 +9,53 @@ export interface TimeSlotConfig {
   endHour: number;
   endMinute: number;
   graceMinutes: number; // default 30 mins grace period
+  /** Short note under the window on the booking screen */
+  hint?: string;
 }
 
+/**
+ * Arrival windows riders can book. The shop takes motorcycles 8 AM – 7 PM and closes at
+ * 8 PM; mechanics have lunch 12 – 1 PM. The last window ends 6:30 PM so its 30-minute grace
+ * ends at 7:00 PM. The id is what is saved on the ticket ("Arrival Window: ..."), so keep it.
+ */
 export const TIME_SLOTS: TimeSlotConfig[] = [
-  { id: '08:00 AM - 10:00 AM', label: 'Morning Slot', startHour: 8, startMinute: 0, endHour: 10, endMinute: 0, graceMinutes: 30 },
+  { id: '08:00 AM - 10:00 AM', label: 'Morning', startHour: 8, startMinute: 0, endHour: 10, endMinute: 0, graceMinutes: 30, hint: 'Best for bigger jobs. Overhauls start here.' },
+  { id: '10:00 AM - 12:00 PM', label: 'Late morning', startHour: 10, startMinute: 0, endHour: 12, endMinute: 0, graceMinutes: 30, hint: 'Same-day release for most jobs.' },
+  { id: '01:00 PM - 03:00 PM', label: 'Early afternoon', startHour: 13, startMinute: 0, endHour: 15, endMinute: 0, graceMinutes: 30, hint: 'After the lunch break (12 – 1 PM).' },
+  { id: '03:00 PM - 05:00 PM', label: 'Late afternoon', startHour: 15, startMinute: 0, endHour: 17, endMinute: 0, graceMinutes: 30, hint: 'Good for quick jobs.' },
+  { id: '05:00 PM - 06:30 PM', label: 'Evening', startHour: 17, startMinute: 0, endHour: 18, endMinute: 30, graceMinutes: 30, hint: 'Bigger jobs may be released the next day.' },
+];
+
+/** Windows from before December 2026: no longer booked, but old tickets still carry them */
+const OLD_TIME_SLOTS: TimeSlotConfig[] = [
   { id: '10:00 AM - 01:00 PM', label: 'Midday Slot', startHour: 10, startMinute: 0, endHour: 13, endMinute: 0, graceMinutes: 30 },
   { id: '01:00 PM - 04:00 PM', label: 'Afternoon Slot', startHour: 13, startMinute: 0, endHour: 16, endMinute: 0, graceMinutes: 30 },
 ];
 
+/** The latest a booking without a window can arrive (7:00 PM) */
+const LATEST_ARRIVAL = { hour: 19, minute: 0 };
+
+/** "08:00 AM - 10:00 AM" -> "8:00 – 10:00 AM"; "05:00 PM - 06:30 PM" -> "5:00 – 6:30 PM" */
+export function formatSlotTime(id: string): string {
+  const m = id.match(/^0?(\d{1,2}:\d{2}) (AM|PM) - 0?(\d{1,2}:\d{2}) (AM|PM)$/);
+  if (!m) return id;
+  return m[2] === m[4] ? `${m[1]} – ${m[3]} ${m[4]}` : `${m[1]} ${m[2]} – ${m[3]} ${m[4]}`;
+}
+
 /**
- * Extracts the matching time slot from ticket notes if present
+ * Extracts the matching time slot from ticket notes if present (current or older windows)
  */
 export function parseTimeSlotFromNotes(notes?: string): TimeSlotConfig | null {
   if (!notes) return null;
-  for (const slot of TIME_SLOTS) {
+  const all = [...TIME_SLOTS, ...OLD_TIME_SLOTS];
+  for (const slot of all) {
     if (notes.includes(slot.id)) return slot;
+  }
+  // Very old notes saved the slot name instead of the time
+  for (const slot of OLD_TIME_SLOTS) {
     if (notes.toLowerCase().includes(slot.label.toLowerCase())) return slot;
   }
+  if (/morning slot/i.test(notes)) return TIME_SLOTS[0];
   return null;
 }
 
@@ -34,7 +64,7 @@ export function parseTimeSlotFromNotes(notes?: string): TimeSlotConfig | null {
  * (only possible for today), so it can no longer be booked.
  */
 export function isArrivalWindowOver(dateKey: string, windowId: string, now: Date = new Date()): boolean {
-  const slot = TIME_SLOTS.find((s) => s.id === windowId);
+  const slot = [...TIME_SLOTS, ...OLD_TIME_SLOTS].find((s) => s.id === windowId);
   const parts = dateKey.split('-').map((p) => parseInt(p, 10));
   if (!slot || parts.length !== 3 || parts.some(isNaN)) return false;
   const windowEnd = new Date(parts[0], parts[1] - 1, parts[2], slot.endHour, slot.endMinute, 0);
@@ -78,11 +108,11 @@ export function isBookingExpiredOrMissed(ticket: {
 
   if (isNaN(bookYear) || isNaN(bookMonth) || isNaN(bookDay)) return false;
 
-  // Cutoff = slot end + grace period (default closing cutoff: 4:30 PM), plus any admin grace extensions
+  // Cutoff = slot end + grace period (no window: the latest arrival, 7:00 PM), plus any admin grace extensions
   const slot = parseTimeSlotFromNotes(ticket.notes);
   const cutoffTime = slot
     ? new Date(bookYear, bookMonth, bookDay, slot.endHour, slot.endMinute + slot.graceMinutes, 0)
-    : new Date(bookYear, bookMonth, bookDay, 16, 30, 0);
+    : new Date(bookYear, bookMonth, bookDay, LATEST_ARRIVAL.hour, LATEST_ARRIVAL.minute, 0);
   const extraHours = parseGraceExtensionHours(ticket.notes);
   if (extraHours > 0) {
     cutoffTime.setTime(cutoffTime.getTime() + extraHours * 60 * 60 * 1000);

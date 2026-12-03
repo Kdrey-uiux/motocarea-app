@@ -151,6 +151,9 @@ export const SERVICE_RULES: Record<string, { includes?: string[]; excludes?: { n
   },
 };
 
+/** Long jobs that can only be booked in the morning window (they take most of the day) */
+export const MORNING_ONLY_SERVICES = ['Top Overhaul / Refresh', 'Engine Overhaul'];
+
 /** Why a service can't be picked next to the ones already picked, or null when it can */
 export function serviceBlockReason(name: string, picked: string[]): string | null {
   for (const other of picked) {

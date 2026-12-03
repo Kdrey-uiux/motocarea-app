@@ -29,7 +29,7 @@ import {
   yearOptionsFor,
   registerNewMotorcycleModel
 } from '../../utils/motorcycleCatalog';
-import { rescheduleServiceTicket, isArrivalWindowOver } from '../../utils/bookingLifecycle';
+import { rescheduleServiceTicket, isArrivalWindowOver, TIME_SLOTS, formatSlotTime } from '../../utils/bookingLifecycle';
 
 interface BookServiceTabProps {
   userId: string | null;
@@ -56,6 +56,7 @@ import {
   SERVICE_JOIN,
   serviceBlockReason,
   servicesIncludedBy,
+  MORNING_ONLY_SERVICES,
 } from '../../utils/serviceCatalog';
 import { newTicketCode } from '../../utils/ticketCode';
 import { MISSED_POLICY_TEXT } from '../../lib/missedPolicy';
@@ -86,11 +87,6 @@ const getActiveServicePackages = (): ServicePackageOption[] => {
   }));
 };
 
-const TIME_WINDOWS = [
-  { id: '08:00 AM - 10:00 AM', label: 'Morning Slot', time: '08:00 AM - 10:00 AM', desc: 'Fastest turnaround, early morning priority' },
-  { id: '10:00 AM - 01:00 PM', label: 'Midday Slot', time: '10:00 AM - 01:00 PM', desc: 'Convenient afternoon pickup' },
-  { id: '01:00 PM - 04:00 PM', label: 'Afternoon Slot', time: '01:00 PM - 04:00 PM', desc: 'Same-day or next-morning collection' },
-];
 
 const COMMON_SYMPTOMS = [
   'Engine won’t start or hard to start',
@@ -153,7 +149,7 @@ export default function BookServiceTab({
 
   // Step 3: Date & arrival window
   const [dropoffDate, setDropoffDate] = useState('');
-  const [selectedTimeWindow, setSelectedTimeWindow] = useState(TIME_WINDOWS[0].id);
+  const [selectedTimeWindow, setSelectedTimeWindow] = useState(TIME_SLOTS[0].id);
   const [calendarMonth, setCalendarMonth] = useState(() => new Date());
 
   // Step 3: Vehicle & symptoms
@@ -342,6 +338,9 @@ export default function BookServiceTab({
   );
   // What is saved on the ticket: "CVT Cleaning, Magneto Clean / Paint"
   const serviceType = orderedPicks.join(SERVICE_JOIN);
+  // An overhaul takes most of the day: only the morning window can be booked
+  const morningOnly = orderedPicks.some((n) => MORNING_ONLY_SERVICES.includes(n));
+  const openWindows = morningOnly ? TIME_SLOTS.slice(0, 1) : TIME_SLOTS;
 
   const togglePick = (name: string) => {
     if (errorMsg) setErrorMsg(null);
@@ -359,6 +358,8 @@ export default function BookServiceTab({
     const covered = servicesIncludedBy(name).filter((n) => pickedServices.includes(n));
     const next = [...pickedServices.filter((n) => !covered.includes(n)), name];
     setPickedServices(next);
+    // Overhaul picked: move the arrival time to the morning
+    if (MORNING_ONLY_SERVICES.includes(name)) setSelectedTimeWindow(TIME_SLOTS[0].id);
     setPickNotice(covered.length > 0 ? `${covered.join(' and ')} ${covered.length === 1 ? 'is' : 'are'} already included in ${name}.` : null);
   };
 
@@ -597,6 +598,10 @@ export default function BookServiceTab({
       }
       if (isArrivalWindowOver(dropoffDate, selectedTimeWindow)) {
         setErrorMsg('This arrival window has already ended today. Please pick a later window or another date.');
+        return;
+      }
+      if (morningOnly && !openWindows.some((w) => w.id === selectedTimeWindow)) {
+        setErrorMsg('Overhauls start in the morning. Please pick 8:00 – 10:00 AM.');
         return;
       }
       if (activeDuplicate) {
@@ -1580,7 +1585,7 @@ export default function BookServiceTab({
                     const isLimited = capacity?.status === 'LIMITED';
                     // Today closes once every arrival window has ended
                     const isTodayClosed = Boolean(
-                      isToday && dateKey && TIME_WINDOWS.every((w) => isArrivalWindowOver(dateKey, w.id))
+                      isToday && dateKey && openWindows.every((w) => isArrivalWindowOver(dateKey, w.id))
                     );
                     const isDisabled = isPast || isTodayClosed || isFull || Boolean(isSunday);
 
@@ -1600,7 +1605,7 @@ export default function BookServiceTab({
                           if (!isDisabled && dateKey) {
                             setDropoffDate(dateKey);
                             if (isArrivalWindowOver(dateKey, selectedTimeWindow)) {
-                              const firstOpen = TIME_WINDOWS.find((w) => !isArrivalWindowOver(dateKey, w.id));
+                              const firstOpen = openWindows.find((w) => !isArrivalWindowOver(dateKey, w.id));
                               if (firstOpen) setSelectedTimeWindow(firstOpen.id);
                             }
                             if (errorMsg) setErrorMsg(null);
@@ -1747,22 +1752,29 @@ export default function BookServiceTab({
               )}
 
               {/* Time Window Cards */}
+              {morningOnly && (
+                <p className="text-sm font-medium text-orange-700">
+                  Overhauls take most of the day, so they start in the morning (8:00 – 10:00 AM).
+                </p>
+              )}
               <div
-                className={`grid grid-cols-1 sm:grid-cols-3 gap-3 transition-all duration-200 ${
+                className={`grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-3 transition-all duration-200 ${
                   !dropoffDate ? 'opacity-30 pointer-events-none select-none' : 'opacity-100'
                 }`}
               >
-                {TIME_WINDOWS.map((w) => {
+                {TIME_SLOTS.map((w) => {
                   const isSelected = selectedTimeWindow === w.id;
                   const isOver = Boolean(dropoffDate) && isArrivalWindowOver(dropoffDate, w.id);
+                  // Not for an overhaul (morning only)
+                  const notForThisJob = morningOnly && w.id !== TIME_SLOTS[0].id;
                   return (
                     <div
                       key={w.id}
                       onClick={() => {
-                        if (dropoffDate && !isOver) setSelectedTimeWindow(w.id);
+                        if (dropoffDate && !isOver && !notForThisJob) setSelectedTimeWindow(w.id);
                       }}
                       className={`p-3.5 rounded-2xl border transition-all ${
-                        isOver
+                        isOver || notForThisJob
                           ? 'border-slate-200 bg-slate-50 opacity-50 cursor-not-allowed'
                           : isSelected && dropoffDate
                           ? 'border-orange-500 bg-orange-50/30 ring-2 ring-orange-500/20 cursor-pointer'
@@ -1781,8 +1793,10 @@ export default function BookServiceTab({
                           {isSelected && dropoffDate && <Check className="w-3 h-3" />}
                         </div>
                       </div>
-                      <p className="text-xs text-orange-600 font-semibold">{w.time}</p>
-                      <p className="text-[10px] text-slate-400 mt-0.5">{isOver ? 'Closed for today' : w.desc}</p>
+                      <p className="text-xs text-orange-600 font-semibold">{formatSlotTime(w.id)}</p>
+                      <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                        {isOver ? 'Closed for today' : notForThisJob ? 'Not for overhauls' : w.hint}
+                      </p>
                     </div>
                   );
                 })}
