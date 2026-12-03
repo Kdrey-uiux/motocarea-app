@@ -2,7 +2,12 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { db } from '../../lib/supabase';
 import { broadcastTicketSync } from '../../lib/realtimeSync';
 import { recordAuditLog } from '../utils/databaseAuditLogger';
-import { getCompleteMotorcycleCatalog, OfficialBikeModel } from '../../utils/motorcycleCatalog';
+import {
+  getCompleteMotorcycleCatalog,
+  modelYearsLabel,
+  OfficialBikeModel,
+  searchMotorcycleModels,
+} from '../../utils/motorcycleCatalog';
 import { X, User, Gauge, Loader2, CheckCircle2, Search, AlertTriangle, Bike } from '../../components/icons';
 import { getSharedServiceCatalog } from '../../utils/serviceCatalog';
 import { getWorkshopCapacity, isSundayDate } from '../../utils/workshopCapacity';
@@ -103,13 +108,7 @@ export default function NewWalkInTicketModal({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const filteredBikes = useMemo(() => {
-    if (!motorcycleModel.trim()) return catalog.slice(0, 8);
-    const query = motorcycleModel.toLowerCase();
-    return catalog
-      .filter((b) => b.name.toLowerCase().includes(query) || b.brand.toLowerCase().includes(query))
-      .slice(0, 10);
-  }, [catalog, motorcycleModel]);
+  const filteredBikes = useMemo(() => searchMotorcycleModels(catalog, motorcycleModel, 12), [catalog, motorcycleModel]);
 
   const fieldErrors: Record<FieldKey, FieldError> = {
     name: validatePersonName(customerName),
@@ -440,7 +439,7 @@ export default function NewWalkInTicketModal({
                         className="w-full text-left px-3 py-2 text-sm hover:bg-orange-50 flex items-center justify-between gap-2 cursor-pointer"
                       >
                         <span className="font-semibold text-slate-800 truncate">{bike.name}</span>
-                        <span className="text-[10px] text-slate-400 shrink-0">{bike.brand}</span>
+                        <span className="text-[10px] text-slate-400 shrink-0">{modelYearsLabel(bike) || bike.brand}</span>
                       </button>
                     ))}
                     {motorcycleModel.trim().length > 0 &&
