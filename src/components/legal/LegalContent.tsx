@@ -70,6 +70,7 @@ export function TermsContent() {
             'Choose an arrival window: 8:00 AM – 10:00 AM, 10:00 AM – 1:00 PM, or 1:00 PM – 4:00 PM. The shop confirms each online booking.',
             'There is a 30-minute grace period after your window ends. After that, the booking is marked as missed and the slot goes to other riders, unless you told the shop beforehand.',
             'You can cancel or move a booking online until work on your motorcycle starts. After that, message the shop.',
+            'Missed bookings: if you miss 3 bookings within 90 days, online booking is paused for 30 days from the last one. You can still walk in during that time. You get a reminder after the 1st and a warning after the 2nd. If you had a good reason (for example you called the shop, or there was an emergency), the shop can excuse the missed booking so it does not count, or lift the pause early.',
           ]}
         />
       </Section>

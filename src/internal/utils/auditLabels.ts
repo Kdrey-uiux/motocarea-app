@@ -28,6 +28,8 @@ export const ACTION_LABELS: Record<string, string> = {
   MECHANIC_TURNED_ON: 'Brought a mechanic back',
   RIDER_BLOCKED: 'Blocked a rider',
   RIDER_UNBLOCKED: 'Unblocked a rider',
+  MISSED_EXCUSED: 'Excused a missed booking',
+  BOOKING_PAUSE_LIFTED: 'Lifted a rider’s booking pause',
   MECHANIC_PHOTO_ADDED: 'Added a mechanic photo',
   MECHANIC_PHOTO_CHANGED: 'Changed a mechanic photo',
   MECHANIC_PHOTO_REMOVED: 'Removed a mechanic photo',

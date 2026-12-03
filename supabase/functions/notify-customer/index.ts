@@ -4,6 +4,7 @@
 // Called by the database (see migrations/14_email_notifications.sql), never by the app:
 //   { "kind": "confirmed", "ticket_id": "..." }  online booking accepted by the shop
 //   { "kind": "ready",     "ticket_id": "..." }  motorcycle is ready for pickup
+//   { "kind": "missed",    "ticket_id": "..." }  booking marked missed (strike 1, 2 or paused; migration 35)
 //   { "kind": "reminders" }                       daily 6:00 PM: reminder for tomorrow's drop-offs
 //   { "kind": "reminders_today" }                 daily 6:30 AM: reminder for today's drop-offs (migration 32)
 //
@@ -30,7 +31,13 @@ declare const Deno: {
   serve(handler: (req: Request) => Response | Promise<Response>): void;
 };
 
-type Kind = 'confirmed' | 'ready' | 'reminder' | 'reminder_today';
+type Kind = 'confirmed' | 'ready' | 'reminder' | 'reminder_today' | 'missed';
+
+/** The rider's missed bookings in the policy window (migration 35) */
+interface MissedSummary {
+  missed_count: number;
+  paused_until: string | null;
+}
 
 interface TicketRow {
   id: string;
@@ -119,6 +126,8 @@ function isStillValid(kind: Kind, t: TicketRow): boolean {
       return awaitingDropoff(t, manilaDate(1));
     case 'reminder_today':
       return awaitingDropoff(t, manilaDate(0));
+    case 'missed':
+      return (t.status === 'MISSED' || t.status === 'NO_SHOW') && !notes.includes('[MISSED_EXCUSED');
   }
 }
 
@@ -142,7 +151,13 @@ async function riderEmail(userId: string, profileEmail: string | null | undefine
   return data?.user?.email || profileEmail || null;
 }
 
-function buildEmail(kind: Kind, t: TicketRow, name: string, shop: ShopInfo): { subject: string; html: string } {
+function buildEmail(
+  kind: Kind,
+  t: TicketRow,
+  name: string,
+  shop: ShopInfo,
+  missed: MissedSummary | null = null
+): { subject: string; html: string } {
   const bike = [t.motorcycles?.model, t.motorcycles?.plate_number && `(${t.motorcycles.plate_number})`]
     .filter(Boolean)
     .join(' ') || 'your motorcycle';
@@ -155,6 +170,22 @@ function buildEmail(kind: Kind, t: TicketRow, name: string, shop: ShopInfo): { s
   // Accepted late in the day: the confirmation itself says the drop-off is soon
   const soon =
     t.dropoff_date === manilaDate(0) ? ' That is <strong>today</strong>.' : t.dropoff_date === manilaDate(1) ? ' That is <strong>tomorrow</strong>.' : '';
+
+  // Missed email: what this miss means for the rider (1st reminder, 2nd warning, 3rd pause)
+  const strikes = missed?.missed_count ?? 1;
+  const pausedUntil = missed?.paused_until ? formatDate(missed.paused_until) : '';
+  const policyLine = 'Missing 3 bookings within 90 days pauses online booking for 30 days.';
+  const missedLines = pausedUntil
+    ? [
+        `This is your ${strikes}${strikes === 3 ? 'rd' : 'th'} missed booking within 90 days, so <strong>online booking is paused until ${escapeHtml(pausedUntil)}</strong>.`,
+        'You can still walk in during shop hours. If you had a reason, please call or message the shop.',
+      ]
+    : strikes >= 2
+    ? [
+        `<strong>This is your ${strikes === 2 ? '2nd' : `${strikes}th`} missed booking within 90 days.</strong> One more and online booking is paused for 30 days.`,
+        'If you had a reason, please call or message the shop.',
+      ]
+    : ['You can pick a new date anytime from your dashboard.', policyLine];
 
   const copy: Record<Kind, { subject: string; heading: string; lines: string[]; showReschedule: boolean }> = {
     confirmed: {
@@ -186,6 +217,17 @@ function buildEmail(kind: Kind, t: TicketRow, name: string, shop: ShopInfo): { s
       ],
       showReschedule: true,
     },
+    missed: {
+      subject: pausedUntil
+        ? `Online booking paused until ${formatDate(missed?.paused_until ?? null)}`
+        : `Missed drop-off: ${t.ticket_code}`,
+      heading: pausedUntil ? 'Online booking is paused' : 'You missed your drop-off',
+      lines: [
+        `${escapeHtml(bike)} was not brought in on <strong>${escapeHtml(formatDate(t.dropoff_date))}</strong>${window ? `, ${escapeHtml(window)}` : ''}.`,
+        ...missedLines,
+      ],
+      showReschedule: !pausedUntil,
+    },
     reminder_today: {
       subject: `Today: drop-off at ${window || 'your booked time'} (${t.ticket_code})`,
       heading: 'Your drop-off is today',
@@ -213,8 +255,8 @@ function buildEmail(kind: Kind, t: TicketRow, name: string, shop: ShopInfo): { s
       <h1 style="margin:0 0 16px;font-size:22px">${c.heading}</h1>
       <p style="margin:0 0 12px;font-size:15px">Hi ${escapeHtml(name)},</p>
       ${c.lines.map((line) => `<p style="margin:0 0 12px;font-size:15px;line-height:1.5">${line}</p>`).join('')}
-      ${trackUrl ? button(trackUrl, c.showReschedule ? 'View your booking' : 'Track your repair', true) : ''}
-      ${c.showReschedule && dashboardUrl ? button(dashboardUrl, "Can't make it? Pick a new date", false) : ''}
+      ${trackUrl && kind !== 'missed' ? button(trackUrl, c.showReschedule ? 'View your booking' : 'Track your repair', true) : ''}
+      ${c.showReschedule && dashboardUrl ? button(dashboardUrl, kind === 'missed' ? 'Pick a new date' : "Can't make it? Pick a new date", false) : ''}
     </div>
     <p style="margin:16px 0 0;font-size:12px;color:#64748b;line-height:1.6">
       MotoCare Motorcycle Workshop<br>${escapeHtml(shop.address)}<br>${escapeHtml(shop.phone)} · ${escapeHtml(shop.hours)}
@@ -261,7 +303,13 @@ async function notify(kind: Kind, t: TicketRow, shop: ShopInfo): Promise<string>
   if (!claimed || claimed.length === 0) return 'skipped: already sent';
 
   try {
-    const { subject, html } = buildEmail(kind, t, profile?.full_name || 'Rider', shop);
+    let missed: MissedSummary | null = null;
+    if (kind === 'missed') {
+      const { data } = await supabase.rpc('rider_missed_summary', { p_user: t.user_id });
+      const row = Array.isArray(data) ? data[0] : data;
+      if (row) missed = { missed_count: Number(row.missed_count) || 1, paused_until: row.paused_until ?? null };
+    }
+    const { subject, html } = buildEmail(kind, t, profile?.full_name || 'Rider', shop, missed);
     await sendEmail(email, subject, html);
     return 'sent';
   } catch (err) {
@@ -297,7 +345,7 @@ Deno.serve(async (req) => {
   }
 
   try {
-    if (body.kind === 'confirmed' || body.kind === 'ready') {
+    if (body.kind === 'confirmed' || body.kind === 'ready' || body.kind === 'missed') {
       if (!body.ticket_id) return json({ error: 'ticket_id is required' }, 400);
       const { data: ticket, error } = await supabase
         .from('service_tickets')

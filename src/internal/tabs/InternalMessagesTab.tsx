@@ -23,6 +23,7 @@ import {
 import { toast } from '../utils/toast';
 import { SkeletonGroup, SkeletonRow } from '../../components/ui/Skeleton';
 import { findWaitingMessage, isSystemMessage, summarizeMessage } from '../../utils/systemMessages';
+import { fetchMissedSummary, formatPauseDate, MISSED_POLICY, MissedSummary } from '../../lib/missedPolicy';
 
 interface InternalMessagesTabProps {
   tickets: InternalTicket[];
@@ -310,6 +311,50 @@ export default function InternalMessagesTab({
   const archivedConversations = useMemo(() => {
     return conversations.filter((c) => resolvedIds.includes(c.userId));
   }, [conversations, resolvedIds]);
+
+  // Online-booking pause of the open rider (3 missed bookings in 90 days)
+  const [pauseInfo, setPauseInfo] = useState<{ userId: string; summary: MissedSummary | null } | null>(null);
+  const [liftingPause, setLiftingPause] = useState(false);
+  const openUserId = pickedUserId;
+  useEffect(() => {
+    if (!openUserId) return;
+    let cancelled = false;
+    fetchMissedSummary(openUserId).then((summary) => {
+      if (!cancelled) setPauseInfo({ userId: openUserId, summary });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [openUserId]);
+
+  // Owner only: let a paused rider book online again before the 30 days are up
+  const liftBookingPause = async (convo: CustomerConversation) => {
+    setLiftingPause(true);
+    const { data, error } = await db()
+      .from('profiles')
+      .update({ booking_pause_lifted_at: new Date().toISOString() })
+      .eq('id', convo.userId)
+      .eq('role', 'customer')
+      .select('id');
+    if (error || !data?.length) {
+      setLiftingPause(false);
+      toast.error(
+        error?.code === COLUMN_NOT_FOUND
+          ? 'The missed booking policy is not set up yet. Run migration 35 in Supabase first.'
+          : error?.message || 'The pause could not be lifted. Refresh and try again.'
+      );
+      return;
+    }
+    await recordAuditLog({
+      ticketCode: 'RIDER',
+      action: 'BOOKING_PAUSE_LIFTED',
+      actor: currentStaffName,
+      details: `Lifted the online booking pause of ${convo.customerName} (${convo.customerPhone}).`,
+    });
+    setPauseInfo({ userId: convo.userId, summary: await fetchMissedSummary(convo.userId) });
+    setLiftingPause(false);
+    toast.success(`${convo.customerName} can book online again.`);
+  };
 
   const currentConvo = useMemo(() => {
     return conversations.find((c) => c.userId === selectedUserId);
@@ -607,8 +652,7 @@ export default function InternalMessagesTab({
                   <>
                     <p className="text-sm text-slate-700">
                       <span className="font-semibold">Block {currentConvo.customerName}?</span> They can&apos;t book or send
-                      messages until you unblock them. Their bookings already in the Queue stay; decline them there if
-                      they are fake.
+                      messages until you unblock them. Their bookings that are not at the shop yet are cancelled.
                     </p>
                     <label htmlFor="block-reason" className="sr-only">
                       Reason
@@ -644,6 +688,28 @@ export default function InternalMessagesTab({
                     {currentConvo.blocked ? 'Yes, unblock' : 'Yes, block rider'}
                   </button>
                 </div>
+              </div>
+            )}
+
+            {/* Missed booking policy: paused riders (all staff see it; the owner can lift it) */}
+            {pauseInfo?.userId === currentConvo.userId && pauseInfo.summary?.pausedUntil && (
+              <div className="px-4 sm:px-6 py-3 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <p className="text-sm text-slate-700">
+                  <span className="font-semibold text-rose-600">
+                    Online booking paused until {formatPauseDate(pauseInfo.summary.pausedUntil)}
+                  </span>{' '}
+                  · {pauseInfo.summary.missedCount} missed in {MISSED_POLICY.windowDays} days
+                </p>
+                {isOwner && (
+                  <button
+                    type="button"
+                    disabled={liftingPause}
+                    onClick={() => liftBookingPause(currentConvo)}
+                    className="h-9 px-3.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    {liftingPause ? 'Lifting…' : 'Lift pause'}
+                  </button>
+                )}
               </div>
             )}
 

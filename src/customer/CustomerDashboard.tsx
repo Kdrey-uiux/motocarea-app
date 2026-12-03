@@ -19,6 +19,7 @@ import MessagesModal from './modals/MessagesModal';
 import ConfirmLogoutModal from '../components/auth/ConfirmLogoutModal';
 import CancelBookingModal from './modals/CancelBookingModal';
 import SpotlightTour from '../components/tutorial/SpotlightTour';
+import { fetchMissedSummary, formatPauseDate, MISSED_POLICY, MissedSummary } from '../lib/missedPolicy';
 
 import { MessageSquare, CheckCircle2 } from '../components/icons';
 import { HardcopyRequest, fetchHardcopyRequests } from '../lib/hardcopyService';
@@ -56,6 +57,8 @@ export default function CustomerDashboard() {
   const [userId, setUserId] = useState<string | null>(null);
   // Set (possibly '') when the owner blocked this rider; null otherwise
   const [blockedReason, setBlockedReason] = useState<string | null>(null);
+  // Missed booking policy (migration 35): count and online-booking pause
+  const [missedSummary, setMissedSummary] = useState<MissedSummary | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   // The owner approved a new mobile number (Profile tab hears it live)
   const handlePhoneUpdated = useCallback((phone: string) => {
@@ -102,7 +105,7 @@ export default function CustomerDashboard() {
       checkAndSendBookingReminders(uid).catch(() => {});
 
       // Parallelize customer dashboard queries
-      const [bikesRes, ongoingRes, historyRes, hardcopies] = await Promise.all([
+      const [bikesRes, ongoingRes, historyRes, hardcopies, missed] = await Promise.all([
         supabase
           .from('motorcycles')
           .select('*')
@@ -121,6 +124,7 @@ export default function CustomerDashboard() {
           .in('status', ['COMPLETED', 'MISSED', 'NO_SHOW', 'CANCELLED_BY_ADMIN', 'CANCELLED'])
           .order('created_at', { ascending: false }),
         fetchHardcopyRequests(uid),
+        fetchMissedSummary(uid),
       ]);
 
       const loadedBikes = bikesRes.data || [];
@@ -135,6 +139,7 @@ export default function CustomerDashboard() {
       setActiveTickets(ongoingRes.data || []);
       setServiceHistory(historyRes.data || []);
       setHardcopyRequests(hardcopies || []);
+      setMissedSummary(missed);
       return { active: ongoingRes.data || [], history: historyRes.data || [] };
     } catch (err) {
       console.error('Error loading Supabase dashboard data:', err);
@@ -427,6 +432,7 @@ export default function CustomerDashboard() {
           >
           {activeTab === 'overview' && (
             <OverviewTab
+              missedSummary={missedSummary}
               userProfile={userProfile}
               activeTickets={activeTickets}
               motorcycles={motorcycles}
@@ -462,7 +468,26 @@ export default function CustomerDashboard() {
             </div>
           )}
 
-          {activeTab === 'book' && blockedReason === null && (
+          {activeTab === 'book' && blockedReason === null && missedSummary?.pausedUntil && (
+            <div className="bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] p-6 sm:p-10 text-center space-y-2 card-elevated">
+              <p className="text-lg font-bold text-slate-900">
+                Online booking is paused until {formatPauseDate(missedSummary.pausedUntil)}
+              </p>
+              <p className="text-sm text-slate-500 max-w-md mx-auto">
+                You missed {missedSummary.missedCount} bookings within {MISSED_POLICY.windowDays} days. You can still walk in
+                during shop hours. If you had a reason, please call or message the shop.
+              </p>
+              <button
+                type="button"
+                onClick={() => setActiveTab('overview')}
+                className="mt-2 h-10 px-5 rounded-full border border-slate-200 text-slate-700 hover:bg-slate-50 text-sm font-semibold cursor-pointer"
+              >
+                Back to dashboard
+              </button>
+            </div>
+          )}
+
+          {activeTab === 'book' && blockedReason === null && !missedSummary?.pausedUntil && (
             <BookServiceTab
               key={rescheduleTicket?.id ?? 'new-booking'}
               userId={userId}

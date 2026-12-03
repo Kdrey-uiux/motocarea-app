@@ -47,6 +47,7 @@ import { toast } from '../utils/toast';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
 import MechanicPicker from '../components/MechanicPicker';
 import { cleanMechanicName } from '../../utils/workshopMechanics';
+import { MISSED_EXCUSED_TAG, MISSED_POLICY } from '../../lib/missedPolicy';
 
 function MotorcycleIcon({ className = "w-6 h-6" }: { className?: string }) {
   return (
@@ -227,17 +228,30 @@ export function InternalQueueTab({
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }, [now]);
 
+  // First day that still counts toward the missed booking policy (90 days back)
+  const missedWindowStart = useMemo(() => {
+    const d = new Date(now);
+    d.setDate(d.getDate() - MISSED_POLICY.windowDays);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }, [now]);
+
   const riderRecords = useMemo(() => {
     const records = new Map<string, { visits: number; missed: number }>();
     for (const t of tickets) {
       if (!t.user_id) continue;
       const record = records.get(t.user_id) ?? { visits: 0, missed: 0 };
       if (t.status === 'COMPLETED') record.visits += 1;
-      if (t.status === 'MISSED' || t.status === 'NO_SHOW') record.missed += 1;
+      if (
+        (t.status === 'MISSED' || t.status === 'NO_SHOW') &&
+        !(t.notes || '').includes(MISSED_EXCUSED_TAG) &&
+        (!t.dropoff_date || t.dropoff_date >= missedWindowStart)
+      ) {
+        record.missed += 1;
+      }
       records.set(t.user_id, record);
     }
     return records;
-  }, [tickets]);
+  }, [tickets, missedWindowStart]);
 
   // Mechanics are names only (no accounts); shared list managed in Team
 
@@ -427,6 +441,43 @@ export function InternalQueueTab({
       toast.error('Error: ' + (err instanceof Error ? err.message : 'Failed to update technician assignment.'));
     } finally {
       setIsAssigningMechanic(false);
+    }
+  };
+
+  // Excuse a missed booking (rider had a good reason): it no longer counts toward the pause
+  const handleExcuseMissed = async (ticket: InternalTicket) => {
+    const reason = window.prompt(
+      `Excuse the missed booking ${ticket.ticket_code}? It will not count toward the online booking pause.\n\nReason (for example: called ahead, emergency):`
+    );
+    if (reason === null) return;
+    const cleanReason = reason.replace(/[[\]|\r\n]+/g, ' ').trim() || 'No reason given';
+    setUpdatingId(ticket.id);
+    try {
+      const tag = `[MISSED_EXCUSED: by ${currentStaffName} on ${new Date().toLocaleDateString('en-US')} — ${cleanReason}]`;
+      const notes = ticket.notes ? `${ticket.notes} | ${tag}` : tag;
+      const { data, error } = await db()
+        .from('service_tickets')
+        .update({ notes })
+        .eq('id', ticket.id)
+        .select('id');
+      if (error) throw error;
+      if (!data || data.length === 0) {
+        throw new Error("This ticket could not be saved. It may have just changed, or your account can't edit it. Refresh and try again.");
+      }
+      await recordAuditLog({
+        ticketCode: ticket.ticket_code,
+        action: 'MISSED_EXCUSED',
+        actor: currentStaffName,
+        details: `Excused a missed booking: ${cleanReason}`,
+      });
+      broadcastTicketSync({ id: ticket.id, action: 'MISSED_EXCUSED' });
+      toast.success('Missed booking excused. It no longer counts toward the pause.');
+      onRefresh();
+    } catch (err: unknown) {
+      console.error('Failed to excuse missed booking:', err);
+      toast.error('Error: ' + (err instanceof Error ? err.message : 'Failed to excuse the missed booking.'));
+    } finally {
+      setUpdatingId(null);
     }
   };
 
@@ -626,6 +677,9 @@ export function InternalQueueTab({
             },
           ]
         : []),
+      ...(isMissed && ticket.user_id && !(ticket.notes || '').includes(MISSED_EXCUSED_TAG)
+        ? [{ label: 'Excuse missed booking', icon: CheckCircle2, onClick: () => handleExcuseMissed(ticket) }]
+        : []),
       ...(isActive && ticket.stage >= 2
         ? [{ label: 'Update job', icon: Edit, onClick: () => onOpenDispatch(ticket) }]
         : []),
@@ -790,7 +844,17 @@ export function InternalQueueTab({
               <p className="mt-0.5 text-slate-500 truncate">
                 <span className="font-medium text-emerald-700">Returning customer</span>
                 {` · ${riderRecord.visits} ${riderRecord.visits === 1 ? 'visit' : 'visits'} · `}
-                <span className={riderRecord.missed > 0 ? 'font-medium text-rose-700' : undefined}>{riderRecord.missed} missed</span>
+                <span
+                  className={
+                    riderRecord.missed >= MISSED_POLICY.strikes
+                      ? 'font-semibold text-rose-600'
+                      : riderRecord.missed > 0
+                      ? 'font-medium text-amber-600'
+                      : undefined
+                  }
+                >
+                  {riderRecord.missed} missed in {MISSED_POLICY.windowDays} days
+                </span>
               </p>
             )}
           </div>

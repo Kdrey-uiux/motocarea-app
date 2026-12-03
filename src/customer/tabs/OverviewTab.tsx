@@ -23,6 +23,7 @@ import { mechanicPhotoKey, useMyMechanicPhotos } from '../../lib/mechanicPhotos'
 import { getTicketDisplayDate } from '../../utils/ticketDates';
 import { parseTicketNotes } from '../../utils/ticketNotesParser';
 import { bikeStateOf, todayKey } from '../../utils/riderBookingState';
+import { formatPauseDate, MISSED_POLICY, MISSED_POLICY_TEXT, MissedSummary } from '../../lib/missedPolicy';
 import {
   getNextService,
   formatServiceDate,
@@ -60,9 +61,12 @@ interface OverviewTabProps {
   onRequestCancelTicket?: (ticket: ServiceTicket) => void;
   onRescheduleClick?: (ticket: ServiceTicket) => void;
   onRefreshData?: () => void;
+  /** Missed booking policy: count and pause (null before migration 35) */
+  missedSummary?: MissedSummary | null;
 }
 
 export default function OverviewTab({
+  missedSummary = null,
   userProfile,
   activeTickets,
   motorcycles,
@@ -398,9 +402,21 @@ export default function OverviewTab({
       )}
 
       {/* 1.8 Updates: missed drop-off and waiting-for-approval, in one card */}
-      {(missedNotice || (isPending && activeTicket)) && (
+      {(missedNotice || missedSummary?.pausedUntil || (isPending && activeTicket)) && (
         <ul className="bg-white border border-slate-200/70 rounded-2xl sm:rounded-[1.75rem] card-elevated divide-y divide-slate-100 overflow-hidden">
-          {missedNotice && (
+          {missedSummary?.pausedUntil && (
+            <li className="px-4 py-4 sm:px-5">
+              <p className="text-sm font-bold text-rose-600">
+                Online booking is paused until {formatPauseDate(missedSummary.pausedUntil)}
+              </p>
+              <p className="text-sm text-slate-600 mt-0.5 leading-relaxed">
+                You missed {missedSummary.missedCount} bookings within {MISSED_POLICY.windowDays} days. You can still walk in
+                during shop hours. If you had a reason, please call or message the shop.
+              </p>
+            </li>
+          )}
+
+          {missedNotice && !missedSummary?.pausedUntil && (
             <li className="relative pl-4 pr-12 py-4 sm:pl-5 sm:pr-14">
               <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
                 <div className="min-w-0 flex-1">
@@ -413,6 +429,15 @@ export default function OverviewTab({
                     {getTicketDisplayDate(missedNotice).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}. You
                     can pick a new date anytime.
                   </p>
+                  {/* Strike count: a warning from the 2nd missed booking */}
+                  {missedSummary && missedSummary.missedCount >= MISSED_POLICY.strikes - 1 ? (
+                    <p className="text-sm font-semibold text-rose-600 mt-1">
+                      You have missed {missedSummary.missedCount} bookings within {MISSED_POLICY.windowDays} days. One more
+                      and online booking is paused for {MISSED_POLICY.pauseDays} days.
+                    </p>
+                  ) : (
+                    <p className="text-xs text-slate-500 mt-1">{MISSED_POLICY_TEXT}</p>
+                  )}
                 </div>
                 <button
                   type="button"

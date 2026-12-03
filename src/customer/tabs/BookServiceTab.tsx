@@ -52,6 +52,7 @@ import {
   FREE_WITH_SERVICE,
 } from '../../utils/serviceCatalog';
 import { newTicketCode } from '../../utils/ticketCode';
+import { MISSED_POLICY_TEXT } from '../../lib/missedPolicy';
 
 export { SERVICE_CATEGORIES };
 export type { ServiceCategoryKey, ServiceCategoryOption };
@@ -1815,6 +1816,10 @@ export default function BookServiceTab({
                 <strong className="font-semibold text-slate-900">What happens next:</strong> the shop checks your booking
                 and lets you know once it is accepted. You will be slot {currentCapacity.occupiedCount + 1} of{' '}
                 {currentCapacity.totalSlots} that day.
+              </p>
+              <p>
+                <strong className="font-semibold text-slate-900">Can't make it?</strong> Pick a new date from your
+                Dashboard before your drop-off. {MISSED_POLICY_TEXT}
               </p>
               <p>
                 <strong className="font-semibold text-slate-900">Payment:</strong> the shop gives the price after checking
