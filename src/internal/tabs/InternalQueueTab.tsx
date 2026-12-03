@@ -798,10 +798,6 @@ export function InternalQueueTab({
                 <span className="ml-1.5 text-[11px] font-semibold text-emerald-600" title="Mobile number verified by text code">
                   ✓ Verified
                 </span>
-              ) : !ticket.is_walk_in && ticket.customer_phone_verified === false ? (
-                <span className="ml-1.5 text-[11px] font-semibold text-amber-600" title="Mobile number not verified yet">
-                  Not verified
-                </span>
               ) : null}
             </p>
             <p className="mt-0.5 flex text-sm text-slate-500">

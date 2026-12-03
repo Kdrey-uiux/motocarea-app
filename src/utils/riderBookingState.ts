@@ -1,4 +1,3 @@
-import { ServiceTicket } from '../types/dashboard';
 import { getTicketDisplayDate } from './ticketDates';
 
 export type BikeState = 'idle' | 'waiting' | 'booked' | 'in_shop' | 'ready';
@@ -9,8 +8,11 @@ export function todayKey(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/** The fields the state needs (rider tickets and the staff console's tickets both have them) */
+export type TicketLike = { status: string; notes?: string | null; dropoff_date?: string | null };
+
 /** Where one booking's motorcycle is right now (same rule the shop console uses for "not here yet") */
-export function bikeStateOf(ticket: ServiceTicket | null): BikeState {
+export function bikeStateOf(ticket: TicketLike | null): BikeState {
   if (!ticket) return 'idle';
   if (ticket.status === 'READY_FOR_PICKUP') return 'ready';
   const notes = ticket.notes || '';
@@ -31,7 +33,10 @@ const RECENT_MISSED_DAYS = 14;
  * The rider's situation for the chat quick replies: the most advanced open booking wins
  * (ready > in the shop > booked > waiting), then a recent missed booking, else none.
  */
-export function riderChatState(activeTickets: ServiceTicket[], serviceHistory: ServiceTicket[]): RiderChatState {
+export function riderChatState(
+  activeTickets: TicketLike[],
+  serviceHistory: (TicketLike & { created_at: string; paid_at?: string | null; updated_at?: string | null })[]
+): RiderChatState {
   const states = activeTickets.map((t) => bikeStateOf(t));
   for (const s of ['ready', 'in_shop', 'booked', 'waiting'] as const) {
     if (states.includes(s)) return s;

@@ -14,7 +14,6 @@ import {
   Search,
   ArrowLeft,
   Bell,
-  Zap,
   Phone,
   ShieldCheck,
   UserX,
@@ -24,6 +23,8 @@ import { toast } from '../utils/toast';
 import { SkeletonGroup, SkeletonRow } from '../../components/ui/Skeleton';
 import { findWaitingMessage, isSystemMessage, summarizeMessage } from '../../utils/systemMessages';
 import { fetchMissedSummary, formatPauseDate, MISSED_POLICY, MissedSummary } from '../../lib/missedPolicy';
+import { staffQuickReplies } from '../utils/staffQuickReplies';
+import { useShopInfo } from '../../utils/shopInfo';
 
 interface InternalMessagesTabProps {
   tickets: InternalTicket[];
@@ -59,13 +60,6 @@ interface CustomerConversation {
   messages: ChatMessage[];
 }
 
-const PRESET_REPLIES = [
-  'Your motorcycle is on Bay inspection.',
-  'Additional parts replacement required. Awaiting your approval.',
-  'Service complete! Your motorcycle is ready for pickup.',
-  'Our lead technician is currently conducting a road safety test.',
-  'Thank you for confirming. Proceeding with parts installation now.',
-];
 
 
 interface ChatProfile {
@@ -311,6 +305,17 @@ export default function InternalMessagesTab({
   const archivedConversations = useMemo(() => {
     return conversations.filter((c) => resolvedIds.includes(c.userId));
   }, [conversations, resolvedIds]);
+
+  // Quick replies that fit the open rider's booking (filled in with their motorcycle and date)
+  const shop = useShopInfo();
+  const quick = useMemo(() => {
+    if (!pickedUserId) return null;
+    const riderTickets = tickets.filter((t) => t.user_id === pickedUserId);
+    const lastRider = [...(chatData?.messages ?? [])]
+      .filter((m) => m.user_id === pickedUserId && m.sender_role === 'customer')
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+    return staffQuickReplies(riderTickets, shop, lastRider?.message ?? null);
+  }, [pickedUserId, tickets, chatData, shop]);
 
   // Online-booking pause of the open rider (3 missed bookings in 90 days)
   const [pauseInfo, setPauseInfo] = useState<{ userId: string; summary: MissedSummary | null } | null>(null);
@@ -593,10 +598,6 @@ export default function InternalMessagesTab({
                         <ShieldCheck className="w-3 h-3" />
                         Verified
                       </span>
-                    ) : currentConvo.phoneVerified === false ? (
-                      <span className="shrink-0 font-semibold text-amber-600" title="Mobile number not verified yet">
-                        Not verified
-                      </span>
                     ) : null}
                   </p>
                 </div>
@@ -767,22 +768,26 @@ export default function InternalMessagesTab({
             {/* Quick replies + composer */}
             <div className="border-t border-slate-100 bg-white px-3 sm:px-4 pt-3 pb-3 space-y-2.5">
               <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                <span className="flex items-center gap-1 text-xs text-slate-400 shrink-0 pr-1">
-                  <Zap className="w-3.5 h-3.5 text-orange-400" />
-                  Quick replies
-                </span>
-                {PRESET_REPLIES.map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    disabled={sending}
-                    onClick={() => setInputText(preset)}
-                    className="px-3 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-orange-50 hover:border-orange-200 hover:text-orange-700 text-xs text-slate-600 whitespace-nowrap transition cursor-pointer shrink-0 disabled:opacity-50"
-                    title="Put this in the message box"
-                  >
-                    {preset}
-                  </button>
-                ))}
+                <span className="text-xs text-slate-400 shrink-0 pr-1">Quick replies</span>
+                {(quick?.replies ?? []).map((reply) => {
+                  const suggested = reply.key === quick?.suggestedKey;
+                  return (
+                    <button
+                      key={reply.key}
+                      type="button"
+                      disabled={sending}
+                      onClick={() => setInputText(reply.text)}
+                      className={`px-3 py-1.5 rounded-full border text-xs whitespace-nowrap transition cursor-pointer shrink-0 disabled:opacity-50 ${
+                        suggested
+                          ? 'border-orange-300 bg-orange-50 text-orange-700 font-semibold'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-orange-50 hover:border-orange-200 hover:text-orange-700'
+                      }`}
+                      title={suggested ? 'Answers their last question. Puts it in the message box.' : 'Put this in the message box'}
+                    >
+                      {reply.text}
+                    </button>
+                  );
+                })}
               </div>
               <div className="flex items-center gap-2">
                 <input
