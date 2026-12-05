@@ -39,3 +39,6 @@ lerna-debug.log*
 *.docx
 user-docs/
 docs/
+
+# Local email previews from npm run test:maintenance
+supabase/scripts/local-test/output/

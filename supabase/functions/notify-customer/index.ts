@@ -238,7 +238,7 @@ function buildEmail(
           : `Your ${model} is due for maintenance next week`,
       heading: maint?.daysBefore === 0 ? 'Your maintenance is due today' : 'Your maintenance is due next week',
       lines: [
-        `It has been ${PMS_INTERVAL_MONTHS} months since the last service of ${escapeHtml(bike)}${lastText ? ` (released ${escapeHtml(lastText)})` : ''}.`,
+        `It has been ${PMS_INTERVAL_MONTHS} months since the last service of ${escapeHtml(bike)}${lastText ? ` on ${escapeHtml(lastText)}` : ''}.`,
         `Preventive maintenance is due on <strong>${escapeHtml(dueText)}</strong>. Regular check-ups keep your motorcycle safe and avoid bigger repairs.`,
         'Book a day that suits you. If you are not sure what it needs, pick Check-up / Diagnose.',
       ],
