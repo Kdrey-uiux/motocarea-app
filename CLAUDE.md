@@ -53,6 +53,8 @@ npm run dev            # Vite dev server (frontend)
 npm run build          # tsc -b && vite build (frontend)
 npm run lint           # ESLint
 npm run preview        # preview ng production build
+npm test               # automated tests (Vitest, tests/): business rules + Edge Functions; walang network, walang database
+npm run test:maintenance  # local preview ng maintenance reminder emails (HTML files)
 ```
 
 Env vars: tingnan ang `.env.example`.

@@ -2,7 +2,7 @@
 // Supports only what notify-customer uses (select/eq/neq/not/or/maybeSingle, upsert, delete,
 // auth.admin.getUserById, rpc).
 
-export const db = { service_tickets: [], profiles: [], motorcycles: [], app_settings: [], notification_log: [] };
+export const db = { service_tickets: [], profiles: [], motorcycles: [], app_settings: [], notification_log: [], sms_send_log: [] };
 export const authUsers = {};
 
 class Query {
@@ -12,11 +12,21 @@ class Query {
     this.op = 'select';
     this.single = false;
   }
-  select() {
+  select(_cols, opts) {
+    if (opts?.count) this.countOnly = true;
     return this;
   }
   eq(col, val) {
     this.filters.push((r) => r[col] === val);
+    return this;
+  }
+  gte(col, val) {
+    this.filters.push((r) => r[col] !== null && r[col] !== undefined && r[col] >= val);
+    return this;
+  }
+  insert(row) {
+    this.op = 'insert';
+    this.row = row;
     return this;
   }
   neq(col, val) {
@@ -52,6 +62,10 @@ class Query {
   }
   run() {
     const rows = db[this.table];
+    if (this.op === 'insert') {
+      rows.push({ id: rows.length + 1, sent_at: new Date().toISOString(), ...this.row });
+      return { data: null, error: null };
+    }
     if (this.op === 'upsert') {
       const clash = rows.find((r) => this.keys.every((k) => r[k] === this.row[k]));
       if (clash) return { data: [], error: null };
@@ -64,6 +78,7 @@ class Query {
       db[this.table] = rows.filter((r) => !match.includes(r));
       return { data: null, error: null };
     }
+    if (this.countOnly) return { count: match.length, data: null, error: null };
     let data = match.map((r) => ({ ...r }));
     if (this.table === 'service_tickets') {
       data = data.map((t) => ({ ...t, motorcycles: db.motorcycles.find((m) => m.id === t.motorcycle_id) || null }));

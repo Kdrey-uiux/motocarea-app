@@ -1,0 +1,175 @@
+// @vitest-environment node
+// notify-customer (email notifications) with a pretend database. No email is sent:
+// the call to Resend is caught and kept in `sent`.
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import path from 'node:path';
+import { authUsers, db, loadFunction, manila, monthsBack, resetDb } from './helpers';
+
+const SECRET = 'test-secret';
+let handler: (req: Request) => Promise<Response>;
+let sent: { to: string; subject: string; html: string }[] = [];
+
+beforeAll(async () => {
+  handler = await loadFunction(path.resolve(__dirname, '../../supabase/functions/notify-customer/index.ts'), {
+    NOTIFY_SECRET: SECRET,
+    RESEND_API_KEY: 'test',
+    NOTIFY_FROM_EMAIL: 'MotoCare <notifications@motocare.live>',
+    SITE_URL: 'https://www.motocare.live',
+    SUPABASE_URL: 'http://local',
+    SUPABASE_SERVICE_ROLE_KEY: 'local',
+  });
+});
+
+beforeEach(() => {
+  resetDb();
+  sent = [];
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    if (!String(url).includes('api.resend.com')) throw new Error(`Unexpected network call: ${url}`);
+    const { to, subject, html } = JSON.parse(String(init.body));
+    sent.push({ to, subject, html });
+    return new Response('{"id":"test"}', { status: 200 });
+  }) as typeof fetch;
+});
+
+async function call(body: unknown, secret = SECRET) {
+  const res = await handler(
+    new Request('http://local/notify-customer', {
+      method: 'POST',
+      headers: { 'x-motocare-secret': secret, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  );
+  return { status: res.status, body: await res.json() };
+}
+
+function rider(id: string, email: string, active = true) {
+  db.profiles.push({ id, full_name: `Rider ${id}`, email, is_active: active });
+  authUsers[id] = email;
+}
+function bike(id: string, model = 'Honda Click 125i') {
+  db.motorcycles.push({ id, model, plate_number: `PL ${id}` });
+}
+let n = 0;
+function ticket(fields: Record<string, unknown>) {
+  const t = {
+    id: `t${++n}`, ticket_code: `MC-T${n}`, user_id: 'u1', motorcycle_id: 'b1', status: 'IN_PROGRESS', stage: 1,
+    notes: '', dropoff_date: null, service_type: 'Change Oil', paid_at: null, updated_at: new Date().toISOString(), ...fields,
+  };
+  db.service_tickets.push(t);
+  return t;
+}
+const releasedOn = (key: string) => `${key}T03:00:00Z`;
+
+describe('Security', () => {
+  it('refuses a call without the secret', async () => {
+    const res = await call({ kind: 'reminders' }, 'wrong');
+    expect(res.status).toBe(401);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('refuses an unknown kind', async () => {
+    expect((await call({ kind: 'nope' })).status).toBe(400);
+  });
+});
+
+describe('Booking emails', () => {
+  beforeEach(() => {
+    rider('u1', 'juan@example.test');
+    bike('b1');
+  });
+
+  it('sends "booking accepted" once, without shop tags in the text', async () => {
+    const t = ticket({ notes: '[BOOKING:PENDING_DROPOFF] | Arrival Window: 08:00 AM - 10:00 AM', dropoff_date: manila(2) });
+    expect((await call({ kind: 'confirmed', ticket_id: t.id })).body.result).toBe('sent');
+    expect(sent[0].subject).toBe(`Booking accepted: ${t.ticket_code}`);
+    expect(sent[0].html).toContain('8:00 AM – 10:00 AM');
+    expect(sent[0].html).not.toContain('[BOOKING');
+    expect((await call({ kind: 'confirmed', ticket_id: t.id })).body.result).toBe('skipped: already sent');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('does not send "accepted" for a booking still waiting for the shop', async () => {
+    const t = ticket({ status: 'PENDING_CONFIRMATION' });
+    expect((await call({ kind: 'confirmed', ticket_id: t.id })).body.result).toMatch(/no longer in that state/);
+  });
+
+  it('sends "ready for pickup" only when it is ready', async () => {
+    const ready = ticket({ status: 'READY_FOR_PICKUP', stage: 5 });
+    const notReady = ticket({ status: 'IN_PROGRESS', stage: 3 });
+    expect((await call({ kind: 'ready', ticket_id: ready.id })).body.result).toBe('sent');
+    expect((await call({ kind: 'ready', ticket_id: notReady.id })).body.result).toMatch(/no longer in that state/);
+  });
+
+  it('reminds tomorrow’s and today’s drop-offs that are not checked in', async () => {
+    ticket({ dropoff_date: manila(1), notes: '[BOOKING:PENDING_DROPOFF] | Arrival Window: 01:00 PM - 03:00 PM' });
+    ticket({ dropoff_date: manila(1), notes: '[CHECKED_IN: early] | Arrival Window: 01:00 PM - 03:00 PM' });
+    const evening = await call({ kind: 'reminders' });
+    expect(Object.values(evening.body.results)).toEqual(['sent', 'skipped: ticket is no longer in that state']);
+    expect(sent[0].subject).toMatch(/drop-off tomorrow/);
+
+    ticket({ dropoff_date: manila(0), notes: 'Arrival Window: 03:00 PM - 05:00 PM' });
+    const morning = await call({ kind: 'reminders_today' });
+    expect(Object.values(morning.body.results)).toEqual(['sent']);
+    expect(sent[1].subject).toMatch(/^Today: drop-off at 3:00 PM – 5:00 PM/);
+  });
+
+  it('sends the missed email, but not for an excused miss', async () => {
+    const missed = ticket({ status: 'MISSED', dropoff_date: manila(-1) });
+    const excused = ticket({ status: 'MISSED', dropoff_date: manila(-1), notes: '[MISSED_EXCUSED: rider called]' });
+    expect((await call({ kind: 'missed', ticket_id: missed.id })).body.result).toBe('sent');
+    expect((await call({ kind: 'missed', ticket_id: excused.id })).body.result).toMatch(/no longer in that state/);
+  });
+
+  it('skips walk-ins (no account)', async () => {
+    const t = ticket({ user_id: null, status: 'READY_FOR_PICKUP', stage: 5 });
+    expect((await call({ kind: 'ready', ticket_id: t.id })).body.result).toBe('skipped: walk-in (no account)');
+  });
+});
+
+describe('Preventive maintenance reminders', () => {
+  const dueIn7 = () => monthsBack(manila(7), 6);
+  const dueToday = () => monthsBack(manila(0), 6);
+
+  beforeEach(() => {
+    ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'].forEach((u, i) => {
+      rider(u, `${u}@example.test`, u !== 'u5');
+      bike(`b${i + 1}`);
+    });
+  });
+
+  it('emails a week before and on the due date, and skips the rest', async () => {
+    ticket({ ticket_code: 'DUE7', user_id: 'u1', motorcycle_id: 'b1', status: 'COMPLETED', stage: 5, paid_at: releasedOn(dueIn7()) });
+    ticket({ ticket_code: 'DUE0', user_id: 'u2', motorcycle_id: 'b2', status: 'COMPLETED', stage: 5, paid_at: releasedOn(dueToday()) });
+    ticket({ ticket_code: 'OLD', user_id: 'u3', motorcycle_id: 'b3', status: 'COMPLETED', stage: 5, paid_at: releasedOn(dueIn7()) });
+    ticket({ ticket_code: 'NEWER', user_id: 'u3', motorcycle_id: 'b3', status: 'COMPLETED', stage: 5, paid_at: releasedOn(manila(-10)) });
+    ticket({ ticket_code: 'BOOKED', user_id: 'u4', motorcycle_id: 'b4', status: 'COMPLETED', stage: 5, paid_at: releasedOn(dueToday()) });
+    ticket({ ticket_code: 'NEXT', user_id: 'u4', motorcycle_id: 'b4', status: 'IN_PROGRESS', dropoff_date: manila(3) });
+    ticket({ ticket_code: 'BLOCKED', user_id: 'u5', motorcycle_id: 'b5', status: 'COMPLETED', stage: 5, paid_at: releasedOn(dueToday()) });
+    ticket({ ticket_code: 'EARLY', user_id: 'u6', motorcycle_id: 'b6', status: 'COMPLETED', stage: 5, paid_at: releasedOn(monthsBack(manila(0), 5)) });
+    ticket({ ticket_code: 'WALKIN', user_id: null, motorcycle_id: 'b6', status: 'COMPLETED', stage: 5, paid_at: releasedOn(dueToday()) });
+
+    const { body } = await call({ kind: 'maintenance_reminders' });
+    expect(body.results).toEqual({
+      DUE7: 'sent',
+      DUE0: 'sent',
+      OLD: 'skipped: serviced again or already booked',
+      BOOKED: 'skipped: serviced again or already booked',
+      BLOCKED: 'skipped: rider is blocked',
+    });
+    expect(sent.map((s) => s.subject)).toEqual([
+      'Your Honda Click 125i is due for maintenance next week',
+      'Maintenance due today: Honda Click 125i',
+    ]);
+    expect(sent[0].html).toContain('https://www.motocare.live/dashboard/book');
+
+    const again = await call({ kind: 'maintenance_reminders' });
+    expect(again.body.results).toMatchObject({ DUE7: 'skipped: already sent', DUE0: 'skipped: already sent' });
+  });
+
+  it('sends a test reminder for one ticket, as many times as needed', async () => {
+    const t = ticket({ user_id: 'u1', motorcycle_id: 'b1', status: 'COMPLETED', stage: 5, paid_at: releasedOn(manila(-2)) });
+    expect((await call({ kind: 'maintenance_test', ticket_id: t.id })).body.result).toBe('sent');
+    expect((await call({ kind: 'maintenance_test', ticket_id: t.id })).body.result).toBe('sent');
+    expect(sent).toHaveLength(2);
+  });
+});
