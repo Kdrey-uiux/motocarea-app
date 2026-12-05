@@ -389,6 +389,13 @@ async function notify(
   }
 }
 
+/** Readable text for any error (Supabase errors are plain objects, not Error) */
+function errorText(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (err && typeof err === 'object' && 'message' in err) return String((err as { message: unknown }).message);
+  return String(err);
+}
+
 /** Same length and characters, compared without stopping early (no timing hints) */
 function sameSecret(given: string, expected: string): boolean {
   if (given.length !== expected.length) return false;
@@ -446,7 +453,7 @@ Deno.serve(async (req) => {
         try {
           results[t.ticket_code] = await notify(today ? 'reminder_today' : 'reminder', t, shop);
         } catch (err) {
-          results[t.ticket_code] = `failed: ${err instanceof Error ? err.message : String(err)}`;
+          results[t.ticket_code] = `failed: ${errorText(err)}`;
         }
       }
       return json({ date: dateKey, results });
@@ -491,7 +498,7 @@ Deno.serve(async (req) => {
           }
           results[t.ticket_code] = await notify('maintenance', t, shop, { due, last, daysBefore });
         } catch (err) {
-          results[t.ticket_code] = `failed: ${err instanceof Error ? err.message : String(err)}`;
+          results[t.ticket_code] = `failed: ${errorText(err)}`;
         }
       }
       return json({ dates: Object.fromEntries(targets), results });
@@ -516,6 +523,6 @@ Deno.serve(async (req) => {
     return json({ error: 'Unknown kind' }, 400);
   } catch (err) {
     console.error('notify-customer error:', err);
-    return json({ error: err instanceof Error ? err.message : String(err) }, 500);
+    return json({ error: errorText(err) }, 500);
   }
 });
