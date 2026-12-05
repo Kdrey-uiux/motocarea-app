@@ -7,6 +7,8 @@
 //   { "kind": "missed",    "ticket_id": "..." }  booking marked missed (strike 1, 2 or paused; migration 35)
 //   { "kind": "reminders" }                       daily 6:00 PM: reminder for tomorrow's drop-offs
 //   { "kind": "reminders_today" }                 daily 6:30 AM: reminder for today's drop-offs (migration 32)
+//   { "kind": "maintenance_reminders" }           daily 9:00 AM: preventive maintenance due in 7 days or today (migration 37)
+//   { "kind": "maintenance_test", "ticket_id": "..." }  sample maintenance reminder now, for testing (can repeat)
 //
 // Each email is sent at most once (public.notification_log), and only when the ticket
 // really is in that state, so calling this endpoint by hand cannot spam a customer.
@@ -31,7 +33,21 @@ declare const Deno: {
   serve(handler: (req: Request) => Response | Promise<Response>): void;
 };
 
-type Kind = 'confirmed' | 'ready' | 'reminder' | 'reminder_today' | 'missed';
+type Kind = 'confirmed' | 'ready' | 'reminder' | 'reminder_today' | 'missed' | 'maintenance';
+
+/** Preventive maintenance (PMS): every 6 months after the last released service, same as the dashboard */
+const PMS_INTERVAL_MONTHS = 6;
+/** Days before the due date that riders get a reminder: a week before, and on the day */
+const PMS_REMINDER_DAYS = [7, 0];
+
+interface MaintenanceInfo {
+  /** Due date (YYYY-MM-DD, Philippine time) */
+  due: string;
+  /** When the last service was released (YYYY-MM-DD) */
+  last: string;
+  /** 7 = a week before, 0 = due today */
+  daysBefore: number;
+}
 
 /** The rider's missed bookings in the policy window (migration 35) */
 interface MissedSummary {
@@ -48,6 +64,9 @@ interface TicketRow {
   notes: string | null;
   dropoff_date: string | null;
   service_type: string;
+  motorcycle_id?: string | null;
+  paid_at?: string | null;
+  updated_at?: string | null;
   motorcycles: { model: string | null; plate_number: string | null } | null;
 }
 
@@ -60,7 +79,7 @@ const DEFAULT_SHOP = {
 type ShopInfo = typeof DEFAULT_SHOP;
 const CLOSED_STATUSES = ['COMPLETED', 'CANCELLED', 'CANCELLED_BY_ADMIN', 'MISSED', 'NO_SHOW'];
 const TICKET_COLUMNS =
-  'id, ticket_code, user_id, status, stage, notes, dropoff_date, service_type, motorcycles(model, plate_number)';
+  'id, ticket_code, user_id, status, stage, notes, dropoff_date, service_type, motorcycle_id, paid_at, updated_at, motorcycles(model, plate_number)';
 
 const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false },
@@ -78,6 +97,23 @@ function escapeHtml(text: string): string {
 /** Calendar date in the Philippines, `daysAhead` days from now (YYYY-MM-DD) */
 function manilaDate(daysAhead = 0): string {
   return new Date(Date.now() + daysAhead * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+}
+
+/** Philippine calendar date (YYYY-MM-DD) of a timestamp */
+function manilaKey(ts: string): string {
+  return new Date(ts).toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+}
+
+/** YYYY-MM-DD plus whole months, rolling over like the dashboard does (Aug 31 + 6 months = Mar 3) */
+function addMonthsKey(key: string, months: number): string {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1 + months, d)).toISOString().slice(0, 10);
+}
+
+/** When a released ticket was released: paid_at is set at release, else the last update */
+function releasedKey(t: { paid_at?: string | null; updated_at?: string | null }): string | null {
+  const done = t.paid_at || t.updated_at;
+  return done ? manilaKey(done) : null;
 }
 
 function formatDate(dateKey: string | null): string {
@@ -128,6 +164,8 @@ function isStillValid(kind: Kind, t: TicketRow): boolean {
       return awaitingDropoff(t, manilaDate(0));
     case 'missed':
       return (t.status === 'MISSED' || t.status === 'NO_SHOW') && !notes.includes('[MISSED_EXCUSED');
+    case 'maintenance':
+      return t.status === 'COMPLETED';
   }
 }
 
@@ -156,7 +194,8 @@ function buildEmail(
   t: TicketRow,
   name: string,
   shop: ShopInfo,
-  missed: MissedSummary | null = null
+  missed: MissedSummary | null = null,
+  maint: MaintenanceInfo | null = null
 ): { subject: string; html: string } {
   const bike = [t.motorcycles?.model, t.motorcycles?.plate_number && `(${t.motorcycles.plate_number})`]
     .filter(Boolean)
@@ -187,7 +226,24 @@ function buildEmail(
       ]
     : ['You can pick a new date anytime from your dashboard.', policyLine];
 
+  const model = t.motorcycles?.model || 'your motorcycle';
+  const dueText = maint ? formatDate(maint.due) : '';
+  const lastText = maint ? formatDate(maint.last) : '';
+
   const copy: Record<Kind, { subject: string; heading: string; lines: string[]; showReschedule: boolean }> = {
+    maintenance: {
+      subject:
+        maint?.daysBefore === 0
+          ? `Maintenance due today: ${model}`
+          : `Your ${model} is due for maintenance next week`,
+      heading: maint?.daysBefore === 0 ? 'Your maintenance is due today' : 'Your maintenance is due next week',
+      lines: [
+        `It has been ${PMS_INTERVAL_MONTHS} months since the last service of ${escapeHtml(bike)}${lastText ? ` (released ${escapeHtml(lastText)})` : ''}.`,
+        `Preventive maintenance is due on <strong>${escapeHtml(dueText)}</strong>. Regular check-ups keep your motorcycle safe and avoid bigger repairs.`,
+        'Book a day that suits you. If you are not sure what it needs, pick Check-up / Diagnose.',
+      ],
+      showReschedule: false,
+    },
     confirmed: {
       subject: `Booking accepted: ${t.ticket_code}`,
       heading: 'Your booking is accepted',
@@ -251,11 +307,12 @@ function buildEmail(
   <div style="max-width:520px;margin:0 auto;padding:24px 16px">
     <div style="font-size:20px;font-weight:800;margin-bottom:16px">Moto<span style="color:#f97316">Care</span></div>
     <div style="background:#ffffff;border-radius:16px;padding:24px">
-      <p style="margin:0 0 4px;color:#64748b;font-size:13px">Ticket ${escapeHtml(t.ticket_code)}</p>
+      <p style="margin:0 0 4px;color:#64748b;font-size:13px">${kind === 'maintenance' ? 'Preventive maintenance' : `Ticket ${escapeHtml(t.ticket_code)}`}</p>
       <h1 style="margin:0 0 16px;font-size:22px">${c.heading}</h1>
       <p style="margin:0 0 12px;font-size:15px">Hi ${escapeHtml(name)},</p>
       ${c.lines.map((line) => `<p style="margin:0 0 12px;font-size:15px;line-height:1.5">${line}</p>`).join('')}
-      ${trackUrl && kind !== 'missed' ? button(trackUrl, c.showReschedule ? 'View your booking' : 'Track your repair', true) : ''}
+      ${kind === 'maintenance' && siteUrl ? button(`${siteUrl}/dashboard/book`, 'Book a service', true) : ''}
+      ${trackUrl && kind !== 'missed' && kind !== 'maintenance' ? button(trackUrl, c.showReschedule ? 'View your booking' : 'Track your repair', true) : ''}
       ${c.showReschedule && dashboardUrl ? button(dashboardUrl, kind === 'missed' ? 'Pick a new date' : "Can't make it? Pick a new date", false) : ''}
     </div>
     <p style="margin:16px 0 0;font-size:12px;color:#64748b;line-height:1.6">
@@ -281,20 +338,33 @@ async function sendEmail(to: string, subject: string, html: string): Promise<voi
 }
 
 /** Sends one email for one ticket. Returns what happened, for the response/logs. */
-async function notify(kind: Kind, t: TicketRow, shop: ShopInfo): Promise<string> {
+async function notify(
+  kind: Kind,
+  t: TicketRow,
+  shop: ShopInfo,
+  maint: MaintenanceInfo | null = null,
+  refOverride: string | null = null
+): Promise<string> {
   if (!t.user_id) return 'skipped: walk-in (no account)';
   if (!isStillValid(kind, t)) return 'skipped: ticket is no longer in that state';
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('full_name, email')
+    .select('full_name, email, is_active')
     .eq('id', t.user_id)
     .maybeSingle();
+  if (kind === 'maintenance' && profile?.is_active === false) return 'skipped: rider is blocked';
   const email = await riderEmail(t.user_id, profile?.email);
   if (!email) return 'skipped: no email on file';
 
   // Claim the send first; the unique key stops a second email for the same event
-  const ref = kind === 'reminder' || kind === 'reminder_today' ? t.dropoff_date || '' : '';
+  const ref =
+    refOverride ??
+    (kind === 'reminder' || kind === 'reminder_today'
+      ? t.dropoff_date || ''
+      : kind === 'maintenance' && maint
+      ? `${maint.due}:${maint.daysBefore}`
+      : '');
   const { data: claimed, error: claimError } = await supabase
     .from('notification_log')
     .upsert({ ticket_id: t.id, kind, ref }, { onConflict: 'ticket_id,kind,ref', ignoreDuplicates: true })
@@ -309,7 +379,7 @@ async function notify(kind: Kind, t: TicketRow, shop: ShopInfo): Promise<string>
       const row = Array.isArray(data) ? data[0] : data;
       if (row) missed = { missed_count: Number(row.missed_count) || 1, paused_until: row.paused_until ?? null };
     }
-    const { subject, html } = buildEmail(kind, t, profile?.full_name || 'Rider', shop, missed);
+    const { subject, html } = buildEmail(kind, t, profile?.full_name || 'Rider', shop, missed, maint);
     await sendEmail(email, subject, html);
     return 'sent';
   } catch (err) {
@@ -380,6 +450,67 @@ Deno.serve(async (req) => {
         }
       }
       return json({ date: dateKey, results });
+    }
+
+    if (body.kind === 'maintenance_reminders') {
+      // Daily run: riders whose motorcycle is due for preventive maintenance in 7 days or today
+      const targets = new Map(PMS_REMINDER_DAYS.map((d) => [manilaDate(d), d]));
+      const since = new Date(Date.now() - 200 * 86_400_000).toISOString();
+      const { data: tickets, error } = await supabase
+        .from('service_tickets')
+        .select(TICKET_COLUMNS)
+        .eq('status', 'COMPLETED')
+        .not('user_id', 'is', null)
+        .or(`paid_at.gte.${since},updated_at.gte.${since}`);
+      if (error) throw error;
+
+      const results: Record<string, string> = {};
+      const shop = await loadShopInfo();
+      for (const t of (tickets || []) as unknown as TicketRow[]) {
+        const last = releasedKey(t);
+        if (!last) continue;
+        const due = addMonthsKey(last, PMS_INTERVAL_MONTHS);
+        const daysBefore = targets.get(due);
+        if (daysBefore === undefined) continue;
+        try {
+          // Only the motorcycle's latest service counts, and a motorcycle already booked is skipped
+          if (t.motorcycle_id) {
+            const { data: others } = await supabase
+              .from('service_tickets')
+              .select('id, status, paid_at, updated_at')
+              .eq('motorcycle_id', t.motorcycle_id)
+              .neq('id', t.id);
+            const newer = (others || []).some((o: { status: string; paid_at: string | null; updated_at: string | null }) => {
+              if (o.status === 'COMPLETED') return (releasedKey(o) || '') > last;
+              return !CLOSED_STATUSES.includes(o.status);
+            });
+            if (newer) {
+              results[t.ticket_code] = 'skipped: serviced again or already booked';
+              continue;
+            }
+          }
+          results[t.ticket_code] = await notify('maintenance', t, shop, { due, last, daysBefore });
+        } catch (err) {
+          results[t.ticket_code] = `failed: ${err instanceof Error ? err.message : String(err)}`;
+        }
+      }
+      return json({ dates: Object.fromEntries(targets), results });
+    }
+
+    if (body.kind === 'maintenance_test') {
+      // Sends a sample reminder now for one released ticket (for testing or a demo); can repeat
+      if (!body.ticket_id) return json({ error: 'ticket_id is required' }, 400);
+      const { data: ticket, error } = await supabase
+        .from('service_tickets')
+        .select(TICKET_COLUMNS)
+        .eq('id', body.ticket_id)
+        .maybeSingle();
+      if (error) throw error;
+      if (!ticket) return json({ result: 'skipped: ticket not found' });
+      const t = ticket as unknown as TicketRow;
+      const last = releasedKey(t) || manilaDate(0);
+      const maint = { due: addMonthsKey(last, PMS_INTERVAL_MONTHS), last, daysBefore: 7 };
+      return json({ result: await notify('maintenance', t, await loadShopInfo(), maint, `test:${Date.now()}`) });
     }
 
     return json({ error: 'Unknown kind' }, 400);
