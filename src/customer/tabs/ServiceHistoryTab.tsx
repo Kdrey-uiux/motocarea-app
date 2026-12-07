@@ -13,7 +13,6 @@ import {
   FileText,
   X,
   Wrench,
-  Bike,
   Calendar,
   ShieldCheck,
   Stamp,
@@ -29,6 +28,30 @@ import { ScrollLock } from '../../hooks/useLockBodyScroll';
 import MechanicAvatar from '../../components/MechanicAvatar';
 import CopyTicketCode from '../../components/CopyTicketCode';
 import { mechanicPhotoKey, useMyMechanicPhotos } from '../../lib/mechanicPhotos';
+import Pagination from '../../components/ui/Pagination';
+import { paginate } from '../../utils/pagination';
+
+const HISTORY_PAGE_SIZE = 10;
+
+type HistoryStatusKey = 'released' | 'missed' | 'cancelled';
+
+/** One plain status per past ticket (used for the column, the filter and the colour) */
+function historyStatusOf(item: ServiceTicket): { key: HistoryStatusKey; text: string; tone: string } {
+  if (item.status === 'COMPLETED') return { key: 'released', text: 'Released', tone: 'text-emerald-600' };
+  if (item.status === 'MISSED' || item.status === 'NO_SHOW') return { key: 'missed', text: 'Missed drop-off', tone: 'text-rose-600' };
+  if (item.status === 'CANCELLED_BY_ADMIN') return { key: 'cancelled', text: 'Cancelled by shop', tone: 'text-slate-500' };
+  return { key: 'cancelled', text: 'Cancelled', tone: 'text-slate-500' };
+}
+
+const formatHistoryDate = (item: ServiceTicket) =>
+  getTicketDisplayDate(item).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+const filterLabel = 'block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1 px-1';
+const filterField =
+  'w-full h-9 bg-white border border-slate-200/80 rounded-full px-3 text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 transition cursor-pointer';
+
+/** "2026-12-07" in the rider's own calendar, for the date filter */
+const dateKeyOf = (item: ServiceTicket) => getTicketDisplayDate(item).toLocaleDateString('en-CA');
 
 interface ServiceHistoryTabProps {
   serviceHistory: ServiceTicket[];
@@ -58,6 +81,10 @@ export default function ServiceHistoryTab({
   // Photos of the mechanics on the rider's own tickets (only those the owner added with consent)
   const mechanicPhotos = useMyMechanicPhotos(mechanicPhotoKey(serviceHistory));
   const [selectedBikePlate, setSelectedBikePlate] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | HistoryStatusKey>('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [page, setPage] = useState(1);
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
 
   // Review & Rating Modal States
@@ -139,6 +166,12 @@ export default function ServiceHistoryTab({
         item.motorcycles?.plate_number?.toLowerCase() === selectedBikePlate.toLowerCase();
 
       if (!matchesBike) return false;
+      if (statusFilter !== 'all' && historyStatusOf(item).key !== statusFilter) return false;
+      if (dateFrom || dateTo) {
+        const day = dateKeyOf(item);
+        if (dateFrom && day < dateFrom) return false;
+        if (dateTo && day > dateTo) return false;
+      }
 
       if (!searchQuery.trim()) return true;
 
@@ -151,7 +184,63 @@ export default function ServiceHistoryTab({
         (item.assigned_mechanic && item.assigned_mechanic.toLowerCase().includes(q))
       );
     });
-  }, [serviceHistory, selectedBikePlate, searchQuery]);
+  }, [serviceHistory, selectedBikePlate, searchQuery, statusFilter, dateFrom, dateTo]);
+
+  const hasFilters = selectedBikePlate !== 'all' || statusFilter !== 'all' || Boolean(dateFrom || dateTo || searchQuery.trim());
+  const clearFilters = () => {
+    setSelectedBikePlate('all');
+    setStatusFilter('all');
+    setDateFrom('');
+    setDateTo('');
+    setSearchQuery('');
+    setPage(1);
+  };
+  const { pageItems, currentPage, totalPages, firstIndex } = paginate(filteredHistory, page, HISTORY_PAGE_SIZE);
+
+  // Buttons for one row: Reschedule a missed booking, Rate a released service, View
+  const renderActions = (item: ServiceTicket, stretch: boolean) => {
+    const status = historyStatusOf(item);
+    const review = status.key === 'released' ? parseTicketReview(item.notes) : null;
+    const grow = stretch ? 'flex-1' : '';
+    return (
+      <>
+        {status.key === 'missed' && (
+          <button
+            type="button"
+            onClick={() => (onRescheduleTicket ? onRescheduleTicket(item) : onNavigateTab?.('book'))}
+            className={`${grow} px-4 py-2 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold whitespace-nowrap transition cursor-pointer`}
+          >
+            Reschedule
+          </button>
+        )}
+        {status.key === 'released' &&
+          (review ? (
+            <span className={`${grow} text-center px-2 py-2 text-xs font-semibold text-amber-600 whitespace-nowrap`}>
+              Rated {review.rating}/5
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setRatingTargetTicket(item);
+                setReviewRating(5);
+                setReviewComment('');
+              }}
+              className={`${grow} px-4 py-2 rounded-full border border-orange-200 text-orange-700 hover:bg-orange-50 text-xs font-semibold whitespace-nowrap transition cursor-pointer`}
+            >
+              Rate
+            </button>
+          ))}
+        <button
+          type="button"
+          onClick={() => setSelectedTicket(item)}
+          className={`${grow} px-4 py-2 rounded-full border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold whitespace-nowrap transition cursor-pointer`}
+        >
+          {status.key === 'released' ? 'View slip' : 'View details'}
+        </button>
+      </>
+    );
+  };
 
   // Prints the document in the PrintPortal below (service history list, or the open slip)
   const handlePrint = printDocument;
@@ -308,132 +397,97 @@ export default function ServiceHistoryTab({
           </div>
         )}
 
-        {/* 2. Quick Summary Stats Bar (Compact 3-column row on mobile!) */}
+        {/* 2. Filters: motorcycle, status, dates and search, with one button to clear them */}
         {serviceHistory.length > 0 && (
-          <div className="grid grid-cols-3 gap-2 sm:gap-3">
-            <div className="bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] p-3 sm:p-5 card-elevated flex flex-col justify-between">
-              <span className="text-[11px] sm:text-xs font-medium text-slate-500 block truncate">
-                Completed
-              </span>
-              <div className="font-display text-lg sm:text-3xl font-extrabold tracking-[-0.03em] text-slate-900 truncate my-0.5 sm:my-1">
-                {filteredHistory.length} {filteredHistory.length === 1 ? 'Service' : 'Services'}
-              </div>
-              <span className="hidden sm:flex text-[11px] text-emerald-600 font-semibold items-center gap-1 truncate">
-                <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                <span className="truncate">
-                  {selectedBikePlate === 'all'
-                    ? 'All Verified'
-                    : 'Filtered'}
-                </span>
-              </span>
+          <div className="bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] p-3 sm:p-4 card-elevated space-y-2.5">
+            <div className="grid grid-cols-2 lg:grid-cols-[1.3fr_1fr_1fr_1fr] gap-2">
+              <label className="col-span-2 lg:col-span-1 min-w-0">
+                <span className={filterLabel}>Motorcycle</span>
+                <select
+                  value={selectedBikePlate}
+                  onChange={(e) => {
+                    setSelectedBikePlate(e.target.value);
+                    setPage(1);
+                  }}
+                  className={filterField}
+                >
+                  <option value="all">All motorcycles ({serviceHistory.length})</option>
+                  {uniqueBikes.map((bike) => (
+                    <option key={bike.plate_number} value={bike.plate_number}>
+                      {bike.model} · {bike.plate_number}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="col-span-2 sm:col-span-1 min-w-0">
+                <span className={filterLabel}>Status</span>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => {
+                    setStatusFilter(e.target.value as 'all' | HistoryStatusKey);
+                    setPage(1);
+                  }}
+                  className={filterField}
+                >
+                  <option value="all">All statuses</option>
+                  <option value="released">Released</option>
+                  <option value="missed">Missed drop-off</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+              </label>
+              <label className="min-w-0">
+                <span className={filterLabel}>From</span>
+                <input
+                  type="date"
+                  value={dateFrom}
+                  max={dateTo || undefined}
+                  onChange={(e) => {
+                    setDateFrom(e.target.value);
+                    setPage(1);
+                  }}
+                  className={filterField}
+                />
+              </label>
+              <label className="min-w-0">
+                <span className={filterLabel}>To</span>
+                <input
+                  type="date"
+                  value={dateTo}
+                  min={dateFrom || undefined}
+                  onChange={(e) => {
+                    setDateTo(e.target.value);
+                    setPage(1);
+                  }}
+                  className={filterField}
+                />
+              </label>
             </div>
-
-            <div className="bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] p-3 sm:p-5 card-elevated flex flex-col justify-between">
-              <span className="text-[11px] sm:text-xs font-medium text-slate-500 block truncate">
-                Garage Fleet
-              </span>
-              <div className="font-display text-lg sm:text-3xl font-extrabold tracking-[-0.03em] text-slate-900 truncate my-0.5 sm:my-1">
-                {selectedBikePlate === 'all'
-                  ? `${uniqueBikes.length} ${uniqueBikes.length === 1 ? 'Bike' : 'Bikes'}`
-                  : activeSelectedBike?.model?.split(' ')[0] || 'Unit'}
+            <div className="flex flex-col sm:flex-row gap-2">
+              <div className="relative flex-1">
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Search ticket code, plate, service or mechanic"
+                  aria-label="Search service history"
+                  className="w-full bg-white border border-slate-200/80 rounded-full pl-9 sm:pl-10 pr-4 py-2 sm:py-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 transition"
+                />
+                <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-400 absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
-              <span className="hidden sm:block text-[11px] font-mono text-slate-500 truncate">
-                {selectedBikePlate === 'all'
-                  ? uniqueBikes.map((b) => b.plate_number).join(' • ') || 'Fleet Units'
-                  : activeSelectedBike?.plate_number || 'Selected Vehicle'}
-              </span>
-            </div>
-
-            <div className="bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] p-3 sm:p-5 card-elevated flex flex-col justify-between">
-              <span className="text-[11px] sm:text-xs font-medium text-slate-500 block truncate">
-                Latest Done
-              </span>
-              <div className="font-display text-lg sm:text-3xl font-extrabold tracking-[-0.03em] text-slate-900 truncate my-0.5 sm:my-1">
-                {filteredHistory[0]
-                  ? getTicketDisplayDate(filteredHistory[0]).toLocaleDateString('en-US', {
-                      month: 'short',
-                      day: 'numeric',
-                    })
-                  : 'None Yet'}
-              </div>
-              <span className="hidden sm:block text-[11px] text-slate-500 truncate">
-                {filteredHistory[0]?.service_type || 'Preventive'}
-              </span>
-            </div>
-          </div>
-        )}
-
-        {/* 3. Vehicle Filter Selector (Allows filtering & printing a specific bike like Yamaha Mio i 125!) */}
-        {uniqueBikes.length > 1 && (
-          <div className="bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] p-3 sm:p-5 card-elevated space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                <Bike className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-orange-500" />
-                <span>Select Motorcycle to View or Print:</span>
-              </span>
-              {activeSelectedBike && (
-                <span className="hidden sm:inline text-[11px] text-slate-500 font-medium">
-                  Showing {filteredHistory.length} logs for {activeSelectedBike.plate_number}
-                </span>
+              {hasFilters && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="px-4 py-2 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer inline-flex items-center justify-center gap-1.5"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  Clear filters
+                </button>
               )}
             </div>
-
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 pt-1 no-scrollbar [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              <button
-                type="button"
-                onClick={() => setSelectedBikePlate('all')}
-                className={`px-3.5 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer shrink-0 ${
-                  selectedBikePlate === 'all'
-                    ? 'bg-orange-50 text-orange-700 border border-orange-200'
-                    : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/80'
-                }`}
-              >
-                All Vehicles ({serviceHistory.length})
-              </button>
-
-              {uniqueBikes.map((bike) => {
-                const isSelected = selectedBikePlate.toLowerCase() === bike.plate_number.toLowerCase();
-                const bikeCount = serviceHistory.filter(
-                  (t) => t.motorcycles?.plate_number?.toLowerCase() === bike.plate_number.toLowerCase()
-                ).length;
-
-                return (
-                  <button
-                    key={bike.plate_number}
-                    type="button"
-                    onClick={() => setSelectedBikePlate(bike.plate_number)}
-                    className={`flex items-center gap-1.5 sm:gap-2 px-3.5 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer shrink-0 ${
-                      isSelected
-                        ? 'bg-orange-50 text-orange-700 border border-orange-200'
-                        : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/80'
-                    }`}
-                  >
-                    <span>{bike.model}</span>
-                    <span
-                      className={`text-[10px] font-mono px-1.5 sm:px-2 py-0.5 rounded-md ${
-                        isSelected ? 'bg-orange-100 text-orange-700' : 'bg-slate-200/70 text-slate-600'
-                      }`}
-                    >
-                      {bike.plate_number} ({bikeCount})
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* 4. Compact Search Input */}
-        {serviceHistory.length > 0 && (
-          <div className="relative">
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search ticket, plate, or service"
-              className="w-full bg-white border border-slate-200/80 rounded-full pl-9 sm:pl-10 pr-4 py-2 sm:py-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 shadow-2xs transition"
-            />
-            <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-400 absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
         )}
 
@@ -548,109 +602,104 @@ export default function ServiceHistoryTab({
           </div>
         ) : (
           <>
-            {/* One list for every screen size (no sideways scrolling) */}
-            <ul className="bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] card-elevated divide-y divide-slate-100 overflow-hidden">
-              {filteredHistory.map((item) => {
-                const missed = item.status === 'MISSED' || item.status === 'NO_SHOW';
-                const done = item.status === 'COMPLETED';
-                const review = parseTicketReview(item.notes);
-                const date = getTicketDisplayDate(item).toLocaleDateString('en-US', {
-                  month: 'short',
-                  day: 'numeric',
-                  year: 'numeric',
-                });
-                const status = missed
-                  ? { text: 'Missed drop-off', tone: 'text-rose-600' }
-                  : done
-                  ? { text: 'Done', tone: 'text-emerald-600' }
-                  : { text: 'Cancelled', tone: 'text-slate-500' };
-
+            {/* Phones: one card per service (no sideways scrolling) */}
+            <ul className="sm:hidden bg-white border border-slate-200/80 rounded-2xl card-elevated divide-y divide-slate-100 overflow-hidden">
+              {pageItems.map((item) => {
+                const status = historyStatusOf(item);
                 return (
-                  <li key={item.id} className="p-4 sm:px-6 sm:py-5">
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6">
-                      {/* What and which motorcycle */}
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-start justify-between gap-3">
-                          <h4 className="font-semibold text-sm text-slate-900 leading-snug break-words">{item.service_type}</h4>
-                          {/* Phones: status beside the title */}
-                          <span className={`sm:hidden text-xs font-semibold shrink-0 ${status.tone}`}>{status.text}</span>
-                        </div>
-                        <p className="text-xs text-slate-500 break-words">
-                          {item.motorcycles?.model || 'Motorcycle'}
-                          {item.motorcycles?.plate_number ? (
-                            <span className="font-semibold text-slate-700"> · {item.motorcycles.plate_number}</span>
-                          ) : null}
-                        </p>
-                        <p className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <span>
-                            {done ? 'Finished' : 'Booked for'} {date}
-                          </span>
-                          <span aria-hidden="true" className="text-slate-300">·</span>
-                          <CopyTicketCode code={item.ticket_code} />
-                          {item.assigned_mechanic && (
-                            <>
-                              <span aria-hidden="true" className="text-slate-300">·</span>
-                              <span className="inline-flex items-center gap-1.5">
-                                {mechanicPhotos.get(item.id) && (
-                                  <MechanicAvatar name={item.assigned_mechanic} photoUrl={mechanicPhotos.get(item.id)} size={20} />
-                                )}
-                                {item.assigned_mechanic}
-                              </span>
-                            </>
-                          )}
-                        </p>
-                      </div>
-
-                      {/* Status (wider screens) and actions */}
-                      <div className="flex items-center gap-2 sm:gap-3 sm:shrink-0">
-                        <span className={`hidden sm:inline text-sm font-semibold w-32 text-right ${status.tone}`}>{status.text}</span>
-
-                        {missed && (
-                          <button
-                            type="button"
-                            onClick={() => (onRescheduleTicket ? onRescheduleTicket(item) : onNavigateTab?.('book'))}
-                            className="flex-1 sm:flex-none px-4 py-2 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold transition cursor-pointer"
-                          >
-                            Reschedule
-                          </button>
-                        )}
-
-                        {done &&
-                          (review ? (
-                            <span className="flex-1 sm:flex-none text-center px-3 py-2 text-xs font-semibold text-amber-600">
-                              Rated {review.rating}/5
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setRatingTargetTicket(item);
-                                setReviewRating(5);
-                                setReviewComment('');
-                              }}
-                              className="flex-1 sm:flex-none px-4 py-2 rounded-full border border-orange-200 text-orange-700 hover:bg-orange-50 text-xs font-semibold transition cursor-pointer"
-                            >
-                              Rate
-                            </button>
-                          ))}
-
-                        <button
-                          type="button"
-                          onClick={() => setSelectedTicket(item)}
-                          className="flex-1 sm:flex-none px-4 py-2 rounded-full border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold transition cursor-pointer"
-                        >
-                          {done ? 'View slip' : 'View details'}
-                        </button>
-                      </div>
+                  <li key={item.id} className="p-4 space-y-2">
+                    <div className="flex items-start justify-between gap-3">
+                      <h4 className="font-semibold text-sm text-slate-900 leading-snug break-words">{item.service_type}</h4>
+                      <span className={`text-xs font-semibold shrink-0 ${status.tone}`}>{status.text}</span>
                     </div>
+                    <p className="text-xs text-slate-500 break-words">
+                      {item.motorcycles?.model || 'Motorcycle'}
+                      {item.motorcycles?.plate_number ? (
+                        <span className="font-semibold text-slate-700"> · {item.motorcycles.plate_number}</span>
+                      ) : null}
+                    </p>
+                    <p className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span>{formatHistoryDate(item)}</span>
+                      <span aria-hidden="true" className="text-slate-300">·</span>
+                      <CopyTicketCode code={item.ticket_code} />
+                      {item.assigned_mechanic && (
+                        <>
+                          <span aria-hidden="true" className="text-slate-300">·</span>
+                          <span>{item.assigned_mechanic}</span>
+                        </>
+                      )}
+                    </p>
+                    <div className="flex items-center gap-2 pt-1">{renderActions(item, true)}</div>
                   </li>
                 );
               })}
             </ul>
 
+            {/* Tablets and computers: a table */}
+            <div className="hidden sm:block bg-white border border-slate-200/80 rounded-[1.75rem] card-elevated overflow-hidden">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th scope="col" className="px-5 py-3 font-semibold">Date</th>
+                    <th scope="col" className="px-3 py-3 font-semibold">Ticket code</th>
+                    <th scope="col" className="px-3 py-3 font-semibold">Motorcycle</th>
+                    <th scope="col" className="px-3 py-3 font-semibold">Services</th>
+                    <th scope="col" className="px-3 py-3 font-semibold hidden lg:table-cell">Mechanic</th>
+                    <th scope="col" className="px-3 py-3 font-semibold">Status</th>
+                    <th scope="col" className="px-5 py-3 font-semibold text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {pageItems.map((item) => {
+                    const status = historyStatusOf(item);
+                    return (
+                      <tr key={item.id} className="align-top hover:bg-slate-50/60">
+                        <td className="px-5 py-3.5 whitespace-nowrap text-slate-700">{formatHistoryDate(item)}</td>
+                        <td className="px-3 py-3.5 whitespace-nowrap">
+                          <CopyTicketCode code={item.ticket_code} />
+                        </td>
+                        <td className="px-3 py-3.5 min-w-[8rem]">
+                          <span className="block font-semibold text-slate-800">{item.motorcycles?.plate_number || '—'}</span>
+                          <span className="block text-slate-500">{item.motorcycles?.model || 'Motorcycle'}</span>
+                        </td>
+                        <td className="px-3 py-3.5 text-slate-800 min-w-[9rem] break-words">{item.service_type}</td>
+                        <td className="px-3 py-3.5 hidden lg:table-cell text-slate-700">
+                          {item.assigned_mechanic ? (
+                            <span className="inline-flex items-center gap-1.5">
+                              {mechanicPhotos.get(item.id) && (
+                                <MechanicAvatar name={item.assigned_mechanic} photoUrl={mechanicPhotos.get(item.id)} size={20} />
+                              )}
+                              {item.assigned_mechanic}
+                            </span>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className={`px-3 py-3.5 whitespace-nowrap font-semibold ${status.tone}`}>{status.text}</td>
+                        <td className="px-5 py-3">
+                          <div className="flex items-center justify-end gap-2">{renderActions(item, false)}</div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <Pagination
+              className="px-1"
+              firstIndex={firstIndex}
+              shown={pageItems.length}
+              total={filteredHistory.length}
+              currentPage={currentPage}
+              totalPages={totalPages}
+              onPage={setPage}
+              noun="services"
+            />
           </>
         )}
       </div>
+
 
       {/* What goes on paper (shared print template): the open service slip, or else the
           service history list for the selected motorcycle / all motorcycles */}

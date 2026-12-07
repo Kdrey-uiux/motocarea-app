@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Star, Search, Eye, EyeOff, CheckCircle2, Reply, AlertCircle, Loader2, MessageSquare } from '../../components/icons';
 import { InternalTicket } from '../types/internal';
 import { Skeleton, SkeletonGroup } from '../../components/ui/Skeleton';
+import Pagination from '../../components/ui/Pagination';
+import { paginate } from '../../utils/pagination';
 import {
   fetchAllReviews,
   getReviewStatus,
@@ -55,6 +57,7 @@ export default function InternalReviewsTab({ tickets, currentStaffName = 'Worksh
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [filter, setFilter] = useState<ReviewFilter | null>(null);
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [replyingId, setReplyingId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
@@ -97,6 +100,7 @@ export default function InternalReviewsTab({ tickets, currentStaffName = 'Worksh
         .some((v) => String(v).toLowerCase().includes(q));
     });
   }, [reviews, activeFilter, search, ticketById]);
+  const reviewPage = paginate(visibleReviews, page, 20);
 
   const ticketCodeFor = (review: ModeratedReview) => ticketById.get(review.ticket_id)?.ticket_code || 'REVIEW';
 
@@ -191,7 +195,10 @@ export default function InternalReviewsTab({ tickets, currentStaffName = 'Worksh
 
         <button
           type="button"
-          onClick={() => setFilter('pending')}
+          onClick={() => {
+            setFilter('pending');
+            setPage(1);
+          }}
           className={`md:col-span-3 text-left rounded-2xl p-4 transition cursor-pointer ${
             counts.pending > 0 ? 'bg-orange-50 hover:bg-orange-100 border border-orange-200' : 'bg-slate-50 border border-slate-100'
           }`}
@@ -216,7 +223,10 @@ export default function InternalReviewsTab({ tickets, currentStaffName = 'Worksh
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setFilter(tab.id)}
+                onClick={() => {
+                  setFilter(tab.id);
+                  setPage(1);
+                }}
                 aria-pressed={isActive}
                 className={`px-3.5 py-1.5 rounded-full text-sm whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 ${
                   isActive ? 'bg-orange-50 text-orange-700 font-semibold' : 'text-slate-500 hover:text-slate-900 font-medium'
@@ -239,7 +249,10 @@ export default function InternalReviewsTab({ tickets, currentStaffName = 'Worksh
           <input
             type="text"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             placeholder="Search name, ticket, comment"
             className="w-full bg-white border border-slate-200 rounded-full pl-10 pr-3 py-2.5 text-sm text-slate-900 placeholder:not-italic placeholder:text-slate-400 focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 transition"
           />
@@ -292,7 +305,7 @@ export default function InternalReviewsTab({ tickets, currentStaffName = 'Worksh
         </div>
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-          {visibleReviews.map((review) => {
+          {reviewPage.pageItems.map((review) => {
             const ticket = ticketById.get(review.ticket_id);
             const status = getReviewStatus(review);
             const badge = STATUS_BADGE[status];
@@ -436,6 +449,18 @@ export default function InternalReviewsTab({ tickets, currentStaffName = 'Worksh
             );
           })}
         </div>
+      )}
+      {!loading && (
+        <Pagination
+          className="px-1"
+          firstIndex={reviewPage.firstIndex}
+          shown={reviewPage.pageItems.length}
+          total={reviewPage.total}
+          currentPage={reviewPage.currentPage}
+          totalPages={reviewPage.totalPages}
+          onPage={setPage}
+          noun="reviews"
+        />
       )}
     </div>
   );

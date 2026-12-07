@@ -28,6 +28,11 @@ import VehicleHistoryModal from '../modals/VehicleHistoryModal';
 import { Skeleton, SkeletonGroup } from '../../components/ui/Skeleton';
 import { toast } from '../utils/toast';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
+import Pagination from '../../components/ui/Pagination';
+import { paginate } from '../../utils/pagination';
+
+const FLEET_PAGE_SIZE = 20;
+const CATALOG_PAGE_SIZE = 25;
 
 interface FleetBike {
   id: string;
@@ -76,6 +81,8 @@ export default function InternalFleetTab({ tickets }: InternalFleetTabProps) {
 
   // Fleet Sub-tab state
   const [searchQuery, setSearchQuery] = useState('');
+  const [fleetPage, setFleetPage] = useState(1);
+  const [catalogPage, setCatalogPage] = useState(1);
   const [dbBikes, setDbBikes] = useState<FleetDbBike[]>([]);
   const [dbProfiles, setDbProfiles] = useState<Map<string, { full_name: string; phone_number: string }>>(new Map());
   const [loadingBikes, setLoadingBikes] = useState(true);
@@ -321,6 +328,9 @@ export default function InternalFleetTab({ tickets }: InternalFleetTabProps) {
     });
   }, [catalog, selectedBrand, catalogSearch]);
 
+  const fleetPaged = paginate(filteredFleet, fleetPage, FLEET_PAGE_SIZE);
+  const catalogPaged = paginate(filteredCatalog, catalogPage, CATALOG_PAGE_SIZE);
+
   const filteredRegBikes = useMemo(() => {
     if (!regModel.trim()) return catalog.slice(0, 8);
     const q = regModel.toLowerCase();
@@ -395,7 +405,10 @@ export default function InternalFleetTab({ tickets }: InternalFleetTabProps) {
                 type="text"
                 placeholder="Search plate, model, owner or phone"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setFleetPage(1);
+                }}
                 className={searchInput}
               />
             </div>
@@ -448,7 +461,7 @@ export default function InternalFleetTab({ tickets }: InternalFleetTabProps) {
                 <span className="col-span-2 text-right">History</span>
               </div>
               <div className="divide-y divide-slate-100">
-                {filteredFleet.map((bike) => {
+                {fleetPaged.pageItems.map((bike) => {
                   const hasPhone = bike.owner_phone && bike.owner_phone !== 'N/A';
                   return (
                     <div
@@ -514,6 +527,16 @@ export default function InternalFleetTab({ tickets }: InternalFleetTabProps) {
                   );
                 })}
               </div>
+              <Pagination
+                className="px-4 sm:px-5 py-3 border-t border-slate-100"
+                firstIndex={fleetPaged.firstIndex}
+                shown={fleetPaged.pageItems.length}
+                total={fleetPaged.total}
+                currentPage={fleetPaged.currentPage}
+                totalPages={fleetPaged.totalPages}
+                onPage={setFleetPage}
+                noun="motorcycles"
+              />
             </>
           )}
         </section>
@@ -530,7 +553,10 @@ export default function InternalFleetTab({ tickets }: InternalFleetTabProps) {
                   type="text"
                   placeholder="Search model or category (e.g. NMAX, Click, Scooter)"
                   value={catalogSearch}
-                  onChange={(e) => setCatalogSearch(e.target.value)}
+                  onChange={(e) => {
+                    setCatalogSearch(e.target.value);
+                    setCatalogPage(1);
+                  }}
                   className={searchInput}
                 />
               </div>
@@ -548,7 +574,10 @@ export default function InternalFleetTab({ tickets }: InternalFleetTabProps) {
                   <button
                     key={brand}
                     type="button"
-                    onClick={() => setSelectedBrand(brand)}
+                    onClick={() => {
+                      setSelectedBrand(brand);
+                      setCatalogPage(1);
+                    }}
                     aria-pressed={selected}
                     className={`px-3 py-1.5 rounded-full text-sm whitespace-nowrap transition cursor-pointer ${
                       selected
@@ -583,7 +612,7 @@ export default function InternalFleetTab({ tickets }: InternalFleetTabProps) {
                     </td>
                   </tr>
                 ) : (
-                  filteredCatalog.map((model, idx) => {
+                  catalogPaged.pageItems.map((model, idx) => {
                     const isActive = model.is_active !== false;
                     return (
                       <tr key={model.id || `${model.name}-${idx}`} className="hover:bg-slate-50/60 transition">
@@ -623,6 +652,16 @@ export default function InternalFleetTab({ tickets }: InternalFleetTabProps) {
               </tbody>
             </table>
           </div>
+          <Pagination
+            className="px-4 sm:px-5 py-3 border-t border-slate-100"
+            firstIndex={catalogPaged.firstIndex}
+            shown={catalogPaged.pageItems.length}
+            total={catalogPaged.total}
+            currentPage={catalogPaged.currentPage}
+            totalPages={catalogPaged.totalPages}
+            onPage={setCatalogPage}
+            noun="models"
+          />
         </section>
       )}
 

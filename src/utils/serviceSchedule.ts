@@ -23,7 +23,7 @@ export interface NextServiceInfo {
 const cleanPlate = (plate?: string | null) => (plate || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
 
 /** Tickets for this motorcycle (by id, or by plate for older tickets without one) */
-function isForBike(ticket: ServiceTicket, bike: Motorcycle): boolean {
+export function isForBike(ticket: ServiceTicket, bike: Motorcycle): boolean {
   if (ticket.motorcycle_id) return ticket.motorcycle_id === bike.id;
   const plate = cleanPlate(ticket.motorcycles?.plate_number);
   return Boolean(plate) && plate === cleanPlate(bike.plate_number);

@@ -60,6 +60,8 @@ import {
 } from '../../utils/serviceCatalog';
 import { newTicketCode } from '../../utils/ticketCode';
 import { MISSED_POLICY_TEXT } from '../../lib/missedPolicy';
+import { getNextService, isForBike, formatServiceDate, NEXT_SERVICE_BADGE } from '../../utils/serviceSchedule';
+import { getTicketDisplayDate } from '../../utils/ticketDates';
 
 export { SERVICE_CATEGORIES };
 export type { ServiceCategoryKey, ServiceCategoryOption };
@@ -108,7 +110,7 @@ export default function BookServiceTab({
   selectedBikeId,
   setSelectedBikeId,
   activeTickets = [],
-  serviceHistory: _serviceHistory,
+  serviceHistory = [],
   onBookingComplete,
   onNavigateTab,
   onOpenChat,
@@ -552,6 +554,16 @@ export default function BookServiceTab({
   const selectedExistingBike = useMemo(() => {
     return motorcycles.find((b) => b.id === selectedBikeId) || motorcycles[0];
   }, [motorcycles, selectedBikeId]);
+
+  // Step 2: the chosen motorcycle's last 3 released services and its next maintenance
+  const selectedBikeRecord = useMemo(() => {
+    if (!selectedExistingBike) return null;
+    const recent = serviceHistory
+      .filter((t) => t.status === 'COMPLETED' && isForBike(t, selectedExistingBike))
+      .sort((a, b) => getTicketDisplayDate(b).getTime() - getTicketDisplayDate(a).getTime())
+      .slice(0, 3);
+    return { recent, next: getNextService(selectedExistingBike, serviceHistory) };
+  }, [selectedExistingBike, serviceHistory]);
 
   const toggleSymptom = (symptom: string) => {
     setSelectedSymptoms((prev) =>
@@ -1222,6 +1234,51 @@ export default function BookServiceTab({
                   })}
                 </div>
 
+                {/* What was done before on the chosen motorcycle, and when its next maintenance is due */}
+                {selectedBikeRecord && selectedExistingBike && !activeTicketForSelectedBike && (
+                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-bold text-slate-800">
+                        {selectedExistingBike.plate_number} · recent services
+                      </p>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border shrink-0 ${NEXT_SERVICE_BADGE[selectedBikeRecord.next.status].className}`}
+                      >
+                        {NEXT_SERVICE_BADGE[selectedBikeRecord.next.status].label}
+                      </span>
+                    </div>
+                    {selectedBikeRecord.recent.length === 0 ? (
+                      <p className="text-slate-500">No service with us yet. This will be the first one.</p>
+                    ) : (
+                      <ul className="space-y-1">
+                        {selectedBikeRecord.recent.map((t) => (
+                          <li key={t.id} className="flex gap-3">
+                            <span className="text-slate-500 w-24 shrink-0">{formatServiceDate(getTicketDisplayDate(t))}</span>
+                            <span className="text-slate-800 break-words min-w-0">{t.service_type}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
+                      <span className="text-slate-600">
+                        Next maintenance:{' '}
+                        <strong className="text-slate-900">
+                          {selectedBikeRecord.next.dueDate ? formatServiceDate(selectedBikeRecord.next.dueDate) : 'set after this service'}
+                        </strong>
+                      </span>
+                      {onNavigateTab && selectedBikeRecord.recent.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigateTab('history')}
+                          className="font-semibold text-orange-600 hover:text-orange-700 cursor-pointer"
+                        >
+                          See full history
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {/* Active Ticket Alert Card for Selected Motorcycle */}
                 {activeTicketForSelectedBike && (
                   <div className="p-4 bg-amber-50 border border-amber-200/90 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-amber-900 shadow-xs animate-in fade-in duration-200">
@@ -1245,7 +1302,7 @@ export default function BookServiceTab({
                           className="flex-1 sm:flex-initial px-3 py-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
                         >
                           <XCircle className="w-3.5 h-3.5 text-rose-600" />
-                          <span>Cancel Booking</span>
+                          <span>Cancel booking</span>
                         </button>
                       )}
                       {onNavigateTab && (
