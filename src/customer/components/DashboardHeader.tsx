@@ -44,6 +44,8 @@ interface DashboardHeaderProps {
   /** Whether dark is showing right now (for the quick moon/sun toggle) */
   isDarkTheme?: boolean;
   onChangeTheme?: (preference: ThemePreference) => void;
+  /** Desktop sidebar closed: the bar starts further left and shows the logo */
+  isSidebarCollapsed?: boolean;
 }
 
 export default function DashboardHeader({
@@ -56,6 +58,7 @@ export default function DashboardHeader({
   onOpenTutorial,
   isDarkTheme = false,
   onChangeTheme,
+  isSidebarCollapsed = false,
 }: DashboardHeaderProps) {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
 
@@ -135,7 +138,9 @@ export default function DashboardHeader({
 
   return (
     <header
-      className="z-30 bg-gradient-to-b from-page from-75% to-page/0 dark:from-page/50 sticky top-0 md:fixed md:top-0 md:right-0 md:left-24 print:hidden"
+      className={`z-30 bg-gradient-to-b from-page from-75% to-page/0 dark:from-page/50 sticky top-0 md:fixed md:top-0 md:right-0 transition-[left] duration-200 print:hidden ${
+        isSidebarCollapsed ? 'md:left-[5.5rem]' : 'md:left-[16rem]'
+      }`}
     >
       <div className="max-w-7xl mx-auto w-full pt-2.5 pb-2 px-3 sm:pt-4 sm:pb-3 sm:px-6 lg:px-8">
         <div id="tour-header-bar" className="bg-white border border-slate-200/70 rounded-[2rem] px-3.5 sm:px-6 py-2 sm:py-2.5 card-elevated flex items-center justify-between gap-2 sm:gap-4 relative">
@@ -152,7 +157,13 @@ export default function DashboardHeader({
             <Menu className="w-5 h-5" />
           </button>
 
-          <button type="button" onClick={() => setActiveTab?.('overview')} className="cursor-pointer" aria-label="Go to Dashboard">
+          {/* One logo on screen: here on phones and when the sidebar is closed, otherwise in the sidebar */}
+          <button
+            type="button"
+            onClick={() => setActiveTab?.('overview')}
+            className={`cursor-pointer ${isSidebarCollapsed ? '' : 'md:hidden'}`}
+            aria-label="Go to Dashboard"
+          >
             <MotoCareLogo className="h-10 sm:h-12 w-auto text-slate-900" />
           </button>
         </div>

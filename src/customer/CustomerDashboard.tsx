@@ -34,6 +34,9 @@ import { suggestBikeToBook } from '../utils/serviceSchedule';
 import { CARD } from './ui';
 import { riderStageName } from '../utils/serviceStages';
 
+/** localStorage key: '1' when the rider closed the desktop sidebar */
+const SIDEBAR_COLLAPSED_KEY = 'motocare_rider_sidebar_collapsed';
+
 export default function CustomerDashboard() {
   const navigate = useNavigate();
 
@@ -56,6 +59,24 @@ export default function CustomerDashboard() {
   }, [urlTab, navigate]);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  // Desktop sidebar open/closed, remembered on this device
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebar = () => {
+    setIsSidebarCollapsed((closed) => {
+      try {
+        localStorage.setItem(SIDEBAR_COLLAPSED_KEY, closed ? '0' : '1');
+      } catch {
+        /* private mode: just not remembered */
+      }
+      return !closed;
+    });
+  };
 
   // User States
   const [userId, setUserId] = useState<string | null>(null);
@@ -397,9 +418,15 @@ export default function CustomerDashboard() {
         onLogout={handleLogout}
         isMobileMenuOpen={isMobileMenuOpen}
         setIsMobileMenuOpen={setIsMobileMenuOpen}
+        isCollapsed={isSidebarCollapsed}
+        onToggleCollapsed={toggleSidebar}
       />
 
-      <div className="flex-1 flex flex-col min-w-0 md:pl-24 print:!pl-0">
+      <div
+        className={`flex-1 flex flex-col min-w-0 transition-[padding] duration-200 print:!pl-0 ${
+          isSidebarCollapsed ? 'md:pl-[5.5rem]' : 'md:pl-[16rem]'
+        }`}
+      >
         <DashboardHeader
           userId={userId}
           setActiveTab={setActiveTab}
@@ -411,6 +438,7 @@ export default function CustomerDashboard() {
           themePreference={themePreference}
           isDarkTheme={isDarkTheme}
           onChangeTheme={setThemePreference}
+          isSidebarCollapsed={isSidebarCollapsed}
         />
 
         <main className="p-3 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6 pb-36 sm:pb-32 md:pt-32 lg:pt-36 print:!p-0 print:max-w-none">

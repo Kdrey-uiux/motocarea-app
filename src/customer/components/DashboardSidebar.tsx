@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { TabType, UserProfile } from '../../types/dashboard';
-import { SignOutIcon, X, ChevronRight, MapPin, Navigation } from '../../components/icons';
+import { SignOutIcon, X, ChevronRight, MapPin, Navigation, PanelLeft } from '../../components/icons';
 import { useShopInfo } from '../../utils/shopInfo';
 import MotoCareLogo from '../../components/brand/MotoCareLogo';
 import { useLockBodyScroll } from '../../hooks/useLockBodyScroll';
@@ -14,6 +14,9 @@ interface DashboardSidebarProps {
   onLogout: () => void;
   isMobileMenuOpen: boolean;
   setIsMobileMenuOpen: (open: boolean) => void;
+  /** Desktop sidebar closed to icons only */
+  isCollapsed: boolean;
+  onToggleCollapsed: () => void;
 }
 
 /**
@@ -27,6 +30,8 @@ export default function DashboardSidebar({
   onLogout,
   isMobileMenuOpen,
   setIsMobileMenuOpen,
+  isCollapsed,
+  onToggleCollapsed,
 }: DashboardSidebarProps) {
   const shop = useShopInfo();
   // The page behind the phone menu stays still (desktop never opens it)
@@ -163,73 +168,147 @@ export default function DashboardSidebar({
         </div>
       </div>
 
-      {/* TABLETS & DESKTOPS: slim rail (the logo is in the top bar) */}
-      <aside className="hidden md:flex fixed top-0 bottom-0 left-0 z-40 w-24 py-6 pl-5 h-screen print:hidden">
-        <div className="bg-white border border-slate-200/80 rounded-[2rem] shadow-xs flex flex-col justify-between items-center py-6 px-3 h-full w-full">
-          <nav id="tour-side-nav" className="flex flex-col items-center gap-2.5 w-full" aria-label="Pages">
+      {/* TABLETS & DESKTOPS: same sidebar as the owner/staff console; can be closed to icons only */}
+      <aside
+        className={`hidden md:flex fixed left-4 top-4 bottom-4 z-40 p-3 bg-white border border-slate-200/70 rounded-[1.75rem] card-elevated flex-col transition-[width] duration-200 print:hidden ${
+          isCollapsed ? 'w-[4.5rem]' : 'w-60'
+        }`}
+      >
+        <div className="flex flex-col gap-4 w-full min-h-0">
+          {/* Brand + close/open button */}
+          <div
+            className={`flex items-center pb-3 border-b border-slate-100 ${
+              isCollapsed ? 'justify-center' : 'justify-between gap-2 px-1 pt-1'
+            }`}
+          >
+            {!isCollapsed && (
+              <button type="button" onClick={() => setActiveTab('overview')} className="text-left cursor-pointer min-w-0">
+                <MotoCareLogo className="h-10 [@media(min-height:780px)]:h-12 w-auto text-slate-900" />
+                <span className="mt-1.5 inline-block px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 text-[11px] font-semibold">
+                  Rider portal
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onToggleCollapsed}
+              className="group relative w-9 h-9 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-center shrink-0 transition cursor-pointer"
+              aria-label={isCollapsed ? 'Open sidebar' : 'Close sidebar'}
+              aria-expanded={!isCollapsed}
+            >
+              <PanelLeft className="w-5 h-5" />
+              {isCollapsed && <Tooltip label="Open sidebar" />}
+            </button>
+          </div>
+
+          <nav
+            id="tour-side-nav"
+            className={`space-y-0.5 w-full min-h-0 ${isCollapsed ? '' : 'overflow-y-auto no-scrollbar'}`}
+            aria-label="Pages"
+          >
+            {!isCollapsed && <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Menu</p>}
             {RIDER_PAGES.map((item) => {
               const Icon = item.icon;
               return (
-                <RailButton key={item.id} label={item.label} isActive={activeTab === item.id} onClick={() => setActiveTab(item.id)}>
-                  <Icon className="w-5 h-5 shrink-0" />
-                </RailButton>
+                <SideButton
+                  key={item.id}
+                  label={item.label}
+                  isActive={activeTab === item.id}
+                  collapsed={isCollapsed}
+                  onClick={() => setActiveTab(item.id)}
+                >
+                  <Icon className="w-[18px] h-[18px]" />
+                </SideButton>
               );
             })}
           </nav>
+        </div>
 
-          <div className="flex flex-col items-center gap-2.5 w-full pt-4 border-t border-slate-100">
-            <RailButton label={`${riderName(userProfile)} · Profile`} isActive={activeTab === 'profile'} onClick={() => setActiveTab('profile')}>
-              <RiderAvatar profile={userProfile} size="sm" rounded="2xl" />
-            </RailButton>
-            <RailButton
-              label={RIDER_SETTINGS_PAGE.label}
-              isActive={activeTab === RIDER_SETTINGS_PAGE.id}
-              onClick={() => setActiveTab(RIDER_SETTINGS_PAGE.id)}
-            >
-              <SettingsIcon className="w-5 h-5 shrink-0" />
-            </RailButton>
-            <RailButton label="Sign out" danger onClick={onLogout}>
-              <SignOutIcon className="w-5 h-5 shrink-0" />
-            </RailButton>
-          </div>
+        {/* Profile, settings & sign out at the bottom, like the console */}
+        <div className="mt-auto pt-3 border-t border-slate-100 shrink-0 space-y-0.5">
+          <SideButton
+            label={riderName(userProfile)}
+            tooltip={`${riderName(userProfile)} · Profile`}
+            isActive={activeTab === 'profile'}
+            collapsed={isCollapsed}
+            onClick={() => setActiveTab('profile')}
+            plainIcon
+          >
+            <RiderAvatar profile={userProfile} size="sm" />
+          </SideButton>
+          <SideButton
+            label={RIDER_SETTINGS_PAGE.label}
+            isActive={activeTab === RIDER_SETTINGS_PAGE.id}
+            collapsed={isCollapsed}
+            onClick={() => setActiveTab(RIDER_SETTINGS_PAGE.id)}
+          >
+            <SettingsIcon className="w-[18px] h-[18px]" />
+          </SideButton>
+          <SideButton label="Sign out" danger collapsed={isCollapsed} onClick={onLogout}>
+            <SignOutIcon className="w-[18px] h-[18px]" />
+          </SideButton>
         </div>
       </aside>
     </>
   );
 }
 
-/** One icon button on the rail, with its name shown on hover */
-function RailButton({
+/** Name shown beside an icon when the sidebar is closed */
+function Tooltip({ label }: { label: string }) {
+  return (
+    <span className="hidden group-hover:block absolute left-full ml-3 px-2.5 py-1 bg-slate-900 text-white text-[11px] font-medium rounded-lg whitespace-nowrap shadow-md z-50 pointer-events-none">
+      {label}
+    </span>
+  );
+}
+
+/** One sidebar row (same look as the console): icon tile + label, or icon only when closed */
+function SideButton({
   label,
+  tooltip,
   isActive = false,
   danger = false,
+  collapsed,
+  plainIcon = false,
   onClick,
   children,
 }: {
   label: string;
+  tooltip?: string;
   isActive?: boolean;
   danger?: boolean;
+  collapsed: boolean;
+  /** The avatar brings its own circle, so no icon tile around it */
+  plainIcon?: boolean;
   onClick: () => void;
   children: ReactNode;
 }) {
+  const tile = plainIcon
+    ? ''
+    : isActive
+    ? 'bg-orange-500 text-white shadow-sm shadow-orange-500/30'
+    : danger
+    ? 'bg-slate-100 text-slate-500 group-hover:bg-rose-100 group-hover:text-rose-600'
+    : 'bg-slate-100 text-slate-500 group-hover:bg-orange-50 group-hover:text-orange-500';
+  const row = isActive
+    ? 'bg-orange-50 text-orange-700'
+    : danger
+    ? 'text-slate-600 hover:text-rose-600 hover:bg-rose-50'
+    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-500/[0.07]';
+
   return (
     <button
       type="button"
       onClick={onClick}
-      aria-label={label}
+      aria-label={collapsed ? tooltip ?? label : undefined}
       aria-current={isActive ? 'page' : undefined}
-      className={`w-11 h-11 rounded-2xl flex items-center justify-center transition-all duration-200 cursor-pointer group relative ${
-        isActive
-          ? 'bg-orange-500 text-white shadow-md shadow-orange-500/25'
-          : danger
-          ? 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
-          : 'text-slate-400 hover:text-slate-900 hover:bg-slate-100'
-      }`}
+      className={`group relative w-full h-10 rounded-xl flex items-center gap-3 transition-colors duration-150 cursor-pointer ${
+        collapsed ? 'justify-center' : 'pl-1.5 pr-2.5'
+      } ${row}`}
     >
-      {children}
-      <span className="hidden group-hover:block absolute left-full ml-3 px-2.5 py-1 bg-slate-900 text-white text-[11px] font-medium rounded-lg whitespace-nowrap shadow-md z-50 pointer-events-none">
-        {label}
-      </span>
+      <span className={`w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0 transition-colors ${tile}`}>{children}</span>
+      {!collapsed && <span className={`text-sm truncate ${isActive ? 'font-semibold' : 'font-medium'}`}>{label}</span>}
+      {collapsed && <Tooltip label={tooltip ?? label} />}
     </button>
   );
 }
