@@ -830,6 +830,18 @@ export function InternalQueueTab({
           </div>
         ) : (
           <div className="min-w-0 text-sm">
+            {/* What staff should do with this ticket, in a few words */}
+            <p className={`text-xs font-semibold ${isPending ? 'text-orange-600' : isMissed ? 'text-rose-600' : appt?.isToday ? 'text-emerald-600' : 'text-slate-500'}`}>
+              {isPending
+                ? 'New request: accept, or decline with a reason'
+                : isMissed
+                ? 'Did not arrive: late check-in if they came, or excuse it in the menu'
+                : isScheduled && appt?.isToday
+                ? 'Arriving today: check in when the motorcycle is here'
+                : isScheduled
+                ? 'Accepted: check in on the day'
+                : null}
+            </p>
             {scheduleText && <p className="font-medium text-slate-800">{scheduleText}</p>}
             {notes.symptoms && (
               <p className="mt-0.5 text-slate-600 truncate" title={notes.symptoms}>
