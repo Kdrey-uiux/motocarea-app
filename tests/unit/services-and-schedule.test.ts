@@ -19,8 +19,9 @@ describe('Service list', () => {
     expect(new Set(names).size).toBe(names.length);
   });
 
-  it('shows no prices (the shop quotes after checking)', () => {
-    expect(BASE_MOTORCYCLE_SERVICES.every((s) => s.priceRange === '' && s.estimatedCost === 'Quoted at the shop')).toBe(true);
+  it('has an estimate price for every service except the check-up (see prices.test.ts)', () => {
+    const unpriced = BASE_MOTORCYCLE_SERVICES.filter((s) => s.priceMin == null).map((s) => s.name);
+    expect(unpriced).toEqual(['Check-up / Diagnose']);
   });
 
   it('only refers to services that exist', () => {

@@ -59,6 +59,9 @@ import {
   serviceBlockReason,
   servicesIncludedBy,
   MORNING_ONLY_SERVICES,
+  PRICE_NOTE,
+  formatServicePrice,
+  formatEstimateTotal,
 } from '../../utils/serviceCatalog';
 import { newTicketCode } from '../../utils/ticketCode';
 import { MISSED_POLICY_TEXT } from '../../lib/missedPolicy';
@@ -73,6 +76,10 @@ export interface ServicePackageOption {
   title: string;
   category: ServiceCategoryKey;
   estimatedCost: string;
+  priceMin?: number | null;
+  priceMax?: number | null;
+  priceFrom?: boolean;
+  priceDetails?: string[];
   description: string;
   inclusions: string[];
   isDiagnostic?: boolean;
@@ -84,7 +91,11 @@ const getActiveServicePackages = (): ServicePackageOption[] => {
     id: s.id,
     title: s.title || s.name,
     category: s.category,
-    estimatedCost: s.estimatedCost || 'Quoted at the shop',
+    estimatedCost: formatServicePrice(s),
+    priceMin: s.priceMin,
+    priceMax: s.priceMax,
+    priceFrom: s.priceFrom,
+    priceDetails: s.priceDetails,
     description: s.description,
     inclusions: s.inclusions || s.checklist || [],
     isDiagnostic: s.isDiagnostic || s.category === 'diagnostic',
@@ -338,11 +349,13 @@ export default function BookServiceTab({
     return [...pickedServices].sort((a, b) => index(a) - index(b));
   }, [pickedServices, servicePackages]);
   const selectedPackages = useMemo(
-    () => orderedPicks.map((name) => servicePackages.find((p) => p.id === name) ?? { id: name, title: name, isDiagnostic: false }),
+    () => orderedPicks.map((name) => servicePackages.find((p) => p.id === name) ?? { id: name, title: name, isDiagnostic: false, priceMin: null }),
     [orderedPicks, servicePackages]
   );
   // What is saved on the ticket: "CVT Cleaning, Magneto Clean / Paint"
   const serviceType = orderedPicks.join(SERVICE_JOIN);
+  // Estimate for the picked services together (labor only; saved on the ticket)
+  const estimateText = formatEstimateTotal(selectedPackages);
   // An overhaul takes most of the day: only the morning window can be booked
   const morningOnly = orderedPicks.some((n) => MORNING_ONLY_SERVICES.includes(n));
   const openWindows = morningOnly ? TIME_SLOTS.slice(0, 1) : TIME_SLOTS;
@@ -794,7 +807,7 @@ export default function BookServiceTab({
           assigned_bay: null,
           assigned_mechanic: null,
           estimated_pickup: 'To be assessed upon arrival',
-          total_estimate: 'Quoted at the shop',
+          total_estimate: estimateText,
           status: 'IN_PROGRESS',
           dropoff_date: dropoffDate,
           notes: notesWithTag,
@@ -1366,7 +1379,7 @@ export default function BookServiceTab({
               <p className="text-sm text-slate-500 mt-1">
                 Pick one or more. Not sure what's wrong? Pick{' '}
                 <strong className="font-semibold text-slate-700">Check-up / Diagnose</strong>.
-                The shop gives the price after checking your motorcycle.
+                Prices are estimates; the shop confirms after checking your motorcycle.
               </p>
             </div>
 
@@ -1434,8 +1447,20 @@ export default function BookServiceTab({
                         {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <h3 className="font-semibold text-sm text-slate-900 leading-snug">{pkg.title}</h3>
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="font-semibold text-sm text-slate-900 leading-snug">{pkg.title}</h3>
+                          <span className={`shrink-0 text-xs sm:text-sm font-semibold whitespace-nowrap ${pkg.priceMin != null ? 'text-slate-900' : 'text-slate-400'}`}>
+                            {pkg.estimatedCost}
+                          </span>
+                        </div>
                         <p className="text-xs sm:text-[13px] text-slate-500 leading-relaxed mt-0.5">{pkg.description}</p>
+                        {pkg.priceDetails && pkg.priceDetails.length > 0 && (
+                          <ul className="mt-1 text-xs text-slate-500 space-y-0.5">
+                            {pkg.priceDetails.map((line) => (
+                              <li key={line}>{line}</li>
+                            ))}
+                          </ul>
+                        )}
                         {blockedReason && <p className="mt-1 text-xs font-medium text-slate-600">{blockedReason}</p>}
 
                         {hasList && (
@@ -1479,7 +1504,9 @@ export default function BookServiceTab({
               </p>
             )}
 
-            <p className="text-xs text-slate-500">{FREE_WITH_SERVICE}</p>
+            <p className="text-xs text-slate-500">
+              {PRICE_NOTE} {FREE_WITH_SERVICE}
+            </p>
 
             {/* Step 1 Footer Action */}
             <div className="flex flex-col sm:flex-row items-center justify-between pt-5 border-t border-slate-100 gap-3">
@@ -1488,6 +1515,9 @@ export default function BookServiceTab({
                   <>
                     {selectedPackages.length} picked:{' '}
                     <strong className="text-slate-900">{selectedPackages.map((p) => p.title).join(SERVICE_JOIN)}</strong>
+                    <span className="block mt-0.5">
+                      Estimate: <strong className="text-slate-900">{estimateText}</strong>
+                    </span>
                   </>
                 ) : (
                   <span className="text-slate-400 font-medium">Tap the services you need</span>
@@ -1901,6 +1931,12 @@ export default function BookServiceTab({
                   step: 1 as const,
                 },
                 {
+                  label: 'Estimate',
+                  value: estimateText,
+                  sub: 'Labor only. Parts and oil are extra.',
+                  step: 1 as const,
+                },
+                {
                   label: 'Motorcycle',
                   value:
                     bikeMode === 'existing' && selectedExistingBike
@@ -1955,13 +1991,13 @@ export default function BookServiceTab({
                 {currentCapacity.totalSlots} that day.
               </p>
               <p>
-                <strong className="font-semibold text-slate-900">Can't make it?</strong> Pick a new date from your
-                Dashboard before your drop-off. {MISSED_POLICY_TEXT}
+                <strong className="font-semibold text-slate-900">Can't make it?</strong> Message the shop (Messages ›
+                &quot;Change my booking&quot;) before your drop-off. {MISSED_POLICY_TEXT}
               </p>
               <p>
-                <strong className="font-semibold text-slate-900">Payment:</strong> the shop gives the price after checking
-                your motorcycle, and asks you first before adding any parts. You pay in cash at the counter when you pick
-                it up.
+                <strong className="font-semibold text-slate-900">Payment:</strong> the estimate above is for labor only.
+                The shop confirms the price after checking your motorcycle and asks you first before adding any parts. You
+                pay in cash at the counter when you pick it up.
               </p>
             </div>
 

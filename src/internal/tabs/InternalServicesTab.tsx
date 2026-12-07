@@ -6,7 +6,8 @@ import {
   saveSharedServiceCatalog, 
   UnifiedServicePackage, 
   SERVICE_CATEGORIES, 
-  ServiceCategoryKey 
+  ServiceCategoryKey,
+  formatServicePrice,
 } from '../../utils/serviceCatalog';
 import { 
   Layers, 
@@ -53,6 +54,11 @@ export default function InternalServicesTab({
   const [formBay, setFormBay] = useState('');
   const [formDesc, setFormDesc] = useState('');
   const [formChecklist, setFormChecklist] = useState<string>('');
+  // Estimate price (labor, pesos). Empty = "Quoted at the shop"
+  const [formPriceMin, setFormPriceMin] = useState('');
+  const [formPriceMax, setFormPriceMax] = useState('');
+  const [formPriceFrom, setFormPriceFrom] = useState(false);
+  const [formPriceDetails, setFormPriceDetails] = useState('');
 
   const saveToStorage = (updated: UnifiedServicePackage[]) => {
     setPackages(updated);
@@ -73,6 +79,10 @@ export default function InternalServicesTab({
     setFormBay(srv.recommendedBay || '');
     setFormDesc(srv.description || '');
     setFormChecklist((srv.checklist || srv.inclusions || []).join('\n'));
+    setFormPriceMin(srv.priceMin != null ? String(srv.priceMin) : '');
+    setFormPriceMax(srv.priceMax != null ? String(srv.priceMax) : '');
+    setFormPriceFrom(Boolean(srv.priceFrom));
+    setFormPriceDetails((srv.priceDetails || []).join('\n'));
   };
 
   const openAddModal = () => {
@@ -85,6 +95,10 @@ export default function InternalServicesTab({
     setFormBay('');
     setFormDesc('');
     setFormChecklist('');
+    setFormPriceMin('');
+    setFormPriceMax('');
+    setFormPriceFrom(false);
+    setFormPriceDetails('');
   };
 
   const handleSaveService = (e: React.FormEvent) => {
@@ -96,6 +110,29 @@ export default function InternalServicesTab({
       .map((line) => line.trim())
       .filter(Boolean);
 
+    // Price fields: whole pesos; an empty price means "Quoted at the shop"
+    const toPeso = (v: string) => {
+      const n = Math.round(Number(v.replace(/[^\d.]/g, '')));
+      return v.trim() && Number.isFinite(n) && n > 0 ? n : null;
+    };
+    const priceMin = toPeso(formPriceMin);
+    const rawMax = toPeso(formPriceMax);
+    const priceMax = priceMin != null && rawMax != null && rawMax > priceMin && !formPriceFrom ? rawMax : null;
+    const priceFrom = priceMin != null && formPriceFrom ? true : undefined;
+    const priceFields = {
+      priceMin,
+      priceMax,
+      priceFrom,
+      priceDetails:
+        priceMin != null
+          ? formPriceDetails
+              .split('\n')
+              .map((line) => line.trim())
+              .filter(Boolean)
+          : undefined,
+      estimatedCost: formatServicePrice({ priceMin, priceMax, priceFrom }),
+    };
+
     if (isAddingNew) {
       const newSrv: UnifiedServicePackage = {
         id: formName.trim(),
@@ -106,7 +143,7 @@ export default function InternalServicesTab({
         estimatedTime: formTime.trim() || '1 hr',
         estimatedDuration: formTime.trim() || '1 hr',
         priceRange: '',
-        estimatedCost: 'Quoted on Inspection',
+        ...priceFields,
         recommendedBay: formBay.trim(),
         description: formDesc.trim() || 'Standard motorcycle workshop service.',
         checklist: checklistArr.length > 0 ? checklistArr : ['Comprehensive system inspection'],
@@ -129,6 +166,7 @@ export default function InternalServicesTab({
             description: formDesc.trim(),
             checklist: checklistArr,
             inclusions: checklistArr,
+            ...priceFields,
           };
         }
         return s;
@@ -257,6 +295,13 @@ export default function InternalServicesTab({
                   <span className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-xs">
                     <Clock className="w-3.5 h-3.5 text-slate-400" />
                     {pkg.estimatedTime || pkg.estimatedDuration}
+                  </span>
+                  <span
+                    className={`mt-1.5 ml-1.5 inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold ${
+                      pkg.priceMin != null ? 'bg-orange-50 text-orange-700' : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {formatServicePrice(pkg)}
                   </span>
                 </div>
 
@@ -388,6 +433,48 @@ export default function InternalServicesTab({
                     placeholder="e.g. 1 – 1.5 hrs"
                     className={fieldInput}
                   />
+                </div>
+
+                <div>
+                  <label className={fieldLabel}>Estimate price (labor, ₱)</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={formPriceMin}
+                      onChange={(e) => setFormPriceMin(e.target.value)}
+                      placeholder="Price, e.g. 250"
+                      aria-label="Price"
+                      className={fieldInput}
+                    />
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={formPriceMax}
+                      onChange={(e) => setFormPriceMax(e.target.value)}
+                      placeholder="Up to (optional)"
+                      aria-label="Highest price"
+                      disabled={formPriceFrom}
+                      className={`${fieldInput} disabled:opacity-50`}
+                    />
+                  </div>
+                  <label className="mt-2 flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formPriceFrom}
+                      onChange={(e) => setFormPriceFrom(e.target.checked)}
+                      className="w-4 h-4 accent-orange-500"
+                    />
+                    Starts at this price (depends on the work)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={formPriceDetails}
+                    onChange={(e) => setFormPriceDetails(e.target.value)}
+                    placeholder={'Price breakdown, one per line (optional)\ne.g. Scooter 150cc and up: ₱1,600'}
+                    className={`${fieldInput} mt-2`}
+                  />
+                  <p className="mt-1 text-xs text-slate-500">Leave the price empty to show &quot;Quoted at the shop&quot;.</p>
                 </div>
 
                 <div>

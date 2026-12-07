@@ -55,6 +55,14 @@ export interface UnifiedServicePackage {
   priceRange: string;
   estimatedCost: string;
   basePrice?: number;
+  /** Estimate in pesos (labor). Missing = "Quoted at the shop"; null = the owner removed the price */
+  priceMin?: number | null;
+  /** Upper end when the price depends on the motorcycle (e.g. 110-125cc vs 150cc) */
+  priceMax?: number | null;
+  /** "From ₱100": the final price depends on the work needed */
+  priceFrom?: boolean;
+  /** Breakdown lines shown under the price, e.g. "Scooter 150cc and up: ₱1,600" */
+  priceDetails?: string[];
   recommendedBay: string;
   description: string;
   checklist: string[];
@@ -62,12 +70,49 @@ export interface UnifiedServicePackage {
   isDiagnostic?: boolean;
 }
 
-/** Prices are not shown: the shop gives the amount after checking the motorcycle */
+/** Shown next to prices: they are estimates, paid in cash at the counter */
+export const PRICE_NOTE =
+  "Estimates for labor only. Parts and oil are extra. The shop confirms the price after checking your motorcycle and asks you first before adding parts. You pay in cash at the counter.";
+
+const peso = (n: number) => `₱${n.toLocaleString('en-PH')}`;
+
+type PriceFields = Pick<UnifiedServicePackage, 'priceMin' | 'priceMax' | 'priceFrom'>;
+
+/** "₱250", "₱1,200 – ₱1,900", "From ₱100", or "Quoted at the shop" */
+export function formatServicePrice(s: PriceFields): string {
+  if (s.priceMin == null) return 'Quoted at the shop';
+  if (s.priceFrom) return `From ${peso(s.priceMin)}`;
+  if (s.priceMax != null && s.priceMax > s.priceMin) return `${peso(s.priceMin)} – ${peso(s.priceMax)}`;
+  return peso(s.priceMin);
+}
+
+/** Estimate for several services together (what the rider sees on Review and what is saved on the ticket) */
+export function formatEstimateTotal(list: PriceFields[]): string {
+  const priced = list.filter((s) => s.priceMin != null);
+  if (priced.length === 0) return 'Quoted at the shop';
+  const min = priced.reduce((sum, s) => sum + (s.priceMin as number), 0);
+  const max = priced.reduce((sum, s) => sum + Math.max(s.priceMax ?? 0, s.priceMin as number), 0);
+  const base = priced.some((s) => s.priceFrom)
+    ? `From ${peso(min)}`
+    : max > min
+    ? `${peso(min)} – ${peso(max)}`
+    : peso(min);
+  return priced.length < list.length ? `${base} + the rest quoted at the shop` : base;
+}
+
+interface ServicePrice {
+  min: number;
+  max?: number;
+  from?: boolean;
+  details?: string[];
+}
+
 function service(
   name: string,
   category: ServiceCategoryKey,
   description: string,
-  included: string[] = []
+  included: string[] = [],
+  price?: ServicePrice
 ): UnifiedServicePackage {
   return {
     id: name,
@@ -77,7 +122,8 @@ function service(
     estimatedTime: '',
     estimatedDuration: '',
     priceRange: '',
-    estimatedCost: 'Quoted at the shop',
+    estimatedCost: price ? formatServicePrice({ priceMin: price.min, priceMax: price.max, priceFrom: price.from }) : 'Quoted at the shop',
+    ...(price && { priceMin: price.min, priceMax: price.max ?? null, priceFrom: price.from || undefined, priceDetails: price.details }),
     recommendedBay: '',
     description,
     checklist: included,
@@ -86,37 +132,63 @@ function service(
   };
 }
 
-/** The shop's real services (Garahe Motoworks price board) */
+/** The shop's real services and prices (Garahe Motoworks price board, Dec 2026) */
 export const BASE_MOTORCYCLE_SERVICES: UnifiedServicePackage[] = [
   service("Check-up / Diagnose", 'diagnostic', "Not sure what's wrong? We check your motorcycle and tell you what it needs before any work is done."),
   service(
     "CVT Cleaning",
     'cleaning',
     "Cleans and re-greases the CVT so your scooter runs smoothly again.",
-    ["Pulley and drive face cleaning", "Clutch bell cleaning", "Clutch assembly cleaning", "Torque drive re-greasing", "Oil seal check", "Air filter check"]
+    ["Pulley and drive face cleaning", "Clutch bell cleaning", "Clutch assembly cleaning", "Torque drive re-greasing", "Oil seal check", "Air filter check"],
+    { min: 250 }
   ),
   service(
     "Throttle Body Cleaning",
     'cleaning',
     "Cleans the throttle body and sets the idle again on fuel-injected motorcycles.",
-    ["Throttle body", "Manifold", "Air screw", "ECU reset (Honda)", "ISC tuning (Aerox, NMAX, etc.)", "Setting the correct values", "Checked with diagnostic tools", "Ultrasonic cleaner and degreaser"]
+    ["Throttle body", "Manifold", "Air screw", "ECU reset (Honda)", "ISC tuning (Aerox, NMAX, etc.)", "Setting the correct values", "Checked with diagnostic tools", "Ultrasonic cleaner and degreaser"],
+    { min: 500 }
   ),
-  service("Fuel Injector Cleaning", 'cleaning', "Cleans the fuel injector so fuel sprays properly."),
-  service("Carb Cleaning / Tuning", 'cleaning', "Cleans and tunes the carburetor."),
-  service("Magneto Clean / Paint", 'cleaning', "Cleans and repaints the magneto."),
-  service("Top Overhaul / Refresh", 'overhaul', "Opens and refreshes the upper part of the engine."),
-  service("Engine Overhaul", 'overhaul', "Full engine teardown and rebuild."),
-  service("Change Oil", 'quick', "Engine oil change. Gear oil change is also available."),
-  service("Tune Up / Adjust Valve Clearance", 'quick', "Basic tune-up and valve clearance adjustment."),
-  service("Change Chain Set / Adjust Chain", 'quick', "Replaces or adjusts the drive chain."),
-  service("Change Clutch Lining (Wet Clutch)", 'quick', "Replaces worn clutch lining on wet-clutch motorcycles."),
-  service("Change Brake Pad & Shoe", 'brakes', "Replaces brake pads or brake shoes, front or rear."),
-  service("Change Mags Bearing", 'brakes', "Replaces the wheel bearings."),
-  service("Change Ball Race / Knuckle Bearing", 'brakes', "Replaces the steering bearings."),
-  service("Front Shock Repack", 'brakes', "Opens and repacks the front shocks."),
-  service("Wiring Repair", 'electrical', "Fixes wiring problems."),
-  service("MDL Installation", 'electrical', "Installs mini driving lights."),
-  service("Loud Horn Installation", 'electrical', "Installs a louder horn."),
+  service("Fuel Injector Cleaning", 'cleaning', "Cleans the fuel injector so fuel sprays properly.", [], { min: 200 }),
+  service("Carb Cleaning / Tuning", 'cleaning', "Cleans and tunes the carburetor.", [], { min: 250 }),
+  service("Magneto Clean / Paint", 'cleaning', "Cleans and repaints the magneto.", [], { min: 350 }),
+  service("Top Overhaul / Refresh", 'overhaul', "Opens and refreshes the upper part of the engine.", [], {
+    min: 1200,
+    max: 1900,
+    details: ['Scooter or underbone 110–125cc: ₱1,200', 'Scooter 150cc and up: ₱1,600', 'Underbone 150cc and up: ₱1,900'],
+  }),
+  service("Engine Overhaul", 'overhaul', "Full engine teardown and rebuild.", [], {
+    min: 2200,
+    max: 3200,
+    details: ['Scooter or underbone 110–125cc: ₱2,200', 'Scooter 150cc and up: ₱2,900', 'Underbone 150cc and up: ₱3,200'],
+  }),
+  service("Change Oil", 'quick', "Engine oil change. Gear oil change is also available.", [], {
+    min: 50,
+    max: 70,
+    details: ['Engine oil: ₱50', 'With gear oil: ₱70'],
+  }),
+  service("Tune Up / Adjust Valve Clearance", 'quick', "Basic tune-up and valve clearance adjustment.", [], { min: 150, max: 200 }),
+  service("Change Chain Set / Adjust Chain", 'quick', "Replaces or adjusts the drive chain.", [], {
+    min: 70,
+    max: 150,
+    details: ['Adjust chain: ₱70', 'Change chain set: ₱150'],
+  }),
+  service("Change Clutch Lining (Wet Clutch)", 'quick', "Replaces worn clutch lining on wet-clutch motorcycles.", [], { min: 350 }),
+  service("Change Brake Pad & Shoe", 'brakes', "Replaces brake pads or brake shoes, front or rear.", [], {
+    min: 100,
+    max: 150,
+    details: ['One wheel: ₱100', 'Front and rear: ₱150'],
+  }),
+  service("Change Mags Bearing", 'brakes', "Replaces the wheel bearings.", [], { min: 200 }),
+  service("Change Ball Race / Knuckle Bearing", 'brakes', "Replaces the steering bearings.", [], { min: 400 }),
+  service("Front Shock Repack", 'brakes', "Opens and repacks the front shocks.", [], { min: 400 }),
+  service("Wiring Repair", 'electrical', "Fixes wiring problems.", [], {
+    min: 100,
+    from: true,
+    details: ['The final price depends on the work needed.'],
+  }),
+  service("MDL Installation", 'electrical', "Installs mini driving lights.", [], { min: 350 }),
+  service("Loud Horn Installation", 'electrical', "Installs a louder horn.", [], { min: 350 }),
 ];
 
 /**
@@ -174,13 +246,31 @@ export function servicesIncludedBy(name: string): string[] {
 export const SERVICE_JOIN = ', ';
 
 /**
+ * Catalogs saved before prices were added have no price fields: take the price board's.
+ * A price the owner removed is saved as null and stays removed.
+ */
+function withBoardPrice(s: UnifiedServicePackage): UnifiedServicePackage {
+  if ('priceMin' in s) return s;
+  const board = BASE_MOTORCYCLE_SERVICES.find((b) => b.id === s.id || b.name === (s.name || s.title));
+  if (!board || board.priceMin == null) return s;
+  return {
+    ...s,
+    priceMin: board.priceMin,
+    priceMax: board.priceMax,
+    priceFrom: board.priceFrom,
+    priceDetails: board.priceDetails,
+    estimatedCost: board.estimatedCost,
+  };
+}
+
+/**
  * Current service catalog. Reads the local cache of the Supabase `app_settings`
  * row (kept in sync by startSharedSettingsSync), falling back to the base catalog.
  */
 export function getSharedServiceCatalog(): UnifiedServicePackage[] {
   const saved = readSharedSetting<unknown>(SHARED_SETTINGS.serviceCatalog, null);
   if (Array.isArray(saved) && saved.length > 0) {
-    return (saved as UnifiedServicePackage[]).map((s) => ({ ...s, category: normalizeServiceCategory(s.category) }));
+    return (saved as UnifiedServicePackage[]).map((s) => withBoardPrice({ ...s, category: normalizeServiceCategory(s.category) }));
   }
   return BASE_MOTORCYCLE_SERVICES;
 }
