@@ -55,6 +55,8 @@ interface OverviewTabProps {
   motorcycles: Motorcycle[];
   serviceHistory: ServiceTicket[];
   onBookClick: (bikeId?: string) => void;
+  /** No motorcycle yet: opens "Add a motorcycle" */
+  onAddMotorcycle?: () => void;
   onViewHistoryClick?: () => void;
   onRequestCancelTicket?: (ticket: ServiceTicket) => void;
   onRescheduleClick?: (ticket: ServiceTicket) => void;
@@ -70,6 +72,7 @@ export default function OverviewTab({
   motorcycles,
   serviceHistory,
   onBookClick,
+  onAddMotorcycle,
   onViewHistoryClick,
   onRequestCancelTicket,
   onRescheduleClick,
@@ -299,7 +302,7 @@ export default function OverviewTab({
       title: 'No booking right now',
       detail: primaryBike
         ? `Book a service anytime. ${primaryBike.plate_number} is due for maintenance ${primaryNextService?.dueDate ? 'on ' + formatServiceDate(primaryNextService.dueDate) : 'after its first service'}.`
-        : 'Book your first service. Your motorcycle is saved to your account when you book.',
+        : 'Add your motorcycle, then book your first service.',
       tone: 'text-slate-900',
     };
   })();
@@ -314,19 +317,6 @@ export default function OverviewTab({
             Welcome back,{' '}
             <span className="block sm:inline text-orange-500 truncate">{userProfile?.full_name?.split(' ')[0] || 'Rider'}</span>
           </h2>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          {/* Primary Action Pill */}
-          <button
-            type="button"
-            onClick={() => onBookClick()}
-            className="bg-orange-500 hover:bg-orange-600 text-white rounded-full px-4 py-2.5 sm:px-5 sm:py-2.5 text-sm font-semibold shadow-md shadow-orange-500/25 flex items-center gap-1.5 transition-transform duration-150 hover:scale-105 active:scale-95 cursor-pointer shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            <span className="sm:hidden">Book</span>
-            <span className="hidden sm:inline">Book Service</span>
-          </button>
         </div>
       </div>
 
@@ -620,6 +610,12 @@ export default function OverviewTab({
             <p className="text-xs text-slate-400">{activeTicket ? 'Booked for service' : 'Saved in your account'}</p>
           </div>
 
+          {!activeTicket && !primaryBike ? (
+            <p className="flex-1 flex items-center justify-center text-center p-6 rounded-2xl border border-dashed border-slate-200 bg-slate-50 text-sm text-slate-500">
+              No motorcycle saved yet. Add it once and booking only takes a few taps.
+            </p>
+          ) : (
+          <>
           {/* Orange motorcycle card (fixed colours so it looks the same in light and dark mode) */}
           <div className="rounded-2xl p-4 sm:p-5 text-white shadow-md shadow-orange-500/20 relative overflow-hidden space-y-3.5 bg-gradient-to-br from-[#fb923c] via-[#f97316] to-[#c2410c]">
             <Bike
@@ -702,16 +698,18 @@ export default function OverviewTab({
               </div>
             )}
           </div>
+          </>
+          )}
 
-          {/* Suggested motorcycle: book it in one tap (or add the first one) */}
+          {/* The one Book Service button on this page (or add the first motorcycle) */}
           {!activeTicket ? (
             <button
               type="button"
-              onClick={() => onBookClick(primaryBike?.id)}
+              onClick={() => (primaryBike || !onAddMotorcycle ? onBookClick(primaryBike?.id) : onAddMotorcycle())}
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition active:scale-95 cursor-pointer"
             >
               {primaryBike ? <Wrench className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-              {primaryBike ? 'Book Service for this motorcycle' : 'Book Service'}
+              {primaryBike ? 'Book Service for this motorcycle' : onAddMotorcycle ? 'Add your motorcycle' : 'Book Service'}
             </button>
           ) : (
             otherBikeToBook && (
@@ -900,16 +898,7 @@ export default function OverviewTab({
               </div>
             </div>
           ) : (
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-slate-500">
-              <span>No booking right now.</span>
-              <button
-                type="button"
-                onClick={() => onBookClick()}
-                className="text-orange-600 hover:text-orange-700 font-semibold cursor-pointer shrink-0"
-              >
-                Book Service →
-              </button>
-            </div>
+            <p className="pt-2 border-t border-slate-100 text-xs text-slate-500">No booking right now.</p>
           )}
         </div>
       </motion.div>
@@ -947,18 +936,9 @@ export default function OverviewTab({
         </div>
 
         {motorcycles.length === 0 ? (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <p className="text-xs text-slate-500">
-              Your motorcycle is saved when you book your first service. The next maintenance date is set once it's released.
-            </p>
-            <button
-              type="button"
-              onClick={() => onBookClick()}
-              className="text-xs font-semibold text-orange-600 hover:text-orange-700 bg-orange-50 hover:bg-orange-100 px-3.5 py-2 rounded-full transition cursor-pointer shrink-0 self-start"
-            >
-              Book Service
-            </button>
-          </div>
+          <p className="text-xs text-slate-500">
+            Add your motorcycle to see it here. Its next maintenance date is set after its first service with us.
+          </p>
         ) : (
           <ul className="divide-y divide-slate-100">
             {motorcycles.map((bike) => {
@@ -990,17 +970,7 @@ export default function OverviewTab({
                     >
                       {NEXT_SERVICE_BADGE[info.status].label}
                     </span>
-                    {inShop ? (
-                      <span className="text-[11px] text-slate-400 whitespace-nowrap">In the shop now</span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => onBookClick(bike.id)}
-                        className="text-xs font-semibold text-orange-600 hover:text-orange-700 bg-orange-50 hover:bg-orange-100 px-3 py-1.5 rounded-full transition cursor-pointer whitespace-nowrap"
-                      >
-                        Book Service
-                      </button>
-                    )}
+                    {inShop && <span className="text-[11px] text-slate-400 whitespace-nowrap">In the shop now</span>}
                   </div>
                 </li>
               );

@@ -76,6 +76,8 @@ export default function CustomerDashboard() {
   // New riders are asked for their motorcycle once the garage has loaded (unless they skipped it)
   const [bikesLoaded, setBikesLoaded] = useState(false);
   const [skippedAddBike, setSkippedAddBike] = useState(false);
+  // "Add your motorcycle" from the Overview (same popup, without the welcome wording)
+  const [isAddBikeOpen, setIsAddBikeOpen] = useState(false);
   const [activeTickets, setActiveTickets] = useState<ServiceTicket[]>([]);
   const [serviceHistory, setServiceHistory] = useState<ServiceTicket[]>([]);
   const [hardcopyRequests, setHardcopyRequests] = useState<HardcopyRequest[]>([]);
@@ -442,6 +444,7 @@ export default function CustomerDashboard() {
                 setRescheduleTicket(null);
                 setActiveTab('book');
               }}
+              onAddMotorcycle={() => setIsAddBikeOpen(true)}
               onViewHistoryClick={() => setActiveTab('history')}
               onRequestCancelTicket={handleRequestCancelTicket}
               onRescheduleClick={handleOpenReschedule}
@@ -630,11 +633,12 @@ export default function CustomerDashboard() {
       {/* New rider: "What do you ride?" (after the walkthrough, only while they have no motorcycle) */}
       {userId && (
         <MotorcycleModal
-          isOpen={bikesLoaded && motorcycles.length === 0 && !skippedAddBike && !isTourOpen}
-          welcome
+          isOpen={isAddBikeOpen || (bikesLoaded && motorcycles.length === 0 && !skippedAddBike && !isTourOpen)}
+          welcome={!isAddBikeOpen}
           userId={userId}
           motorcycles={motorcycles}
           onClose={() => {
+            if (isAddBikeOpen) return setIsAddBikeOpen(false);
             rememberSkipAddBike(userId);
             setSkippedAddBike(true);
           }}
@@ -645,6 +649,7 @@ export default function CustomerDashboard() {
           onSaved={(bike) => {
             // Close right away (the garage reloads in the background)
             setSkippedAddBike(true);
+            setIsAddBikeOpen(false);
             if (bike) setSelectedBikeId(bike.id);
             loadDashboardData(userId);
           }}
