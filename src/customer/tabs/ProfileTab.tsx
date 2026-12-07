@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { UserProfile } from '../../types/dashboard';
-import { Key, Shield, User, Mail, Phone, MessageSquare, Clock, Loader2 } from '../../components/icons';
+import { Motorcycle, UserProfile } from '../../types/dashboard';
+import { Key, Shield, User, Mail, Phone, MessageSquare, Clock, Loader2, Plus, Edit3 } from '../../components/icons';
+import MotorcycleModal from '../modals/MotorcycleModal';
 import { supabase } from '../../lib/supabase';
 import {
   cancelPhoneRequest,
@@ -17,6 +18,12 @@ interface ProfileTabProps {
   userId?: string | null;
   /** The owner approved a new number: show it right away */
   onPhoneUpdated?: (phone: string) => void;
+  /** The rider's motorcycles (My motorcycles) */
+  motorcycles?: Motorcycle[];
+  /** Motorcycles with an open booking or in the shop: not editable until done */
+  busyBikeIds?: string[];
+  /** A motorcycle was added or edited: reload the garage */
+  onMotorcyclesChanged?: () => void;
 }
 
 export default function ProfileTab({
@@ -24,7 +31,12 @@ export default function ProfileTab({
   onOpenPasswordModal,
   userId,
   onPhoneUpdated,
+  motorcycles = [],
+  busyBikeIds = [],
+  onMotorcyclesChanged,
 }: ProfileTabProps) {
+  // My motorcycles: add, or edit one (null = closed, 'new' = add)
+  const [bikeForm, setBikeForm] = useState<Motorcycle | 'new' | null>(null);
   // Mobile number changes go through the shop (migration 20)
   const [phoneRequests, setPhoneRequests] = useState<PhoneChangeRequest[]>([]);
   const [isPhoneModalOpen, setIsPhoneModalOpen] = useState(false);
@@ -231,6 +243,74 @@ export default function ProfileTab({
           <span>Change Password</span>
         </button>
       </div>
+
+      {/* My motorcycles */}
+      <div className="bg-white border border-slate-200/80 rounded-[2rem] p-5 sm:p-6 card-elevated space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">My motorcycles</h3>
+            <p className="text-xs text-slate-500 mt-0.5">Saved here so booking a service is quicker.</p>
+          </div>
+          {userId && (
+            <button
+              type="button"
+              onClick={() => setBikeForm('new')}
+              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold transition cursor-pointer shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add motorcycle
+            </button>
+          )}
+        </div>
+
+        {motorcycles.length === 0 ? (
+          <p className="text-sm text-slate-500">No motorcycle yet. Add one to book faster.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200">
+            {motorcycles.map((bike) => {
+              const busy = busyBikeIds.includes(bike.id);
+              return (
+                <li key={bike.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900 truncate">{bike.model}</p>
+                    <p className="text-xs text-slate-500">
+                      {bike.plate_number || 'No plate'}
+                      {bike.year_model ? ` · ${bike.year_model}` : ''}
+                    </p>
+                  </div>
+                  {busy ? (
+                    <span className="text-xs text-slate-400 shrink-0">Has an open booking</span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setBikeForm(bike)}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-orange-600 hover:text-orange-700 cursor-pointer shrink-0"
+                      aria-label={`Edit ${bike.model}`}
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      Edit
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
+      {userId && (
+        <MotorcycleModal
+          isOpen={bikeForm !== null}
+          userId={userId}
+          motorcycles={motorcycles}
+          editing={bikeForm === 'new' ? null : bikeForm}
+          onClose={() => setBikeForm(null)}
+          onSaved={() => {
+            setBikeForm(null);
+            onMotorcyclesChanged?.();
+          }}
+        />
+      )}
 
       {/* 3. Workshop Helpdesk Card */}
       <div className="bg-white border border-slate-200/80 rounded-[2rem] p-5 sm:p-6 card-elevated flex flex-col sm:flex-row sm:items-center justify-between gap-4">

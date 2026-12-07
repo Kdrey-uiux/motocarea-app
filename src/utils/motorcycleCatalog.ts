@@ -14,7 +14,7 @@ export interface OfficialBikeModel extends BikeModel {
 }
 
 /** Engine size from the model name when it has one ("Click 125" -> 125) */
-function ccFromName(model: string): number | null {
+export function ccFromName(model: string): number | null {
   const m = model.match(/(\d{3,4})/);
   const cc = m ? Number(m[1]) : 0;
   return cc >= 50 && cc <= 2500 ? cc : null;

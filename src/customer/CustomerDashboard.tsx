@@ -18,6 +18,8 @@ import ChangePasswordModal from './modals/ChangePasswordModal';
 import MessagesModal from './modals/MessagesModal';
 import ConfirmLogoutModal from '../components/auth/ConfirmLogoutModal';
 import CancelBookingModal from './modals/CancelBookingModal';
+import MotorcycleModal from './modals/MotorcycleModal';
+import { hasSkippedAddBike, rememberSkipAddBike } from '../lib/riderMotorcycles';
 import SpotlightTour from '../components/tutorial/SpotlightTour';
 import { fetchMissedSummary, formatPauseDate, MISSED_POLICY, MissedSummary } from '../lib/missedPolicy';
 
@@ -70,6 +72,9 @@ export default function CustomerDashboard() {
   const [motorcycles, setMotorcycles] = useState<Motorcycle[]>([]);
   // Latest garage for callbacks that must stay stable (reschedule pre-selection)
   const motorcyclesRef = useRef<Motorcycle[]>([]);
+  // New riders are asked for their motorcycle once the garage has loaded (unless they skipped it)
+  const [bikesLoaded, setBikesLoaded] = useState(false);
+  const [skippedAddBike, setSkippedAddBike] = useState(false);
   const [activeTickets, setActiveTickets] = useState<ServiceTicket[]>([]);
   const [serviceHistory, setServiceHistory] = useState<ServiceTicket[]>([]);
   const [hardcopyRequests, setHardcopyRequests] = useState<HardcopyRequest[]>([]);
@@ -131,6 +136,7 @@ export default function CustomerDashboard() {
       const loadedBikes = bikesRes.data || [];
       motorcyclesRef.current = loadedBikes;
       setMotorcycles(loadedBikes);
+      if (!bikesRes.error) setBikesLoaded(true);
       if (loadedBikes.length > 0) {
         // After login, Book Service starts on the suggested motorcycle (not in the shop, due soonest)
         const busy = new Set(
@@ -165,6 +171,7 @@ export default function CustomerDashboard() {
         const user = session.user;
         if (isMounted) {
           setUserId(user.id);
+          setSkippedAddBike(hasSkippedAddBike(user.id));
           // Brand new account: launch the guided walkthrough once
           try {
             if (!localStorage.getItem(`motocare_tour_seen_${user.id}`)) setIsTourOpen(true);
@@ -538,6 +545,11 @@ export default function CustomerDashboard() {
               onOpenPasswordModal={() => setIsPasswordModalOpen(true)}
               userId={userId}
               onPhoneUpdated={handlePhoneUpdated}
+              motorcycles={motorcycles}
+              busyBikeIds={activeTickets.map((t) => t.motorcycle_id).filter((id): id is string => Boolean(id))}
+              onMotorcyclesChanged={() => {
+                if (userId) loadDashboardData(userId);
+              }}
             />
           )}
 
@@ -625,6 +637,30 @@ export default function CustomerDashboard() {
         ticket={cancellingTicket}
         loading={isCancellingTicket}
       />
+
+      {/* New rider: "What do you ride?" (after the walkthrough, only while they have no motorcycle) */}
+      {userId && (
+        <MotorcycleModal
+          isOpen={bikesLoaded && motorcycles.length === 0 && !skippedAddBike && !isTourOpen}
+          welcome
+          userId={userId}
+          motorcycles={motorcycles}
+          onClose={() => {
+            rememberSkipAddBike(userId);
+            setSkippedAddBike(true);
+          }}
+          onSkip={() => {
+            rememberSkipAddBike(userId);
+            setSkippedAddBike(true);
+          }}
+          onSaved={(bike) => {
+            // Close right away (the garage reloads in the background)
+            setSkippedAddBike(true);
+            if (bike) setSelectedBikeId(bike.id);
+            loadDashboardData(userId);
+          }}
+        />
+      )}
 
       {/* Streamlined Interactive Guided Tab Walkthrough */}
       <SpotlightTour

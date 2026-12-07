@@ -63,6 +63,8 @@ export interface UnifiedServicePackage {
   priceFrom?: boolean;
   /** Breakdown lines shown under the price, e.g. "Scooter 150cc and up: ₱1,600" */
   priceDetails?: string[];
+  /** Price for small motorcycles (up to 125cc), when it differs (overhauls) */
+  priceSmallCc?: number;
   recommendedBay: string;
   description: string;
   checklist: string[];
@@ -77,6 +79,23 @@ export const PRICE_NOTE =
 const peso = (n: number) => `₱${n.toLocaleString('en-PH')}`;
 
 type PriceFields = Pick<UnifiedServicePackage, 'priceMin' | 'priceMax' | 'priceFrom'>;
+
+/** Engine size up to which the small-motorcycle price applies (scooter or underbone 110–125cc) */
+export const SMALL_CC_MAX = 125;
+
+/**
+ * The price for the rider's motorcycle: a 110–125cc motorcycle gets the small-motorcycle price.
+ * Bigger or unknown engines keep the full range (the app can't tell a scooter from an underbone).
+ */
+export function priceForBike(
+  s: PriceFields & Pick<UnifiedServicePackage, 'priceSmallCc'>,
+  cc: number | null
+): PriceFields {
+  if (cc != null && cc <= SMALL_CC_MAX && s.priceSmallCc != null) {
+    return { priceMin: s.priceSmallCc, priceMax: null, priceFrom: false };
+  }
+  return { priceMin: s.priceMin, priceMax: s.priceMax, priceFrom: s.priceFrom };
+}
 
 /** "₱250", "₱1,200 – ₱1,900", "From ₱100", or "Quoted at the shop" */
 export function formatServicePrice(s: PriceFields): string {
@@ -105,6 +124,8 @@ interface ServicePrice {
   max?: number;
   from?: boolean;
   details?: string[];
+  /** Price for 110–125cc motorcycles */
+  small?: number;
 }
 
 function service(
@@ -123,7 +144,13 @@ function service(
     estimatedDuration: '',
     priceRange: '',
     estimatedCost: price ? formatServicePrice({ priceMin: price.min, priceMax: price.max, priceFrom: price.from }) : 'Quoted at the shop',
-    ...(price && { priceMin: price.min, priceMax: price.max ?? null, priceFrom: price.from || undefined, priceDetails: price.details }),
+    ...(price && {
+      priceMin: price.min,
+      priceMax: price.max ?? null,
+      priceFrom: price.from || undefined,
+      priceDetails: price.details,
+      priceSmallCc: price.small,
+    }),
     recommendedBay: '',
     description,
     checklist: included,
@@ -155,11 +182,13 @@ export const BASE_MOTORCYCLE_SERVICES: UnifiedServicePackage[] = [
   service("Top Overhaul / Refresh", 'overhaul', "Opens and refreshes the upper part of the engine.", [], {
     min: 1200,
     max: 1900,
+    small: 1200,
     details: ['Scooter or underbone 110–125cc: ₱1,200', 'Scooter 150cc and up: ₱1,600', 'Underbone 150cc and up: ₱1,900'],
   }),
   service("Engine Overhaul", 'overhaul', "Full engine teardown and rebuild.", [], {
     min: 2200,
     max: 3200,
+    small: 2200,
     details: ['Scooter or underbone 110–125cc: ₱2,200', 'Scooter 150cc and up: ₱2,900', 'Underbone 150cc and up: ₱3,200'],
   }),
   service("Change Oil", 'quick', "Engine oil change. Gear oil change is also available.", [], {
@@ -259,6 +288,7 @@ function withBoardPrice(s: UnifiedServicePackage): UnifiedServicePackage {
     priceMax: board.priceMax,
     priceFrom: board.priceFrom,
     priceDetails: board.priceDetails,
+    priceSmallCc: board.priceSmallCc,
     estimatedCost: board.estimatedCost,
   };
 }

@@ -1,12 +1,13 @@
-import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import { supabase } from '../../lib/supabase';
 import { broadcastTicketSync } from '../../lib/realtimeSync';
-import { Motorcycle, BikeModel, ServiceTicket } from '../../types/dashboard';
+import { Motorcycle, ServiceTicket } from '../../types/dashboard';
+import MotorcycleFields from '../components/MotorcycleFields';
+import { addRiderMotorcycle, cleanPlate } from '../../lib/riderMotorcycles';
 import {
   AlertCircle,
   Loader2,
   CheckCircle2,
-  Search,
   Activity,
   ChevronRight,
   ChevronLeft,
@@ -24,13 +25,6 @@ import BookingRulesModal from '../modals/BookingRulesModal';
 import { TabType } from '../../types/dashboard';
 import { isAlmostFull, isSundayDate } from '../../utils/workshopCapacity';
 import { useBayCount } from '../../utils/workshopBays';
-import {
-  getCompleteMotorcycleCatalog,
-  searchMotorcycleModels,
-  modelYearsLabel,
-  yearOptionsFor,
-  registerNewMotorcycleModel
-} from '../../utils/motorcycleCatalog';
 import { rescheduleServiceTicket, isArrivalWindowOver, TIME_SLOTS, formatSlotTime } from '../../utils/bookingLifecycle';
 
 interface BookServiceTabProps {
@@ -62,7 +56,10 @@ import {
   PRICE_NOTE,
   formatServicePrice,
   formatEstimateTotal,
+  priceForBike,
+  SMALL_CC_MAX,
 } from '../../utils/serviceCatalog';
+import { ccFromName } from '../../utils/motorcycleCatalog';
 import { newTicketCode } from '../../utils/ticketCode';
 import { MISSED_POLICY_TEXT } from '../../lib/missedPolicy';
 import { getNextService, isForBike, formatServiceDate, NEXT_SERVICE_BADGE } from '../../utils/serviceSchedule';
@@ -80,6 +77,7 @@ export interface ServicePackageOption {
   priceMax?: number | null;
   priceFrom?: boolean;
   priceDetails?: string[];
+  priceSmallCc?: number;
   description: string;
   inclusions: string[];
   isDiagnostic?: boolean;
@@ -96,6 +94,7 @@ const getActiveServicePackages = (): ServicePackageOption[] => {
     priceMax: s.priceMax,
     priceFrom: s.priceFrom,
     priceDetails: s.priceDetails,
+    priceSmallCc: s.priceSmallCc,
     description: s.description,
     inclusions: s.inclusions || s.checklist || [],
     isDiagnostic: s.isDiagnostic || s.category === 'diagnostic',
@@ -176,9 +175,6 @@ export default function BookServiceTab({
   const [newBikePlate, setNewBikePlate] = useState('');
   // Year of a new motorcycle ('' = not sure); used to be saved as 2024 for everyone
   const [newBikeYear, setNewBikeYear] = useState('');
-  const [catalog, setCatalog] = useState<BikeModel[]>([]);
-  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
 
   const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>([]);
   const [notes, setNotes] = useState('');
@@ -245,43 +241,11 @@ export default function BookServiceTab({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Close catalog suggestions when clicking outside
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsDropdownOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  // Fetch catalog for model autocomplete
-  useEffect(() => {
-    let isMounted = true;
-    async function loadCatalog() {
-      try {
-        const fullCatalog = await getCompleteMotorcycleCatalog();
-        if (isMounted) setCatalog(fullCatalog);
-      } catch (err) {
-        console.error('Catalog fetch error:', err);
-      }
-    }
-    loadCatalog();
-    const handleCatalogUpdate = () => { loadCatalog(); };
-    window.addEventListener('motocare_catalog_updated', handleCatalogUpdate);
-    return () => {
-      isMounted = false;
-      window.removeEventListener('motocare_catalog_updated', handleCatalogUpdate);
-    };
-  }, []);
-
   // No saved motorcycles yet: the only option is registering a new one
   if (motorcycles.length === 0 && bikeMode !== 'new') {
     setBikeMode('new');
   }
 
-  const cleanPlate = (str: string) => str.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
 
   // Helper: Find if a motorcycle (by ID or Plate) already has an active ongoing ticket in the workshop
   const getActiveTicketForBike = useCallback((bikeIdOrPlate?: string) => {
@@ -354,8 +318,6 @@ export default function BookServiceTab({
   );
   // What is saved on the ticket: "CVT Cleaning, Magneto Clean / Paint"
   const serviceType = orderedPicks.join(SERVICE_JOIN);
-  // Estimate for the picked services together (labor only; saved on the ticket)
-  const estimateText = formatEstimateTotal(selectedPackages);
   // An overhaul takes most of the day: only the morning window can be booked
   const morningOnly = orderedPicks.some((n) => MORNING_ONLY_SERVICES.includes(n));
   const openWindows = morningOnly ? TIME_SLOTS.slice(0, 1) : TIME_SLOTS;
@@ -558,18 +520,15 @@ export default function BookServiceTab({
     ? isSundayDate(dropoffDate) || currentCapacity.status === 'FULL' || currentCapacity.status === 'CLOSED'
     : false;
 
-  // Autocomplete bikes list
-  const filteredBikes = useMemo(() => searchMotorcycleModels(catalog, newBikeModel, 12), [catalog, newBikeModel]);
-  // The picked model from the list (undefined for a typed custom model)
-  const pickedCatalogModel = useMemo(
-    () => catalog.find((b) => b.name.toLowerCase() === newBikeModel.trim().toLowerCase()),
-    [catalog, newBikeModel]
-  );
-  const yearChoices = useMemo(() => yearOptionsFor(pickedCatalogModel), [pickedCatalogModel]);
-
   const selectedExistingBike = useMemo(() => {
     return motorcycles.find((b) => b.id === selectedBikeId) || motorcycles[0];
   }, [motorcycles, selectedBikeId]);
+
+  // Engine size of the motorcycle being booked (from its model name): picks the overhaul price
+  const bookingBikeModel = bikeMode === 'existing' && selectedExistingBike ? selectedExistingBike.model : newBikeModel;
+  const bikeCc = ccFromName(bookingBikeModel || '');
+  // Estimate for the picked services together (labor only; saved on the ticket)
+  const estimateText = formatEstimateTotal(selectedPackages.map((p) => priceForBike(p, bikeCc)));
 
   // Step 1: the chosen motorcycle's last 3 released services and its next maintenance
   const selectedBikeRecord = useMemo(() => {
@@ -710,35 +669,10 @@ export default function BookServiceTab({
       setErrorMsg(null);
 
       try {
-        const inputClean = cleanPlate(newBikePlate);
-        const localMatch = motorcycles.find((b) => cleanPlate(b.plate_number) === inputClean);
-
-        if (localMatch) {
-          targetMotorcycleId = localMatch.id;
-          setSelectedBikeId(localMatch.id);
-        } else {
-          const { data: createdBike, error: bikeError } = await supabase
-            .from('motorcycles')
-            .insert({
-              user_id: userId,
-              model: newBikeModel.trim(),
-              plate_number: newBikePlate.trim().toUpperCase(),
-              year_model: newBikeYear || '',
-              odometer: '0 km',
-              status: 'Active',
-              next_service: 'Due in 3,000 km',
-            })
-            .select()
-            .single();
-
-          if (bikeError) throw bikeError;
-          targetMotorcycleId = createdBike.id;
-          setSelectedBikeId(createdBike.id);
-        }
-
-        if (newBikeModel.trim()) {
-          await registerNewMotorcycleModel(newBikeModel.trim());
-        }
+        const saved = await addRiderMotorcycle(userId, { model: newBikeModel, plate: newBikePlate, year: newBikeYear }, motorcycles);
+        if (saved.error || !saved.bike) throw new Error(saved.error || 'Failed to register motorcycle.');
+        targetMotorcycleId = saved.bike.id;
+        setSelectedBikeId(saved.bike.id);
       } catch (err: unknown) {
         console.error('Error registering motorcycle:', err);
         setErrorMsg(err instanceof Error ? err.message : 'Failed to register motorcycle.');
@@ -1201,94 +1135,16 @@ export default function BookServiceTab({
                 <div className="text-[11px] text-slate-500 font-medium">
                   Registering a new motorcycle. It will be saved automatically to your garage:
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1 relative" ref={dropdownRef}>
-                    <label className="text-[11px] font-bold text-slate-700 block">
-                      Motorcycle Model *
-                    </label>
-                    <div className="relative">
-                      <input
-                        type="text"
-                        required
-                        value={newBikeModel}
-                        onChange={(e) => {
-                          setNewBikeModel(e.target.value);
-                          setIsDropdownOpen(true);
-                        }}
-                        onFocus={() => setIsDropdownOpen(true)}
-                        placeholder="e.g. Honda Click 125i, Yamaha NMAX..."
-                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 pr-7 text-xs text-slate-800 focus:outline-none focus:border-orange-500"
-                      />
-                      <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    </div>
-
-                    {isDropdownOpen && (filteredBikes.length > 0 || newBikeModel.trim().length > 0) && (
-                      <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-30 max-h-48 overflow-y-auto divide-y divide-slate-100">
-                        {filteredBikes.map((bike, idx) => (
-                          <button
-                            key={idx}
-                            type="button"
-                            onClick={() => {
-                              setNewBikeModel(bike.name);
-                              setIsDropdownOpen(false);
-                              // A year outside an older model's years is cleared
-                              if (newBikeYear && !yearOptionsFor(bike).includes(Number(newBikeYear))) setNewBikeYear('');
-                            }}
-                            className="w-full text-left px-3 py-2 text-xs hover:bg-orange-50 flex items-center justify-between"
-                          >
-                            <span className="font-semibold text-slate-800 min-w-0 truncate">{bike.name}</span>
-                            <span className="text-[10px] text-slate-400 shrink-0 pl-2">{modelYearsLabel(bike) || bike.brand}</span>
-                          </button>
-                        ))}
-                        {newBikeModel.trim().length > 0 && !filteredBikes.some((b) => b.name.toLowerCase() === newBikeModel.trim().toLowerCase()) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsDropdownOpen(false);
-                            }}
-                            className="w-full text-left px-3 py-2.5 text-xs bg-orange-50/70 hover:bg-orange-100 text-orange-900 font-semibold flex items-center justify-between transition cursor-pointer"
-                          >
-                            <span className="truncate pr-2">+ Use &quot;{newBikeModel.trim()}&quot; as custom model</span>
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-orange-200/80 text-orange-950 font-bold uppercase shrink-0">Custom</span>
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="space-y-1">
-                    <label htmlFor="new-bike-year" className="text-[11px] font-bold text-slate-700 block">
-                      Year model
-                    </label>
-                    <select
-                      id="new-bike-year"
-                      value={newBikeYear}
-                      onChange={(e) => setNewBikeYear(e.target.value)}
-                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-base sm:text-xs text-slate-800 focus:outline-none focus:border-orange-500"
-                    >
-                      <option value="">Not sure</option>
-                      {yearChoices.map((y) => (
-                        <option key={y} value={String(y)}>
-                          {y}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-700 block">
-                      Plate / MV File Number *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={newBikePlate}
-                      onChange={(e) => setNewBikePlate(e.target.value.toUpperCase())}
-                      placeholder="e.g. ND 45821 / TEMP"
-                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 uppercase text-xs text-slate-800 focus:outline-none focus:border-orange-500 font-semibold"
-                    />
-                  </div>
-                </div>
+                <MotorcycleFields
+                  value={{ model: newBikeModel, plate: newBikePlate, year: newBikeYear }}
+                  onChange={(next) => {
+                    setNewBikeModel(next.model);
+                    setNewBikePlate(next.plate);
+                    setNewBikeYear(next.year);
+                  }}
+                  showPopular={motorcycles.length === 0}
+                  idPrefix="book-bike"
+                />
 
                 {/* Real-time alert if typed plate already has an active ticket */}
                 {activeTicketForSelectedBike && (
@@ -1450,11 +1306,13 @@ export default function BookServiceTab({
                         <div className="flex items-start justify-between gap-2">
                           <h3 className="font-semibold text-sm text-slate-900 leading-snug">{pkg.title}</h3>
                           <span className={`shrink-0 text-xs sm:text-sm font-semibold whitespace-nowrap ${pkg.priceMin != null ? 'text-slate-900' : 'text-slate-400'}`}>
-                            {pkg.estimatedCost}
+                            {formatServicePrice(priceForBike(pkg, bikeCc))}
                           </span>
                         </div>
                         <p className="text-xs sm:text-[13px] text-slate-500 leading-relaxed mt-0.5">{pkg.description}</p>
-                        {pkg.priceDetails && pkg.priceDetails.length > 0 && (
+                        {pkg.priceSmallCc != null && bikeCc != null && bikeCc <= SMALL_CC_MAX ? (
+                          <p className="mt-1 text-xs font-medium text-emerald-700">Price for your {bookingBikeModel}</p>
+                        ) : pkg.priceDetails && pkg.priceDetails.length > 0 && (
                           <ul className="mt-1 text-xs text-slate-500 space-y-0.5">
                             {pkg.priceDetails.map((line) => (
                               <li key={line}>{line}</li>

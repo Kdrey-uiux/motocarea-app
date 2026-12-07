@@ -167,6 +167,9 @@ export default function InternalServicesTab({
             checklist: checklistArr,
             inclusions: checklistArr,
             ...priceFields,
+            // The 110–125cc price only stays while the price range is unchanged
+            priceSmallCc:
+              priceMin === s.priceMin && (priceMax ?? null) === (s.priceMax ?? null) ? s.priceSmallCc : undefined,
           };
         }
         return s;
