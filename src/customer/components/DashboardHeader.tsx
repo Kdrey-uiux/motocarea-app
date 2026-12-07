@@ -11,12 +11,25 @@ import {
   BookOpen,
   CheckCheck,
   Moon,
-  Sun
+  Sun,
+  CalendarClock
 } from '../../components/icons';
 import type { ThemePreference } from '../../utils/theme';
 import { TabType, ServiceTicket } from '../../types/dashboard';
 import { HardcopyRequest } from '../../lib/hardcopyService';
 import MotoCareLogo from '../../components/brand/MotoCareLogo';
+import { buildRiderNotifications, RiderNotificationKind } from '../riderNotifications';
+
+/** Icon and color per kind of update; "highlight" marks the ones the rider should act on */
+const NOTIFICATION_LOOK: Record<RiderNotificationKind, { icon: typeof Bell; color: string; highlight: boolean }> = {
+  waiting: { icon: Clock, color: 'text-amber-700 bg-amber-100', highlight: false },
+  booked: { icon: CalendarClock, color: 'text-orange-600 bg-orange-50', highlight: false },
+  in_shop: { icon: Wrench, color: 'text-orange-600 bg-orange-50', highlight: false },
+  ready: { icon: CheckCircle2, color: 'text-emerald-700 bg-emerald-100', highlight: true },
+  hardcopy: { icon: FileText, color: 'text-amber-700 bg-amber-100', highlight: false },
+  hardcopy_ready: { icon: Stamp, color: 'text-emerald-700 bg-emerald-100', highlight: true },
+  done: { icon: ShieldCheck, color: 'text-blue-600 bg-blue-50', highlight: false },
+};
 
 interface DashboardHeaderProps {
   userId?: string | null;
@@ -86,73 +99,8 @@ export default function DashboardHeader({
     };
   }, []);
 
-  // Dynamic Notifications with deterministic IDs & navigation targets
-  const notificationsList = [
-    ...(hardcopyRequests.length > 0
-      ? hardcopyRequests
-          .filter((hr) => hr.status === 'READY_FOR_PICKUP' || hr.status === 'PENDING')
-          .map((hr) => {
-            const isReady = hr.status === 'READY_FOR_PICKUP';
-            return {
-              id: `hardcopy-${hr.id}-${hr.status}`,
-              title: isReady
-                ? `Ready for Pickup: Certified Records (${hr.bikeModel})`
-                : `Preparing Stamped Records: ${hr.bikeModel}`,
-              desc: isReady
-                ? `Your official certified copy (#${hr.id}) is stamped, signed, and waiting for you at the Santa Maria Front Desk Reception.`
-                : `Your hardcopy request (#${hr.id}) has been submitted and is currently being processed by our Service Advisor.`,
-              time: 'Front Desk Claim',
-              isHighPriority: isReady,
-              icon: isReady ? Stamp : FileText,
-              color: isReady ? 'text-emerald-700 bg-emerald-100' : 'text-amber-700 bg-amber-100',
-              targetTab: 'history' as TabType,
-            };
-          })
-      : []),
-    ...(activeTickets.length > 0
-      ? activeTickets.map((t) => {
-          const isTicketReady = t.status === 'READY_FOR_PICKUP';
-          return {
-            id: `active-ticket-${t.id}-${t.status}-${t.stage}`,
-            title: isTicketReady
-              ? `Ready for Pickup: ${t.motorcycles?.model || 'Motorcycle'}`
-              : `${t.motorcycles?.model || 'Motorcycle'}: Stage ${t.stage} Service`,
-            desc: isTicketReady
-              ? `Your ${t.motorcycles?.model || 'motorcycle'} (${t.motorcycles?.plate_number || 'Unit'}) has passed all tests and is ready at the workshop counter.`
-              : `Your ${t.motorcycles?.model || 'motorcycle'} (${t.motorcycles?.plate_number || 'Unit'}) is currently in repair at ${t.assigned_bay || 'Service Bay'}.`,
-            time: 'Live Workshop Alert',
-            isHighPriority: isTicketReady,
-            icon: isTicketReady ? CheckCircle2 : Wrench,
-            color: isTicketReady ? 'text-emerald-600 bg-emerald-50' : 'text-orange-600 bg-orange-50',
-            targetTab: 'overview' as TabType,
-          };
-        })
-      : []),
-    ...(serviceHistory.length > 0
-      ? [
-          {
-            id: `history-${serviceHistory[0].id || serviceHistory[0].ticket_code}`,
-            title: 'Maintenance Log Verified',
-            desc: `Service #${serviceHistory[0].ticket_code} (${serviceHistory[0].service_type}) completed and logged to your digital warranty.`,
-            time: new Date(serviceHistory[0].created_at).toLocaleDateString(),
-            isHighPriority: false,
-            icon: ShieldCheck,
-            color: 'text-blue-600 bg-blue-50',
-            targetTab: 'history' as TabType,
-          },
-        ]
-      : []),
-    {
-      id: 'general-welcome-guarantee',
-      title: 'Workshop Guarantee Active',
-      desc: 'All reservations enjoy our 7-day labor warranty and zero-advance-deposit policy.',
-      time: 'MotoCare Policy',
-      isHighPriority: false,
-      icon: Clock,
-      color: 'text-slate-600 bg-slate-100',
-      targetTab: 'settings' as TabType,
-    },
-  ];
+  // Only real updates from the rider's own bookings and requests (see riderNotifications.ts)
+  const notificationsList = buildRiderNotifications(activeTickets, serviceHistory, hardcopyRequests);
 
   // Calculate unread count strictly based on persistent read notification IDs
   const unreadCount = notificationsList.filter((notif) => !readNotifIds.includes(notif.id)).length;
@@ -312,8 +260,11 @@ export default function DashboardHeader({
                   </div>
 
                   <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                    {notificationsList.length === 0 && (
+                      <p className="py-6 text-center text-xs text-slate-500">No updates yet. Book a service to see it here.</p>
+                    )}
                     {notificationsList.map((notif) => {
-                      const Icon = notif.icon;
+                      const { icon: Icon, color, highlight } = NOTIFICATION_LOOK[notif.kind];
                       const isUnread = !readNotifIds.includes(notif.id);
                       return (
                         <div
@@ -321,14 +272,14 @@ export default function DashboardHeader({
                           onClick={() => handleNotificationClick(notif)}
                           className={`p-3 rounded-2xl border transition text-xs space-y-1 cursor-pointer ${
                             isUnread
-                              ? notif.isHighPriority
+                              ? highlight
                                 ? 'bg-emerald-50/70 border-emerald-300 shadow-2xs'
                                 : 'bg-white border-orange-200 shadow-2xs hover:border-orange-300'
                               : 'bg-slate-50/50 border-slate-100/90 text-slate-500 opacity-75 hover:opacity-100 hover:bg-slate-50'
                           }`}
                         >
                           <div className="flex items-start gap-2.5">
-                            <div className={`p-1.5 rounded-xl ${notif.color} shrink-0 mt-0.5`}>
+                            <div className={`p-1.5 rounded-xl ${color} shrink-0 mt-0.5`}>
                               <Icon className="w-4 h-4" />
                             </div>
                             <div className="flex-1 min-w-0">
@@ -344,7 +295,7 @@ export default function DashboardHeader({
                                 {notif.desc}
                               </p>
                               <span className="text-[11px] text-slate-400 block mt-1">
-                                {notif.time}
+                                {notif.meta}
                               </span>
                             </div>
                           </div>

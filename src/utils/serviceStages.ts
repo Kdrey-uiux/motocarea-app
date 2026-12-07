@@ -22,3 +22,16 @@ export const STAGE_BADGE_CLASS: Record<number, string> = {
   4: 'bg-purple-50 text-purple-800 border-purple-200',
   5: 'bg-emerald-50 text-emerald-800 border-emerald-200',
 };
+
+/** The same 5 stages as the rider sees them (dashboard, tracking page, notifications) */
+export const RIDER_STAGES = [
+  { step: 1, name: 'Check-in' },
+  { step: 2, name: 'Inspection' },
+  { step: 3, name: 'Repair' },
+  { step: 4, name: 'Testing' },
+  { step: 5, name: 'Ready' },
+] as const;
+
+export function riderStageName(step: number): string {
+  return RIDER_STAGES.find((s) => s.step === step)?.name ?? 'Check-in';
+}

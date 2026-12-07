@@ -1,4 +1,5 @@
 import { db } from './supabase';
+import { formatDayDate } from '../utils/dates';
 
 /**
  * Missed booking policy (migration 35): 3 missed bookings within 90 days pauses online
@@ -43,7 +44,5 @@ export async function fetchMissedSummary(userId: string): Promise<MissedSummary 
 
 /** "2027-01-02" -> "Sat, Jan 2" */
 export function formatPauseDate(dateKey: string): string {
-  const [y, m, d] = dateKey.split('-').map((p) => parseInt(p, 10));
-  if (!y || !m || !d) return dateKey;
-  return new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  return formatDayDate(dateKey) || dateKey;
 }

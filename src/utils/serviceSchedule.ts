@@ -1,3 +1,4 @@
+import { formatShortDate } from './dates';
 import { Motorcycle, ServiceTicket } from '../types/dashboard';
 import { getTicketDisplayDate } from './ticketDates';
 
@@ -75,8 +76,9 @@ export function suggestBikeToBook(
   return scored[0].bike;
 }
 
+/** "Dec 8, 2026" (kept for older callers; same as formatShortDate) */
 export function formatServiceDate(date: Date): string {
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  return formatShortDate(date);
 }
 
 /** e.g. "in 45 days", "today", "12 days overdue" */
