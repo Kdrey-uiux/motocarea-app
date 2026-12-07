@@ -1,0 +1,70 @@
+/**
+ * Shop open hours, for timers that should only count while the shop is open.
+ * Times are Philippine time (UTC+8, no daylight saving). Closed on Sundays.
+ */
+
+export interface OpenHours {
+  /** Minutes after midnight when the shop opens (8:00 AM = 480) */
+  openMinute: number;
+  /** Minutes after midnight when the shop closes (8:00 PM = 1200) */
+  closeMinute: number;
+}
+
+export const DEFAULT_OPEN_HOURS: OpenHours = { openMinute: 8 * 60, closeMinute: 20 * 60 };
+
+const PH_OFFSET_MS = 8 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const SUNDAY = 0;
+
+/**
+ * Reads the owner's hours text from Website content, e.g. "8:00 AM – 8:00 PM".
+ * Anything it cannot read falls back to 8:00 AM – 8:00 PM.
+ */
+export function parseOpenHours(text: string | null | undefined): OpenHours {
+  const times = [...String(text ?? '').matchAll(/(\d{1,2})(?::(\d{2}))?\s*([AaPp])\.?\s*[Mm]\.?/g)].map((m) => {
+    const hour = Number(m[1]) % 12;
+    const minute = Number(m[2] ?? 0);
+    const isPm = m[3].toLowerCase() === 'p';
+    return (hour + (isPm ? 12 : 0)) * 60 + minute;
+  });
+  if (times.length < 2) return DEFAULT_OPEN_HOURS;
+  const [openMinute, closeMinute] = times;
+  if (!(closeMinute > openMinute) || minuteOutOfDay(openMinute) || minuteOutOfDay(closeMinute)) return DEFAULT_OPEN_HOURS;
+  return { openMinute, closeMinute };
+}
+
+function minuteOutOfDay(minute: number): boolean {
+  return !Number.isFinite(minute) || minute < 0 || minute > 24 * 60;
+}
+
+/** Start of the Philippine day (as a UTC timestamp) that contains this moment */
+function phDayStart(ms: number): number {
+  return Math.floor((ms + PH_OFFSET_MS) / DAY_MS) * DAY_MS - PH_OFFSET_MS;
+}
+
+function phWeekday(dayStartMs: number): number {
+  return new Date(dayStartMs + PH_OFFSET_MS).getUTCDay();
+}
+
+/** Is the shop open at this moment? */
+export function isShopOpenAt(ms: number, hours: OpenHours = DEFAULT_OPEN_HOURS): boolean {
+  const day = phDayStart(ms);
+  if (phWeekday(day) === SUNDAY) return false;
+  const minute = (ms - day) / 60000;
+  return minute >= hours.openMinute && minute < hours.closeMinute;
+}
+
+/** Minutes between two moments that fall inside open hours (nights and Sundays are skipped) */
+export function openMinutesBetween(startMs: number, endMs: number, hours: OpenHours = DEFAULT_OPEN_HOURS): number {
+  if (!(endMs > startMs)) return 0;
+  let total = 0;
+  for (let day = phDayStart(startMs); day < endMs; day += DAY_MS) {
+    if (phWeekday(day) === SUNDAY) continue;
+    const open = day + hours.openMinute * 60000;
+    const close = day + hours.closeMinute * 60000;
+    const from = Math.max(open, startMs);
+    const to = Math.min(close, endMs);
+    if (to > from) total += to - from;
+  }
+  return Math.floor(total / 60000);
+}

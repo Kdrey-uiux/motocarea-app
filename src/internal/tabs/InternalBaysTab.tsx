@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { InternalTicket } from '../types/internal';
 import { readSharedSetting, saveSharedSetting, SHARED_SETTINGS } from '../../lib/sharedSettings';
 import { isAwaitingArrival } from '../utils/ticketActions';
-import { Wrench, Plus, X, ShieldAlert, ArrowRight, Clock, UserCheck, Power, Trash2, Loader2 } from '../../components/icons';
+import { Wrench, Plus, X, ShieldAlert, ArrowRight, Clock, Pause, UserCheck, Power, Trash2, Loader2 } from '../../components/icons';
 import { toast } from '../utils/toast';
 import { normalizeBayNumber, occupiesBay } from '../utils/bays';
 import { SERVICE_STAGES } from '../../utils/serviceStages';
@@ -11,6 +11,10 @@ import { useNow } from '../hooks/useNow';
 import { useBayCount, saveBayCount, bayLabel, MAX_BAYS, MIN_BAYS } from '../../utils/workshopBays';
 import { recordAuditLog } from '../utils/databaseAuditLogger';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
+import { db } from '../../lib/supabase';
+import { useShopInfo } from '../../utils/shopInfo';
+import { parseOpenHours, isShopOpenAt } from '../../utils/shopHours';
+import { stageTimes, formatStageTime, SLOW_STAGE_MINUTES, type StageEvent } from '../utils/stageTimer';
 
 // Shared looks (same as the staff Dashboard and Queue)
 const CARD = 'bg-white border border-slate-200/70 rounded-2xl sm:rounded-[1.75rem] card-elevated';
@@ -69,6 +73,40 @@ export default function InternalBaysTab({
   }, []);
 
   const now = useNow();
+
+  // Stage timer: when each job on a bay started each stage (written by the database, migration 38).
+  // Only open hours count, so the timer stops by itself at closing time and on Sundays.
+  const shop = useShopInfo();
+  const openHours = useMemo(() => parseOpenHours(shop.openHours), [shop.openHours]);
+  const isShopOpen = isShopOpenAt(now, openHours);
+  const [stageEvents, setStageEvents] = useState<Record<string, StageEvent[]>>({});
+  // Reload when a job enters or leaves a bay, or changes stage
+  const bayJobsKey = tickets
+    .filter((t) => occupiesBay(t))
+    .map((t) => `${t.id}:${t.stage}:${t.status}`)
+    .sort()
+    .join('|');
+  useEffect(() => {
+    const ids = bayJobsKey ? bayJobsKey.split('|').map((part) => part.split(':')[0]) : [];
+    // Nothing on the bays: old entries are simply never looked up
+    if (ids.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      const { data, error } = await db()
+        .from('ticket_stage_events')
+        .select('ticket_id, stage, started_at')
+        .in('ticket_id', ids)
+        .order('started_at', { ascending: true });
+      // Before migration 38 is run the table is missing: just show no times
+      if (cancelled || error || !data) return;
+      const byTicket: Record<string, StageEvent[]> = {};
+      for (const row of data as StageEvent[]) (byTicket[row.ticket_id] ??= []).push(row);
+      setStageEvents(byTicket);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [bayJobsKey]);
 
   // Quick Dispatch Selection Modal State for vacant bay
   const [dispatchTargetBay, setDispatchTargetBay] = useState<string | null>(null);
@@ -274,8 +312,10 @@ export default function InternalBaysTab({
           if (ticket) {
             const mechanic =
               ticket.assigned_mechanic && ticket.assigned_mechanic !== 'Queued for Assignment' ? ticket.assigned_mechanic : null;
-            const mins = minutesIn(ticket.created_at);
-            const isLong = mins >= LONG_JOB_MINUTES;
+            const events = stageEvents[ticket.id] ?? [];
+            const timer = events.length > 0 ? stageTimes(events, ticket.stage, now, openHours) : null;
+            const isLong = (timer?.totalMinutes ?? 0) >= LONG_JOB_MINUTES;
+            const customer = ticket.customer_name?.trim() || (ticket.is_walk_in ? 'Walk-in customer' : 'Rider');
 
             return (
               <div key={bay.id} className={`${CARD} relative overflow-hidden p-5 flex flex-col min-h-[16rem]`}>
@@ -291,23 +331,36 @@ export default function InternalBaysTab({
                       </span>
                     )}
                   </span>
-                  {/* Only a walk-in's ticket starts when the motorcycle arrives; a booking's starts when it was booked */}
-                  {ticket.is_walk_in && (
-                    <span
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium ${
-                        isLong ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
-                      }`}
-                      title={isLong ? 'On the bay for more than 3 hours' : 'Time in the shop'}
-                    >
-                      <Clock className="w-3.5 h-3.5" />
-                      {formatMinutes(mins)}
-                    </span>
-                  )}
+                  {/* Time at the shop (open hours only); stops by itself when the shop is closed */}
+                  {timer &&
+                    (isShopOpen ? (
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold tabular-nums ${
+                          isLong ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
+                        }`}
+                        title={isLong ? 'At the shop for more than 3 open hours' : 'Time at the shop (open hours only)'}
+                      >
+                        <Clock className="w-3.5 h-3.5" />
+                        {formatStageTime(timer.totalMinutes)}
+                      </span>
+                    ) : (
+                      <span
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 text-xs font-medium tabular-nums"
+                        title={`Paused while the shop is closed (open ${shop.openHours}, Monday to Saturday)`}
+                      >
+                        <Pause className="w-3.5 h-3.5" />
+                        {formatStageTime(timer.totalMinutes)} · Paused, shop closed
+                      </span>
+                    ))}
                 </div>
 
                 <div className="mt-4 min-w-0">
                   <p className="font-display text-lg font-bold tracking-tight text-slate-900 leading-snug truncate" title={ticket.motorcycles?.model}>
                     {ticket.motorcycles?.model || 'Motorcycle'}
+                  </p>
+                  {/* Who owns the motorcycle on this bay */}
+                  <p className="mt-0.5 text-sm font-medium text-slate-700 truncate" title={customer}>
+                    {customer}
                   </p>
                   <p className="text-xs text-slate-500 truncate">
                     <span className="font-mono">{ticket.motorcycles?.plate_number || 'No plate'}</span> · {ticket.service_type}
@@ -315,22 +368,34 @@ export default function InternalBaysTab({
                 </div>
 
                 <div className="mt-4 grid grid-cols-5 gap-1" aria-label={`Stage ${ticket.stage} of 5`}>
-                  {SERVICE_STAGES.map((st) => (
-                    <div key={st.step} className="min-w-0">
-                      <div
-                        className={`h-1.5 rounded-full ${
-                          st.step < ticket.stage ? 'bg-orange-300' : st.step === ticket.stage ? 'bg-orange-500' : 'bg-slate-200'
-                        }`}
-                      />
-                      <span
-                        className={`block text-[10px] mt-1 truncate ${
-                          st.step === ticket.stage ? 'text-slate-900 font-semibold' : 'text-slate-400'
-                        }`}
-                      >
-                        {st.name}
-                      </span>
-                    </div>
-                  ))}
+                  {SERVICE_STAGES.map((st) => {
+                    const isCurrent = st.step === ticket.stage;
+                    const minutes = timer?.minutesByStage[st.step];
+                    const isSlow = isCurrent && (timer?.currentMinutes ?? 0) >= SLOW_STAGE_MINUTES;
+                    return (
+                      <div key={st.step} className="min-w-0">
+                        <div
+                          className={`h-1.5 rounded-full ${
+                            st.step < ticket.stage ? 'bg-orange-300' : isCurrent ? (isSlow ? 'bg-amber-500' : 'bg-orange-500') : 'bg-slate-200'
+                          }`}
+                        />
+                        <span className={`block text-[10px] mt-1 truncate ${isCurrent ? 'text-slate-900 font-semibold' : 'text-slate-400'}`}>
+                          {st.name}
+                        </span>
+                        {/* Time spent in this stage (open hours); the current one keeps counting */}
+                        {minutes !== undefined && (
+                          <span
+                            className={`block text-[11px] tabular-nums leading-tight ${
+                              isSlow ? 'text-amber-700 font-semibold' : isCurrent ? 'text-orange-600 font-semibold' : 'text-slate-500'
+                            }`}
+                            title={isSlow ? `In ${st.name} for over ${SLOW_STAGE_MINUTES / 60} open hours` : `Time in ${st.name}`}
+                          >
+                            {formatStageTime(minutes)}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
 
                 <div className="mt-auto pt-4 flex items-center justify-between gap-2">

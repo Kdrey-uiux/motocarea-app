@@ -26,6 +26,7 @@ import {
   CaretRight,
   XCircle as PhXCircle,
   Clock as PhClock,
+  Pause as PhPause,
   Copy as PhCopy,
   DownloadSimple,
   PencilSimple,
@@ -132,6 +133,7 @@ export const ChevronDown = bold(CaretDown, 'ChevronDown');
 export const ChevronRight = bold(CaretRight, 'ChevronRight');
 export const CircleX = fill(PhXCircle, 'CircleX');
 export const Clock = fill(PhClock, 'Clock');
+export const Pause = fill(PhPause, 'Pause');
 export const Copy = fill(PhCopy, 'Copy');
 export const Download = bold(DownloadSimple, 'Download');
 export const Edit = fill(PencilSimple, 'Edit');
