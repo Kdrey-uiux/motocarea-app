@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect, useCallback, type ReactNode } from 'react';
 import { supabase } from '../../lib/supabase';
 import { broadcastTicketSync } from '../../lib/realtimeSync';
 import { Motorcycle, ServiceTicket } from '../../types/dashboard';
@@ -7,7 +7,6 @@ import { addRiderMotorcycle, cleanPlate } from '../../lib/riderMotorcycles';
 import {
   AlertCircle,
   Loader2,
-  CheckCircle2,
   Activity,
   ChevronRight,
   ChevronLeft,
@@ -15,7 +14,6 @@ import {
   ChevronUp,
   ArrowLeft,
   Check,
-  Lock,
   MessageSquare,
   XCircle,
   CalendarSync,
@@ -274,36 +272,6 @@ export default function BookServiceTab({
     }
   }, [bikeMode, selectedBikeId, motorcycles, newBikePlate, getActiveTicketForBike]);
 
-  // Duplicate Check: Same motorcycle cannot be scheduled if it has an active ticket OR already booked on the selected date
-  const activeDuplicate = useMemo(() => {
-    if (activeTicketForSelectedBike) {
-      return activeTicketForSelectedBike;
-    }
-
-    const selectedExistingBike = motorcycles.find((b) => b.id === selectedBikeId);
-    const targetPlate =
-      bikeMode === 'existing' && selectedExistingBike
-        ? selectedExistingBike.plate_number
-        : newBikePlate;
-
-    if (!targetPlate || !targetPlate.trim()) return null;
-    const cleanTarget = cleanPlate(targetPlate);
-
-    return (activeTickets || []).find((ticket) => {
-      if (ticket.status === 'CANCELLED' || ticket.status === 'COMPLETED' || ticket.status === 'MISSED' || ticket.status === 'NO_SHOW' || ticket.status === 'CANCELLED_BY_ADMIN') return false;
-      if (activeReschedule && ticket.id === activeReschedule.id) return false;
-      const ticketPlate = ticket.motorcycles?.plate_number
-        ? cleanPlate(ticket.motorcycles.plate_number)
-        : '';
-      const ticketDate = ticket.dropoff_date || '';
-
-      // Block if same plate on the same date (regardless of service type!), OR if motorcycle is currently in progress
-      return (
-        (ticketPlate === cleanTarget && ticketDate === dropoffDate) ||
-        (ticketPlate === cleanTarget && (ticket.status === 'IN_PROGRESS' || ticket.status === 'READY_FOR_PICKUP'))
-      );
-    });
-  }, [activeTicketForSelectedBike, bikeMode, selectedBikeId, motorcycles, newBikePlate, activeTickets, dropoffDate, activeReschedule]);
 
   // Selected package details (null when nothing is chosen yet)
   // Picked services in workshop order (the catalog's order), not in the order they were tapped
@@ -556,9 +524,7 @@ export default function BookServiceTab({
         return;
       }
       if (activeTicketForSelectedBike) {
-        setErrorMsg(
-          `This motorcycle already has active Ticket #${activeTicketForSelectedBike.ticket_code} (${activeTicketForSelectedBike.service_type}). A motorcycle can only have one active service ticket at a time.`
-        );
+        setErrorMsg(`This motorcycle already has a booking (ticket ${activeTicketForSelectedBike.ticket_code}).`);
         return;
       }
       if (!serviceType) {
@@ -589,12 +555,6 @@ export default function BookServiceTab({
       }
       if (morningOnly && !openWindows.some((w) => w.id === selectedTimeWindow)) {
         setErrorMsg('Overhauls start in the morning. Please pick 8:00 – 10:00 AM.');
-        return;
-      }
-      if (activeDuplicate) {
-        setErrorMsg(
-          `Active booking detected for this motorcycle (Ticket #${activeDuplicate.ticket_code}). Cannot create duplicate reservations.`
-        );
         return;
       }
       setCurrentStep(3);
@@ -651,11 +611,9 @@ export default function BookServiceTab({
       }
     }
 
-    if (activeDuplicate || activeTicketForSelectedBike) {
-      const conflictTicket = activeDuplicate || activeTicketForSelectedBike;
-      setErrorMsg(
-        `Active booking detected. Ticket #${conflictTicket?.ticket_code} (${conflictTicket?.service_type}) is already open for this motorcycle.`
-      );
+    // One booking per motorcycle (a booking may have arrived while this page was open)
+    if (activeTicketForSelectedBike) {
+      setErrorMsg(`This motorcycle already has a booking (ticket ${activeTicketForSelectedBike.ticket_code}).`);
       return;
     }
 
@@ -793,14 +751,20 @@ export default function BookServiceTab({
               <>Book a <span className="text-orange-500">service</span></>
             )}
           </h2>
-          <p className="mt-2 text-sm text-slate-500">Four quick steps. The shop confirms your booking before your drop-off day.</p>
+          <p className="mt-2 text-sm text-slate-500">
+            Three steps. The shop accepts your booking before your drop-off day.{' '}
+            <button
+              type="button"
+              onClick={() => setShowRules(true)}
+              className="inline-flex items-center gap-1 font-semibold text-orange-600 hover:text-orange-700 underline underline-offset-2 cursor-pointer"
+            >
+              <Info className="w-3.5 h-3.5" />
+              Booking rules
+            </button>
+          </p>
         </div>
-        <p className="text-xs text-slate-500 sm:text-right shrink-0">
-          Open Monday to Saturday
-          <br className="hidden sm:block" />
-          <span className="sm:hidden"> · </span>{dailyCapacity} bookings a day · Pay cash at the counter
-        </p>
       </div>
+      <BookingRulesModal isOpen={showRules} onClose={() => setShowRules(false)} />
 
       {/* Reschedule Active Banner */}
       {activeReschedule && (
@@ -836,122 +800,52 @@ export default function BookServiceTab({
         </div>
       )}
 
-      {/* SERVICE BOOKING STEPPER NAVIGATION BAR (Responsive Mobile & Desktop) */}
-      <div className={`${CARD} p-4 sm:p-5`}>
-        {/* Mobile Stepper (< sm) */}
-        <div className="sm:hidden space-y-2">
-          <div className="flex items-center justify-between">
-            <div>
-              <span className="text-xs font-semibold text-orange-600 block">Step {currentStep} of 3</span>
-              <span className="text-xs font-bold text-slate-900 block">
-                {stepsList[currentStep - 1].title}
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              {stepsList.map((st) => {
-                const isPast = st.num < currentStep;
-                const isCurrent = st.num === currentStep;
-                return (
-                  <button
-                    key={st.num}
-                    type="button"
-                    disabled={st.num > currentStep}
-                    onClick={() => {
-                      if (isPast) {
-                        setErrorMsg(null);
-                        setCurrentStep(st.num as 1 | 2 | 3);
-                      }
-                    }}
-                    className={`w-8 h-8 rounded-full text-xs font-bold flex items-center justify-center transition-all ${
-                      isCurrent
-                        ? 'bg-orange-500 text-white shadow-xs scale-105'
-                        : isPast
-                        ? 'bg-orange-100 text-orange-600 cursor-pointer active:scale-95'
-                        : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                    }`}
-                  >
-                    {isPast ? <Check className="w-3.5 h-3.5" /> : st.num}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
-            <div
-              className="bg-orange-500 h-full rounded-full transition-all duration-300"
-              style={{ width: `${(currentStep / 3) * 100}%` }}
-            />
-          </div>
-        </div>
-
-        {/* Desktop Stepper (>= sm) */}
-        <div className="hidden sm:grid sm:grid-cols-3 gap-2.5">
+      {/* Steps: one bar for phones and desktops; a finished step can be tapped to go back */}
+      <div className={`${CARD} p-3 sm:p-4`}>
+        <ol className="grid grid-cols-3 gap-2">
           {stepsList.map((step) => {
-            const isCompleted = currentStep > step.num;
+            const isDone = currentStep > step.num;
             const isCurrent = currentStep === step.num;
-
             return (
-              <button
-                key={step.num}
-                type="button"
-                onClick={() => {
-                  if (step.num < currentStep) {
+              <li key={step.num}>
+                <button
+                  type="button"
+                  disabled={!isDone}
+                  aria-current={isCurrent ? 'step' : undefined}
+                  onClick={() => {
                     setErrorMsg(null);
                     setCurrentStep(step.num as 1 | 2 | 3);
-                  }
-                }}
-                disabled={step.num > currentStep}
-                className={`flex items-center gap-2.5 p-2.5 rounded-2xl text-left transition-all ${
-                  isCurrent
-                    ? 'bg-orange-500 text-white shadow-md shadow-orange-500/20'
-                    : isCompleted
-                    ? 'bg-white hover:bg-slate-50 text-slate-800 cursor-pointer border border-slate-200'
-                    : 'bg-slate-50 text-slate-400 cursor-not-allowed border border-slate-200/60'
-                }`}
-              >
-                <div
-                  className={`w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center shrink-0 ${
+                  }}
+                  className={`w-full flex items-center justify-center sm:justify-start gap-2.5 p-2 sm:p-2.5 rounded-2xl text-left transition ${
                     isCurrent
-                      ? 'bg-[#ffffff] text-[#ea580c]'
-                      : isCompleted
-                      ? 'bg-orange-100 text-orange-600'
-                      : 'bg-slate-200 text-slate-500'
+                      ? 'bg-orange-500 text-white shadow-md shadow-orange-500/20'
+                      : isDone
+                      ? 'bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 cursor-pointer'
+                      : 'bg-slate-50 text-slate-400 border border-slate-200/60 cursor-default'
                   }`}
                 >
-                  {isCompleted ? <Check className="w-4 h-4" /> : step.num}
-                </div>
-                <div className="truncate">
-                  <span className={`text-[11px] block ${isCurrent ? 'text-white/80' : 'text-slate-400'}`}>
-                    Step {step.num}
+                  <span
+                    className={`w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center shrink-0 ${
+                      isCurrent ? 'bg-white text-orange-600' : isDone ? 'bg-orange-100 text-orange-600' : 'bg-slate-200 text-slate-500'
+                    }`}
+                  >
+                    {isDone ? <Check className="w-4 h-4" /> : step.num}
                   </span>
-                  <span className="text-sm font-semibold truncate block">{step.title}</span>
-                </div>
-              </button>
+                  <span className="hidden sm:block text-sm font-semibold truncate">{step.title}</span>
+                </button>
+              </li>
             );
           })}
-        </div>
+        </ol>
+        <p className="sm:hidden mt-2 text-center text-xs font-semibold text-slate-700">
+          Step {currentStep} of 3 · {stepsList[currentStep - 1].title}
+        </p>
       </div>
 
-      <div className="flex justify-end -mt-2">
-        <button
-          type="button"
-          onClick={() => setShowRules(true)}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-orange-600 hover:text-orange-700 underline underline-offset-2 cursor-pointer"
-        >
-          <Info className="w-3.5 h-3.5" />
-          Booking rules
-        </button>
-      </div>
-      <BookingRulesModal isOpen={showRules} onClose={() => setShowRules(false)} />
-
-      {/* ERROR NOTICE */}
       {errorMsg && (
-        <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl flex items-start gap-3 text-rose-800 text-xs shadow-xs">
+        <div role="alert" className="p-4 bg-rose-50 border border-rose-200 rounded-2xl flex items-start gap-3 text-rose-800 text-sm">
           <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-          <div className="flex-1">
-            <strong className="font-bold block">Notice</strong>
-            <span>{errorMsg}</span>
-          </div>
+          <span>{errorMsg}</span>
         </div>
       )}
 
@@ -961,29 +855,24 @@ export default function BookServiceTab({
       {currentStep === 1 && (
         <div className="space-y-4">
           <div className={`${CARD} p-4 sm:p-7 space-y-6`}>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-2">
-              <div>
-                <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-[-0.02em] leading-snug">
-                  Your motorcycle
-                </h2>
-                <p className="text-sm text-slate-500 mt-1">
-                  Pick the motorcycle you will bring in, and tell us what you notice.
-                </p>
-              </div>
-
-              {motorcycles.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBikeMode(bikeMode === 'existing' ? 'new' : 'existing');
-                    if (errorMsg) setErrorMsg(null);
-                  }}
-                  className="text-xs font-semibold text-orange-600 hover:text-orange-700 bg-orange-50 px-3.5 py-2 rounded-full transition flex items-center gap-1 self-start sm:self-auto cursor-pointer"
-                >
-                  {bikeMode === 'existing' ? 'Add another motorcycle' : `Use a saved motorcycle (${motorcycles.length})`}
-                </button>
-              )}
-            </div>
+            <StepTitle
+              title="Your motorcycle"
+              subtitle="Pick the motorcycle you will bring in, and tell us what you notice."
+              aside={
+                motorcycles.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBikeMode(bikeMode === 'existing' ? 'new' : 'existing');
+                      if (errorMsg) setErrorMsg(null);
+                    }}
+                    className="text-xs font-semibold text-orange-600 hover:text-orange-700 bg-orange-50 px-3.5 py-2 rounded-full transition self-start sm:self-auto cursor-pointer"
+                  >
+                    {bikeMode === 'existing' ? 'Add another motorcycle' : `Use a saved motorcycle (${motorcycles.length})`}
+                  </button>
+                )
+              }
+            />
 
             {/* Motorcycle Selector */}
             {bikeMode === 'existing' && motorcycles.length > 0 ? (
@@ -1081,62 +970,10 @@ export default function BookServiceTab({
                   </div>
                 )}
 
-                {/* Active Ticket Alert Card for Selected Motorcycle */}
-                {activeTicketForSelectedBike && (
-                  <div className="p-4 bg-amber-50 border border-amber-200/90 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-amber-900 shadow-xs animate-in fade-in duration-200">
-                    <div className="flex items-start gap-3">
-                      <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                      <div className="space-y-0.5 text-xs">
-                        <strong className="font-bold text-amber-950 block">
-                          Motorcycle Currently in Workshop (Ticket #{activeTicketForSelectedBike.ticket_code})
-                        </strong>
-                        <p className="text-amber-800 leading-relaxed">
-                          This vehicle is actively being serviced for <strong>{activeTicketForSelectedBike.service_type}</strong> (Stage {activeTicketForSelectedBike.stage}). A motorcycle cannot have concurrent bookings until the current ticket is completed.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-amber-200/60">
-                      {onRequestCancelTicket && activeTicketForSelectedBike.stage === 1 && (
-                        <button
-                          type="button"
-                          onClick={() => onRequestCancelTicket(activeTicketForSelectedBike)}
-                          className="flex-1 sm:flex-initial px-3 py-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
-                        >
-                          <XCircle className="w-3.5 h-3.5 text-rose-600" />
-                          <span>Cancel booking</span>
-                        </button>
-                      )}
-                      {onNavigateTab && (
-                        <button
-                          type="button"
-                          onClick={() => onNavigateTab('overview')}
-                          className="flex-1 sm:flex-initial px-3.5 py-1.5 rounded-full bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5"
-                        >
-                          <Activity className="w-3.5 h-3.5" />
-                          <span>Track Repair</span>
-                        </button>
-                      )}
-                      {onOpenChat && (
-                        <button
-                          type="button"
-                          onClick={onOpenChat}
-                          className="flex-1 sm:flex-initial px-3 py-1.5 rounded-full bg-white hover:bg-amber-100/60 text-amber-900 border border-amber-300 text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5"
-                        >
-                          <MessageSquare className="w-3.5 h-3.5 text-amber-700" />
-                          <span>Chat Shop</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
               </div>
             ) : (
-              /* Inline new bike registration */
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-3">
-                <div className="text-[11px] text-slate-500 font-medium">
-                  Registering a new motorcycle. It will be saved automatically to your garage:
-                </div>
+              /* A new motorcycle (saved to the rider's account when the booking is sent) */
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/90">
                 <MotorcycleFields
                   value={{ model: newBikeModel, plate: newBikePlate, year: newBikeYear }}
                   onChange={(next) => {
@@ -1147,28 +984,52 @@ export default function BookServiceTab({
                   showPopular={motorcycles.length === 0}
                   idPrefix="book-bike"
                 />
+              </div>
+            )}
 
-                {/* Real-time alert if typed plate already has an active ticket */}
-                {activeTicketForSelectedBike && (
-                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-amber-900 animate-in fade-in duration-200">
-                    <div className="flex items-center gap-2.5">
-                      <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                      <span>
-                        Plate <strong>{newBikePlate}</strong> already has open Ticket #{activeTicketForSelectedBike.ticket_code} ({activeTicketForSelectedBike.service_type}).
-                      </span>
-                    </div>
-                    {onRequestCancelTicket && activeTicketForSelectedBike.stage === 1 && (
-                      <button
-                        type="button"
-                        onClick={() => onRequestCancelTicket(activeTicketForSelectedBike)}
-                        className="px-3 py-1 rounded-full bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 text-[11px] font-semibold transition cursor-pointer flex items-center justify-center gap-1 shrink-0 self-start sm:self-auto"
-                      >
-                        <XCircle className="w-3 h-3 text-rose-500" />
-                        <span>Cancel Booking</span>
-                      </button>
-                    )}
-                  </div>
-                )}
+            {/* One booking per motorcycle: one notice, whether the motorcycle was picked or typed */}
+            {activeTicketForSelectedBike && (
+              <div role="status" className="p-4 bg-amber-50 border border-amber-200 rounded-2xl space-y-3 text-sm text-amber-900">
+                <p className="flex items-start gap-2.5">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <span>
+                    <strong className="font-semibold">This motorcycle already has a booking</strong> (ticket{' '}
+                    {activeTicketForSelectedBike.ticket_code}, {activeTicketForSelectedBike.service_type}). One booking per
+                    motorcycle at a time.
+                  </span>
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {onNavigateTab && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab('overview')}
+                      className="h-9 px-4 rounded-full bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5"
+                    >
+                      <Activity className="w-3.5 h-3.5" />
+                      See it on your Dashboard
+                    </button>
+                  )}
+                  {onRequestCancelTicket && activeTicketForSelectedBike.stage === 1 && (
+                    <button
+                      type="button"
+                      onClick={() => onRequestCancelTicket(activeTicketForSelectedBike)}
+                      className="h-9 px-4 rounded-full bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      Cancel booking
+                    </button>
+                  )}
+                  {onOpenChat && (
+                    <button
+                      type="button"
+                      onClick={onOpenChat}
+                      className="h-9 px-4 rounded-full bg-white hover:bg-amber-100/60 text-amber-900 border border-amber-300 text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      Message the shop
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 
@@ -1229,17 +1090,15 @@ export default function BookServiceTab({
       {currentStep === 1 && (
         <div className="space-y-4 pb-16 sm:pb-8">
           <div id="tour-booking-packages" className={`${CARD} p-4 sm:p-7 space-y-4`}>
-            {/* Header Title & Subtitle */}
-            <div className="pb-3 sm:pb-4 border-b border-slate-100">
-              <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-[-0.02em] leading-snug">
-                Choose a service
-              </h2>
-              <p className="text-sm text-slate-500 mt-1">
-                Pick one or more. Not sure what's wrong? Pick{' '}
-                <strong className="font-semibold text-slate-700">Check-up / Diagnose</strong>.
-                Prices are estimates; the shop confirms after checking your motorcycle.
-              </p>
-            </div>
+            <StepTitle
+              title="Choose a service"
+              subtitle={
+                <>
+                  Pick one or more. Not sure what&apos;s wrong? Pick{' '}
+                  <strong className="font-semibold text-slate-700">Check-up / Diagnose</strong>.
+                </>
+              }
+            />
 
             {/* Category filter: swipes on phones, wraps on larger screens */}
             <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1 no-scrollbar sm:flex-wrap -mx-4 px-4 pr-10 sm:mx-0 sm:px-0 [mask-image:linear-gradient(to_right,black_80%,transparent)] sm:[mask-image:none]">
@@ -1346,11 +1205,6 @@ export default function BookServiceTab({
                           </ul>
                         )}
 
-                        {pkg.isDiagnostic && isSelected && selectedPackages.length >= 1 && (
-                          <p className="mt-2 text-xs text-slate-600 leading-relaxed">
-                            Tell us what you notice (sounds, leaks, hard to start) in the next step.
-                          </p>
-                        )}
                       </div>
                     </div>
                   </div>
@@ -1368,42 +1222,30 @@ export default function BookServiceTab({
               {PRICE_NOTE} {FREE_WITH_SERVICE}
             </p>
 
-            {/* Step 1 Footer Action */}
-            <div className="flex flex-col sm:flex-row items-center justify-between pt-5 border-t border-slate-100 gap-3">
-              <div className="text-xs text-slate-500 text-center sm:text-left min-w-0">
-                {selectedPackages.length > 0 ? (
-                  <>
-                    {selectedPackages.length} picked:{' '}
-                    <strong className="text-slate-900">{selectedPackages.map((p) => p.title).join(SERVICE_JOIN)}</strong>
-                    <span className="block mt-0.5">
+            <StepActions
+              left={
+                <p className="text-xs text-slate-500 text-center sm:text-left min-w-0">
+                  {selectedPackages.length > 0 ? (
+                    <>
+                      {selectedPackages.length} picked ·{' '}
                       Estimate: <strong className="text-slate-900">{estimateText}</strong>
-                    </span>
-                  </>
-                ) : (
-                  <span className="text-slate-400 font-medium">Tap the services you need</span>
-                )}
-              </div>
-
+                    </>
+                  ) : (
+                    'Tap the services you need'
+                  )}
+                </p>
+              }
+            >
               <button
                 type="button"
                 disabled={!serviceType || Boolean(activeTicketForSelectedBike)}
                 onClick={handleNextStep}
-                className={`w-full sm:w-auto font-semibold text-xs py-2.5 px-6 rounded-full flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                  serviceType && !activeTicketForSelectedBike
-                    ? 'bg-orange-500 hover:bg-orange-600 text-white shadow-sm shadow-orange-500/20 active:scale-95'
-                    : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-80'
-                }`}
+                className={PRIMARY_BTN}
               >
-                <span>
-                  {activeTicketForSelectedBike
-                    ? 'This motorcycle already has a booking'
-                    : serviceType
-                    ? 'Next: day & time'
-                    : 'Choose a service'}
-                </span>
-                {serviceType && !activeTicketForSelectedBike && <ChevronRight className="w-4 h-4" />}
+                Next: day &amp; time
+                <ChevronRight className="w-4 h-4" />
               </button>
-            </div>
+            </StepActions>
           </div>
         </div>
       )}
@@ -1414,19 +1256,11 @@ export default function BookServiceTab({
       {currentStep === 2 && (
         <div className="space-y-4">
           <div className={`${CARD} p-4 sm:p-7 space-y-6`}>
-            {/* Header / Intro */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-2">
-              <div>
-                <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-[-0.02em] leading-snug">
-                  Pick a drop-off day and time
-                </h2>
-                <p className="text-sm text-slate-500 mt-1">
-                  Choose a day on the calendar, then the time you will arrive.
-                </p>
-              </div>
-
-              {dropoffDate && (
-                /* Plain coloured text: no badge, no dot */
+            <StepTitle
+              title="Pick a drop-off day and time"
+              subtitle="Choose a day on the calendar, then the time you will arrive."
+              aside={
+                dropoffDate && (
                 <p
                   className={`text-sm font-semibold sm:text-right ${
                     currentCapacity.status === 'CLOSED' || currentCapacity.isSunday
@@ -1446,24 +1280,14 @@ export default function BookServiceTab({
                     ? `Almost full: ${currentCapacity.remainingSlots} slot${currentCapacity.remainingSlots === 1 ? '' : 's'} left`
                     : `${currentCapacity.remainingSlots} of ${dailyCapacity} slots open`}
                 </p>
-              )}
-            </div>
+                )
+              }
+            />
 
-            {/* STEP 1: MONTHLY CALENDAR GRID VIEW */}
+            {/* Calendar */}
             <div className="space-y-3">
-              {/* Stacks on phones: title first, then the month navigator full width */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div>
-                  <label className="text-xs font-bold text-slate-800 block">
-                    Pick a day
-                  </label>
-                  <p className="text-[11px] text-slate-400">
-                    Monday to Saturday, up to {dailyCapacity} bikes a day. Closed on Sundays.
-                  </p>
-                </div>
-
-                {/* Month Navigator Controls */}
-                <div className="flex items-center gap-1 sm:gap-2">
+              <div className="flex justify-end">
+                <div className="w-full sm:w-auto flex items-center gap-1 sm:gap-2">
                   {!isCurrentMonth && (
                     <button
                       type="button"
@@ -1643,49 +1467,13 @@ export default function BookServiceTab({
               </div>
             </div>
 
-            {/* STEP 2: TIME SLOT SELECTION (CONDITIONAL) */}
+            {/* Arrival time */}
             <div className="space-y-3 pt-2 border-t border-slate-100">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-xs sm:text-sm font-bold text-slate-900">
-                    Pick your arrival time
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    {dropoffDate
-                      ? 'Select your arrival window for technician hand-over.'
-                      : 'Locked: Please pick an available date above to unlock arrival windows.'}
-                  </p>
-                </div>
-              </div>
+              <h3 className="text-sm font-bold text-slate-900">
+                {dropoffDate ? `Arrival time on ${formatDayDate(dropoffDate)}` : 'Arrival time'}
+                {!dropoffDate && <span className="ml-2 text-xs font-normal text-slate-500">Pick a day first.</span>}
+              </h3>
 
-              {!dropoffDate ? (
-                <div className="p-4 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 flex items-center gap-3 animate-in fade-in">
-                  <div className="w-9 h-9 rounded-full bg-slate-200/90 text-slate-500 flex items-center justify-center shrink-0">
-                    <Lock className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-700">Time Slots Locked</h4>
-                    <p className="text-[11px] text-slate-500">
-                      Please select an available date on the calendar above to activate and choose your drop-off window.
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <div className="p-3 sm:p-3.5 rounded-2xl bg-orange-50/70 border border-orange-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 animate-in fade-in">
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-orange-600 shrink-0" />
-                    <span className="text-xs font-bold text-slate-900">
-                      Drop-off:{' '}
-                      {formatFullDayDate(dropoffDate)}
-                    </span>
-                  </div>
-                  <span className="text-xs font-semibold text-orange-700">
-                    {currentCapacity.remainingSlots} of {currentCapacity.totalSlots} slots open
-                  </span>
-                </div>
-              )}
-
-              {/* Time Window Cards */}
               {morningOnly && (
                 <p className="text-sm font-medium text-orange-700">
                   Overhauls take most of the day, so they start in the morning (8:00 – 10:00 AM).
@@ -1737,27 +1525,12 @@ export default function BookServiceTab({
               </div>
             </div>
 
-            {/* Step 2 Actions */}
-            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between pt-5 border-t border-slate-100 gap-3">
-              <button
-                type="button"
-                onClick={() => setCurrentStep(1)}
-                className="w-full sm:w-auto text-slate-600 hover:text-slate-900 font-semibold text-xs py-2.5 px-4 rounded-full border border-slate-200 hover:bg-slate-50 flex items-center justify-center gap-1.5 transition cursor-pointer"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Back</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={!dropoffDate || isDateFullyBooked}
-                onClick={handleNextStep}
-                className="w-full sm:w-auto bg-orange-500 hover:bg-orange-600 text-white font-semibold text-xs py-2.5 px-6 rounded-full flex items-center justify-center gap-1.5 shadow-sm shadow-orange-500/20 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <span>Next: check your booking</span>
+            <StepActions onBack={() => setCurrentStep(1)}>
+              <button type="button" disabled={!dropoffDate || isDateFullyBooked} onClick={handleNextStep} className={PRIMARY_BTN}>
+                Next: check your booking
                 <ChevronRight className="w-4 h-4" />
               </button>
-            </div>
+            </StepActions>
           </div>
         </div>
       )}
@@ -1768,13 +1541,7 @@ export default function BookServiceTab({
       {currentStep === 3 && (
         <div className="space-y-4">
           <div className={`${CARD} p-4 sm:p-7 space-y-6`}>
-            <div className="pb-4 border-b border-slate-100">
-              <span className="text-xs font-semibold text-orange-600 block">Last step</span>
-              <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-[-0.02em] leading-snug mt-0.5">
-                Check your booking
-              </h2>
-              <p className="text-sm text-slate-500 mt-1">Make sure everything is right before you confirm.</p>
-            </div>
+            <StepTitle title="Check your booking" subtitle="Make sure everything is right before you confirm." />
 
             {/* One summary list; "Change" jumps back to that step */}
             <dl className="rounded-2xl border border-slate-200 divide-y divide-slate-100 text-sm">
@@ -1845,53 +1612,62 @@ export default function BookServiceTab({
                 &quot;Change my booking&quot;) before your drop-off. {MISSED_POLICY_TEXT}
               </p>
               <p>
-                <strong className="font-semibold text-slate-900">Payment:</strong> the estimate above is for labor only.
-                The shop confirms the price after checking your motorcycle and asks you first before adding any parts. You
-                pay in cash at the counter when you pick it up.
+                <strong className="font-semibold text-slate-900">Payment:</strong> cash at the counter when you pick it up.
+                The shop asks you first before adding any parts.
               </p>
             </div>
 
-            {/* Step 3 Actions */}
-            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between pt-5 border-t border-slate-100 gap-3">
+            <StepActions onBack={() => setCurrentStep(2)}>
               <button
                 type="button"
-                onClick={() => setCurrentStep(2)}
-                className="w-full sm:w-auto text-slate-600 hover:text-slate-900 font-semibold text-xs py-2.5 px-4 rounded-full border border-slate-200 hover:bg-slate-50 flex items-center justify-center gap-1.5 transition cursor-pointer"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Back</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={loading || isDateFullyBooked || Boolean(activeDuplicate)}
+                disabled={loading || isDateFullyBooked || Boolean(activeTicketForSelectedBike)}
                 onClick={() => handleSubmit()}
-                className={`w-full sm:w-auto font-semibold text-sm py-3 px-8 rounded-full transition flex items-center justify-center gap-2 shadow-sm cursor-pointer ${
-                  activeDuplicate
-                    ? 'bg-amber-100 text-amber-800 border border-amber-300 cursor-not-allowed'
-                    : isDateFullyBooked
-                    ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                    : 'bg-orange-500 hover:bg-orange-600 text-white shadow-orange-500/20'
-                }`}
+                className={`${PRIMARY_BTN} text-sm py-3 px-8`}
               >
-                {loading ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Sending your booking…</span>
-                  </>
-                ) : activeDuplicate ? (
-                  <>
-                    <AlertCircle className="w-4 h-4 text-amber-700" />
-                    <span>This motorcycle already has a booking</span>
-                  </>
-                ) : (
-                  <span>{activeReschedule ? 'Confirm new schedule' : 'Confirm booking'}</span>
-                )}
+                {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+                {loading ? 'Sending your booking…' : activeReschedule ? 'Confirm new schedule' : 'Confirm booking'}
               </button>
-            </div>
+            </StepActions>
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+const PRIMARY_BTN =
+  'w-full sm:w-auto bg-orange-500 hover:bg-orange-600 text-white font-semibold text-xs py-2.5 px-6 rounded-full flex items-center justify-center gap-1.5 shadow-sm shadow-orange-500/20 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
+
+/** Heading of each step's card, with an optional item on the right */
+function StepTitle({ title, subtitle, aside }: { title: string; subtitle?: ReactNode; aside?: ReactNode }) {
+  return (
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-2">
+      <div>
+        <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-[-0.02em] leading-snug">{title}</h2>
+        {subtitle && <p className="text-sm text-slate-500 mt-1">{subtitle}</p>}
+      </div>
+      {aside}
+    </div>
+  );
+}
+
+/** Bottom of each step: Back (or a summary) on the left, the main button on the right */
+function StepActions({ onBack, left, children }: { onBack?: () => void; left?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between pt-5 border-t border-slate-100 gap-3">
+      {onBack ? (
+        <button
+          type="button"
+          onClick={onBack}
+          className="w-full sm:w-auto text-slate-600 hover:text-slate-900 font-semibold text-xs py-2.5 px-4 rounded-full border border-slate-200 hover:bg-slate-50 flex items-center justify-center gap-1.5 transition cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Back
+        </button>
+      ) : (
+        left ?? <span />
+      )}
+      {children}
     </div>
   );
 }
