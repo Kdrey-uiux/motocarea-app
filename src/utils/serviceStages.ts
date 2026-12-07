@@ -1,17 +1,21 @@
 /**
- * The 5 repair stages, named the same way the customer sees them
- * (customer dashboard and tracking page), so staff and riders talk about the same steps.
+ * The 5 repair stage names, written once. Staff screens, the rider dashboard,
+ * the tracking page and the homepage all use these exact words.
  */
+export const STAGE_NAMES = ['Check-in', 'Inspection', 'Repair', 'Testing', 'Ready'] as const;
+
+/** The stages as staff see them (same names as the rider, plus a short hint) */
 export const SERVICE_STAGES = [
-  { step: 1, name: 'Intake', staffHint: 'Checked in, needs a bay' },
-  { step: 2, name: 'Inspect', staffHint: 'Diagnosing on the lift' },
-  { step: 3, name: 'Service', staffHint: 'Repair work' },
-  { step: 4, name: 'Test', staffHint: 'Quality & road test' },
-  { step: 5, name: 'Ready', staffHint: 'Waiting for pickup' },
+  { step: 1, name: STAGE_NAMES[0], staffHint: 'Checked in, needs a bay' },
+  { step: 2, name: STAGE_NAMES[1], staffHint: 'Diagnosing on the lift' },
+  { step: 3, name: STAGE_NAMES[2], staffHint: 'Repair work' },
+  { step: 4, name: STAGE_NAMES[3], staffHint: 'Quality & road test' },
+  { step: 5, name: STAGE_NAMES[4], staffHint: 'Waiting for pickup' },
 ] as const;
 
+/** Name of a stage (1–5); out-of-range values are clamped */
 export function stageName(step: number): string {
-  return SERVICE_STAGES.find((s) => s.step === step)?.name ?? `Stage ${step}`;
+  return STAGE_NAMES[Math.min(Math.max(Math.round(step) || 1, 1), 5) - 1];
 }
 
 /** Badge colors per stage, shared by the queue cards and table */
@@ -27,36 +31,35 @@ export const STAGE_BADGE_CLASS: Record<number, string> = {
 export const RIDER_STAGES = [
   {
     step: 1,
-    name: 'Check-in',
+    name: STAGE_NAMES[0],
     summary: 'We receive your motorcycle',
     desc: "We note your motorcycle's details and odometer, then bring it to a bay.",
   },
   {
     step: 2,
-    name: 'Inspection',
+    name: STAGE_NAMES[1],
     summary: 'We check what needs fixing',
     desc: 'The mechanic checks your motorcycle and the problem you told us about. If extra parts are needed, we ask you first.',
   },
   {
     step: 3,
-    name: 'Repair',
+    name: STAGE_NAMES[2],
     summary: 'We do the work',
     desc: 'The mechanic does the service you booked and any repairs you approved.',
   },
   {
     step: 4,
-    name: 'Testing',
+    name: STAGE_NAMES[3],
     summary: 'We test it',
     desc: 'We start it up and test it to make sure everything works.',
   },
   {
     step: 5,
-    name: 'Ready',
+    name: STAGE_NAMES[4],
     summary: 'Ready for pickup',
     desc: 'Your motorcycle is ready. Pick it up at the counter and pay in cash there.',
   },
 ] as const;
 
-export function riderStageName(step: number): string {
-  return RIDER_STAGES.find((s) => s.step === step)?.name ?? 'Check-in';
-}
+/** Same as stageName (kept so rider files read clearly) */
+export const riderStageName = stageName;

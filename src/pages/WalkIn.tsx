@@ -33,7 +33,7 @@ const STEPS = [
   {
     icon: Gauge,
     title: 'Follow the repair here',
-    text: 'Enter your ticket number and the date on your slip to see the current stage, from intake to ready for release.',
+    text: 'Enter your ticket number and the date on your slip to see the current stage, from Check-in to Ready.',
   },
   {
     icon: Banknote,

@@ -490,7 +490,7 @@ export default function InternalBaysTab({
               <div className="px-5 sm:px-6 pt-5 pb-4 border-b border-slate-200/80 flex items-start justify-between gap-3">
                 <div>
                   <h3 className="font-display text-lg font-bold tracking-tight text-slate-900">Assign to {dispatchTargetBay}</h3>
-                  <p className="text-sm text-slate-500">Pick a motorcycle waiting at intake.</p>
+                  <p className="text-sm text-slate-500">Pick a motorcycle waiting at Check-in.</p>
                 </div>
                 <button
                   type="button"

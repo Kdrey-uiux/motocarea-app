@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildRiderNotifications } from '../../src/customer/riderNotifications';
 import { riderInitial, riderName, riderContactLine, RIDER_PAGES } from '../../src/customer/navigation';
 import { formatShortDate, formatDayDate, formatArrivalWindow, toDate } from '../../src/utils/dates';
-import { riderStageName } from '../../src/utils/serviceStages';
+import { riderStageName, stageName, SERVICE_STAGES, RIDER_STAGES } from '../../src/utils/serviceStages';
 import type { ServiceTicket, UserProfile } from '../../src/types/dashboard';
 import type { HardcopyRequest } from '../../src/lib/hardcopyService';
 
@@ -85,5 +85,12 @@ describe('names and navigation', () => {
 
   it('rider stage names', () => {
     expect([1, 2, 3, 4, 5].map(riderStageName)).toEqual(['Check-in', 'Inspection', 'Repair', 'Testing', 'Ready']);
+  });
+
+  it('staff and riders see the same stage names', () => {
+    expect(SERVICE_STAGES.map((s) => s.name)).toEqual(RIDER_STAGES.map((s) => s.name));
+    expect([1, 2, 3, 4, 5].map(stageName)).toEqual([1, 2, 3, 4, 5].map(riderStageName));
+    expect(stageName(0)).toBe('Check-in');
+    expect(stageName(9)).toBe('Ready');
   });
 });

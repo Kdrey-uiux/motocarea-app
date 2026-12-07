@@ -393,7 +393,7 @@ export default function InternalConsole() {
             {
               id: `notif-${Date.now()}`,
               title: 'New Service Ticket',
-              message: `New ticket #${newCode} entered Stage 1 intake queue.`,
+              message: `New ticket #${newCode} is at Stage 1 (Check-in).`,
               timestamp: new Date().toISOString(),
               type: 'ticket',
               read: false,

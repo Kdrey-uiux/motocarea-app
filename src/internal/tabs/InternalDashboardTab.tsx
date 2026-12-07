@@ -25,6 +25,7 @@ import CancelTicketModal from '../modals/CancelTicketModal';
 import PhoneRequestsCard from '../components/PhoneRequestsCard';
 import { normalizeBayNumber, occupiesBay } from '../utils/bays';
 import { useBayCount, bayList } from '../../utils/workshopBays';
+import { stageName } from '../../utils/serviceStages';
 
 // ============================================================================
 // TypeScript Interfaces (Strict Mode)
@@ -512,9 +513,9 @@ export function WorkshopDashboard({
               type="button"
               onClick={() => handleNavigate('queue')}
               className="hover:text-slate-900 transition cursor-pointer"
-              title="Motorcycles waiting at intake"
+              title="Motorcycles at Check-in, waiting for a bay"
             >
-              <strong className="font-semibold text-slate-800">{inQueueCount}</strong> waiting at intake
+              <strong className="font-semibold text-slate-800">{inQueueCount}</strong> waiting at Check-in
             </button>
             <span className="text-slate-300">·</span>
             <button
@@ -890,7 +891,6 @@ export function WorkshopDashboard({
             <div className="divide-y divide-slate-100 -mx-1">
               {activeFloorTickets.slice(0, 4).map((t) => {
                 const elapsedStr = getElapsedTimeBadge(t.created_at).replace(' elapsed', '');
-                const stageName = ['Intake', 'Inspection', 'Repair', 'Testing', 'Ready'][Math.min(Math.max(t.stage, 1), 5) - 1];
 
                 return (
                   <div key={t.id} className="px-1 py-3.5 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
@@ -909,7 +909,7 @@ export function WorkshopDashboard({
                           </span>
                         </div>
                         <p className="text-xs sm:text-sm text-slate-500 truncate">
-                          {stageName} · {t.service_type}
+                          {stageName(t.stage)} · {t.service_type}
                         </p>
                       </div>
                     </div>

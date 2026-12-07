@@ -78,7 +78,7 @@ export function TermsContent() {
       <Section n={3} title="Inspection, estimates, and extra work">
         <Bullets
           items={[
-            'Every motorcycle is checked at intake (Stage 1) and inspected in the bay (Stage 2) before any repair (Stage 3).',
+            'Every motorcycle is checked in (Stage 1, Check-in) and inspected in the bay (Stage 2, Inspection) before any repair (Stage 3, Repair).',
             'Prices shown in the app are estimates. The final amount is confirmed at the shop after the inspection.',
             'If we find another part that needs work, we ask you first, through the shop chat or by phone, and only do it once you approve.',
             'Existing damage we find during the inspection (for example rust, cracks, or old wiring repairs) is noted on your record. We are not responsible for problems caused by earlier work done elsewhere.',

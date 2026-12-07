@@ -18,7 +18,7 @@ const STEPS = [
   {
     icon: Wrench,
     title: 'Track every stage',
-    desc: 'Follow the repair live: Intake, Inspect, Service, Test, and Ready.',
+    desc: 'Follow the repair live: Check-in, Inspection, Repair, Testing, and Ready.',
   },
   {
     icon: KeyRound,
