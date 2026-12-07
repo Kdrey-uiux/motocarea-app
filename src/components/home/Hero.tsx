@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion, useScroll, useTransform } from 'motion/react';
 import { Search, ArrowRight, Bike, Sparkle } from 'lucide-react';
@@ -20,7 +20,19 @@ export default function Hero() {
 
   // Scroll-linked: as the page scrolls, the hero lifts and fades while the next section rises over it.
   // No blur or shrinking: both made the text look fuzzy while scrolling.
+  // Only on large screens, where the whole hero fits: on phones the ticket box sits lower, and the
+  // page scrolls up when the keyboard opens, so the fade made the buttons and text look washed out.
+  // Never while someone is typing a ticket number.
   // The hero is sticky, so this follows the page scroll, not the hero's position.
+  const [isWide, setIsWide] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
+  const [isTyping, setIsTyping] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 1024px)');
+    const update = () => setIsWide(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  const scrollEffects = isWide && !isTyping;
   const { scrollY } = useScroll();
   const contentY = useTransform(scrollY, [0, 650], [0, -80]);
   const contentOpacity = useTransform(scrollY, [0, 550], [1, 0]);
@@ -75,7 +87,7 @@ export default function Hero() {
       </motion.div>
 
       <motion.div
-        style={{ y: contentY, opacity: contentOpacity }}
+        style={scrollEffects ? { y: contentY, opacity: contentOpacity } : { y: 0, opacity: 1 }}
         className="relative max-w-5xl mx-auto text-center origin-top"
       >
         <motion.p
@@ -161,6 +173,8 @@ export default function Hero() {
                 maxLength={12}
                 value={ticketDigits}
                 onChange={handleInputChange}
+                onFocus={() => setIsTyping(true)}
+                onBlur={() => setIsTyping(false)}
                 placeholder="7KQ4P9 or W-7KQ4P9"
                 className="w-full min-w-0 bg-transparent text-slate-900 placeholder:not-italic placeholder:text-slate-400 text-base sm:text-sm focus:outline-none font-mono font-bold tracking-wider"
               />
