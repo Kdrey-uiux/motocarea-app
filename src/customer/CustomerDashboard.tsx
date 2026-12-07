@@ -441,7 +441,7 @@ export default function CustomerDashboard() {
           isSidebarCollapsed={isSidebarCollapsed}
         />
 
-        <main className="p-3 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6 pb-36 sm:pb-32 md:pt-32 lg:pt-36 print:!p-0 print:max-w-none">
+        <main className="p-3 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6 pb-36 sm:pb-32 md:pt-24 lg:pt-24 print:!p-0 print:max-w-none">
           {blockedReason !== null && (
             <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 print:hidden">
               <p className="font-semibold">Your account is blocked by the shop.</p>

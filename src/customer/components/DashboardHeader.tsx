@@ -18,7 +18,6 @@ import type { ThemePreference } from '../../utils/theme';
 import { TabType, ServiceTicket } from '../../types/dashboard';
 import { HardcopyRequest } from '../../lib/hardcopyService';
 import MotoCareLogo from '../../components/brand/MotoCareLogo';
-import { useShopInfo } from '../../utils/shopInfo';
 import { buildRiderNotifications, RiderNotificationKind } from '../riderNotifications';
 
 /** Icon and color per kind of update; "highlight" marks the ones the rider should act on */
@@ -45,7 +44,7 @@ interface DashboardHeaderProps {
   /** Whether dark is showing right now (for the quick moon/sun toggle) */
   isDarkTheme?: boolean;
   onChangeTheme?: (preference: ThemePreference) => void;
-  /** Desktop sidebar closed: the bar starts further left and shows the logo */
+  /** Desktop sidebar closed: the toolbar area starts further left */
   isSidebarCollapsed?: boolean;
 }
 
@@ -62,10 +61,6 @@ export default function DashboardHeader({
   isSidebarCollapsed = false,
 }: DashboardHeaderProps) {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
-  const shop = useShopInfo();
-  const today = new Date();
-  // The shop is closed on Sundays (same rule as workshop capacity)
-  const isClosedToday = today.getDay() === 0;
 
   // Persistent read tracking keyed by authenticated user ID
   const storageKey = userId ? `motocare_read_notifs_${userId}` : 'motocare_read_notifs_guest';
@@ -143,14 +138,18 @@ export default function DashboardHeader({
 
   return (
     <header
-      className={`z-30 bg-gradient-to-b from-page from-75% to-page/0 dark:from-page/50 sticky top-0 md:fixed md:top-0 md:right-0 transition-[left] duration-200 print:hidden ${
+      className={`z-30 bg-gradient-to-b from-page from-75% to-page/0 dark:from-page/50 sticky top-0 md:fixed md:top-0 md:right-0 md:bg-none md:pointer-events-none transition-[left] duration-200 print:hidden ${
         isSidebarCollapsed ? 'md:left-[5.5rem]' : 'md:left-[16rem]'
       }`}
     >
       <div className="max-w-7xl mx-auto w-full pt-2.5 pb-2 px-3 sm:pt-4 sm:pb-3 sm:px-6 lg:px-8">
-        <div id="tour-header-bar" className="bg-white border border-slate-200/70 rounded-[2rem] px-3.5 sm:px-6 py-2 sm:py-2.5 card-elevated flex items-center justify-between gap-2 sm:gap-4 relative">
-        {/* Left: menu button (phones) and logo */}
-        <div className="flex items-center gap-3">
+        {/* Phones: full bar with menu and logo. Tablets & desktops: a small floating toolbar on the right */}
+        <div
+          id="tour-header-bar"
+          className="bg-white border border-slate-200/70 rounded-[2rem] px-3.5 sm:px-6 py-2 sm:py-2.5 md:p-1.5 md:w-fit md:ml-auto md:pointer-events-auto card-elevated flex items-center justify-between gap-2 sm:gap-4 relative"
+        >
+        {/* Left (phones only): menu button and logo; on bigger screens both live in the sidebar */}
+        <div className="flex items-center gap-3 md:hidden">
           <button
             id="tour-menu-button"
             type="button"
@@ -162,32 +161,9 @@ export default function DashboardHeader({
             <Menu className="w-5 h-5" />
           </button>
 
-          {/* One logo on screen: here on phones and when the sidebar is closed, otherwise in the sidebar */}
-          <button
-            type="button"
-            onClick={() => setActiveTab?.('overview')}
-            className={`cursor-pointer ${isSidebarCollapsed ? '' : 'md:hidden'}`}
-            aria-label="Go to Dashboard"
-          >
+          <button type="button" onClick={() => setActiveTab?.('overview')} className="cursor-pointer" aria-label="Go to Dashboard">
             <MotoCareLogo className="h-10 sm:h-12 w-auto text-slate-900" />
           </button>
-
-          {/* Desktop: today's date and whether the shop is open (fills the bar with something useful) */}
-          <div className={`hidden md:flex items-center gap-3 min-w-0 ${isSidebarCollapsed ? 'pl-3 border-l border-slate-200/80' : 'pl-1'}`}>
-            <span className="w-10 h-10 rounded-2xl bg-orange-50 text-orange-600 flex flex-col items-center justify-center shrink-0 leading-none">
-              <span className="text-[9px] font-bold uppercase tracking-wide">{today.toLocaleDateString('en-US', { month: 'short' })}</span>
-              <span className="text-base font-extrabold">{today.getDate()}</span>
-            </span>
-            <span className="min-w-0">
-              <span className="block text-sm font-bold text-slate-900 truncate">
-                {today.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
-              </span>
-              <span className="flex items-center gap-1.5 text-xs text-slate-500 truncate">
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isClosedToday ? 'bg-slate-400' : 'bg-emerald-500'}`} />
-                {isClosedToday ? 'Shop closed today' : `Shop open today · ${shop.openHours}`}
-              </span>
-            </span>
-          </div>
         </div>
 
         {/* Right: theme, guide, notifications (pages and account live in the sidebar / phone menu) */}
