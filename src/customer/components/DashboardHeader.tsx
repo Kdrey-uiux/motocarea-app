@@ -18,6 +18,7 @@ import type { ThemePreference } from '../../utils/theme';
 import { TabType, ServiceTicket } from '../../types/dashboard';
 import { HardcopyRequest } from '../../lib/hardcopyService';
 import MotoCareLogo from '../../components/brand/MotoCareLogo';
+import { useShopInfo } from '../../utils/shopInfo';
 import { buildRiderNotifications, RiderNotificationKind } from '../riderNotifications';
 
 /** Icon and color per kind of update; "highlight" marks the ones the rider should act on */
@@ -61,6 +62,10 @@ export default function DashboardHeader({
   isSidebarCollapsed = false,
 }: DashboardHeaderProps) {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const shop = useShopInfo();
+  const today = new Date();
+  // The shop is closed on Sundays (same rule as workshop capacity)
+  const isClosedToday = today.getDay() === 0;
 
   // Persistent read tracking keyed by authenticated user ID
   const storageKey = userId ? `motocare_read_notifs_${userId}` : 'motocare_read_notifs_guest';
@@ -166,6 +171,23 @@ export default function DashboardHeader({
           >
             <MotoCareLogo className="h-10 sm:h-12 w-auto text-slate-900" />
           </button>
+
+          {/* Desktop: today's date and whether the shop is open (fills the bar with something useful) */}
+          <div className={`hidden md:flex items-center gap-3 min-w-0 ${isSidebarCollapsed ? 'pl-3 border-l border-slate-200/80' : 'pl-1'}`}>
+            <span className="w-10 h-10 rounded-2xl bg-orange-50 text-orange-600 flex flex-col items-center justify-center shrink-0 leading-none">
+              <span className="text-[9px] font-bold uppercase tracking-wide">{today.toLocaleDateString('en-US', { month: 'short' })}</span>
+              <span className="text-base font-extrabold">{today.getDate()}</span>
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-bold text-slate-900 truncate">
+                {today.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+              </span>
+              <span className="flex items-center gap-1.5 text-xs text-slate-500 truncate">
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isClosedToday ? 'bg-slate-400' : 'bg-emerald-500'}`} />
+                {isClosedToday ? 'Shop closed today' : `Shop open today · ${shop.openHours}`}
+              </span>
+            </span>
+          </div>
         </div>
 
         {/* Right: theme, guide, notifications (pages and account live in the sidebar / phone menu) */}
