@@ -39,8 +39,13 @@ type HistoryStatusKey = 'released' | 'missed' | 'cancelled';
 function historyStatusOf(item: ServiceTicket): { key: HistoryStatusKey; text: string; tone: string } {
   if (item.status === 'COMPLETED') return { key: 'released', text: 'Released', tone: 'text-emerald-600' };
   if (item.status === 'MISSED' || item.status === 'NO_SHOW') return { key: 'missed', text: 'Missed drop-off', tone: 'text-rose-600' };
-  if (item.status === 'CANCELLED_BY_ADMIN') return { key: 'cancelled', text: 'Cancelled by shop', tone: 'text-slate-500' };
-  return { key: 'cancelled', text: 'Cancelled', tone: 'text-slate-500' };
+  // The rider's own cancel is saved with this reason; any other reason came from the shop
+  const byShop =
+    item.status === 'CANCELLED_BY_ADMIN' ||
+    Boolean(item.cancelled_by) ||
+    Boolean(item.cancellation_reason && item.cancellation_reason !== 'Cancelled by customer');
+  if (byShop) return { key: 'cancelled', text: 'Not accepted / cancelled by shop', tone: 'text-slate-500' };
+  return { key: 'cancelled', text: 'Cancelled by you', tone: 'text-slate-500' };
 }
 
 const formatHistoryDate = (item: ServiceTicket) =>

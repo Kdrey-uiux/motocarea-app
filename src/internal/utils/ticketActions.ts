@@ -182,6 +182,19 @@ export async function cancelOrDeclineTicket(
     newValue: 'CANCELLED',
   });
 
+  // Tell the rider in their chat why the booking was declined (best effort; the ticket is already saved)
+  if (isPending && ticket.user_id) {
+    try {
+      await db().from('messages').insert({
+        user_id: ticket.user_id,
+        sender_role: 'staff',
+        message: `Sorry, we could not accept your booking ${ticket.ticket_code}. Reason: ${cleanReason}. You can book another day anytime.`,
+      });
+    } catch {
+      // ignore: the reason is also shown in the rider's Service History
+    }
+  }
+
   broadcastTicketSync({ id: ticket.id, ticket_code: ticket.ticket_code, ...updates });
   return { success: true };
 }
