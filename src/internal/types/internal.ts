@@ -7,6 +7,7 @@ export type InternalTab =
   | 'staff'
   | 'reviews'
   | 'audit'
+  | 'reports'
   | 'messages'
   | 'fleet'
   | 'history'

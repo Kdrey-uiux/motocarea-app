@@ -78,6 +78,7 @@ import {
   X as PhX,
   Lightning,
   Pulse,
+  ChartBar,
   CalendarDots,
   CaretLeft,
   CaretUp,
@@ -183,6 +184,7 @@ export const Wrench = fill(PhWrench, 'Wrench');
 export const X = bold(PhX, 'X');
 export const Zap = fill(Lightning, 'Zap');
 export const Activity = fill(Pulse, 'Activity');
+export const BarChart = fill(ChartBar, 'BarChart');
 export const CalendarSync = fill(CalendarDots, 'CalendarSync');
 export const ChevronLeft = bold(CaretLeft, 'ChevronLeft');
 export const PanelLeft = bold(SidebarSimple, 'PanelLeft');

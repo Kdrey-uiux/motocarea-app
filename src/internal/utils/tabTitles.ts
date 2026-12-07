@@ -18,6 +18,7 @@ export const INTERNAL_TAB_INFO: Record<InternalTab, { title: string; subtitle: s
   settings: { title: 'Settings', subtitle: 'Your account, password and appearance.' },
   staff: { title: 'Team', subtitle: 'Owner and staff accounts.' },
   audit: { title: 'Activity Logs', shortTitle: 'Logs', subtitle: 'Who did what, and when.' },
+  reports: { title: 'Reports', subtitle: 'Bookings, walk-ins, missed drop-offs and maintenance due. Counts only, no sales.' },
 };
 
 export const INTERNAL_TAB_TITLES: Record<InternalTab, string> = Object.fromEntries(
@@ -37,6 +38,7 @@ export const INTERNAL_TAB_SLUGS: Record<InternalTab, string> = {
   settings: 'settings',
   staff: 'team',
   audit: 'activity-logs',
+  reports: 'reports',
 };
 
 export function internalTabPath(tab: InternalTab): string {

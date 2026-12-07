@@ -43,6 +43,7 @@ import InternalQueueTab, { type OperationalView } from './tabs/InternalQueueTab'
 import InternalBaysTab from './tabs/InternalBaysTab';
 import InternalStaffTab from './tabs/InternalStaffTab';
 import InternalAuditTab from './tabs/InternalAuditTab';
+import InternalReportsTab from './tabs/InternalReportsTab';
 import InternalMessagesTab from './tabs/InternalMessagesTab';
 import InternalFleetTab from './tabs/InternalFleetTab';
 import InternalHistoryTab from './tabs/InternalHistoryTab';
@@ -697,6 +698,10 @@ export default function InternalConsole() {
               currentStaffName={currentUserName}
               tickets={tickets}
             />
+          )}
+
+          {!showPageSkeleton && activeTab === 'reports' && canAccessTab(currentRole, 'reports') && (
+            <InternalReportsTab tickets={tickets} />
           )}
 
           {activeTab === 'audit' && canAccessTab(currentRole, 'audit') && (

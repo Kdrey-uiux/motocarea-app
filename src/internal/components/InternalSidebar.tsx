@@ -1,4 +1,5 @@
 import {
+  BarChart,
   LayoutGrid,
   Inbox,
   Wrench,
@@ -190,6 +191,7 @@ export default function InternalSidebar({
     {
       title: 'Owner',
       items: [
+        { id: 'reports', label: 'Reports', icon: BarChart },
         { id: 'staff', label: 'Team', icon: Users },
         { id: 'audit', label: 'Activity Logs', icon: ShieldCheck },
       ],

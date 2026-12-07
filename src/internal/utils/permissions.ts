@@ -15,7 +15,7 @@ export function canAccessTab(role: UserRole, tab: InternalTab): boolean {
     return false;
   }
   // Strictly Admin-Only Tabs
-  if (tab === 'staff' || tab === 'audit') {
+  if (tab === 'staff' || tab === 'audit' || tab === 'reports') {
     return role === 'admin';
   }
   // Tabs accessible by both Staff and Admin
