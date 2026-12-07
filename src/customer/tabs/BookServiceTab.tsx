@@ -17,8 +17,10 @@ import {
   Lock,
   MessageSquare,
   XCircle,
-  CalendarSync
+  CalendarSync,
+  Info
 } from '../../components/icons';
+import BookingRulesModal from '../modals/BookingRulesModal';
 import { TabType } from '../../types/dashboard';
 import { isAlmostFull, isSundayDate } from '../../utils/workshopCapacity';
 import { useBayCount } from '../../utils/workshopBays';
@@ -124,6 +126,7 @@ export default function BookServiceTab({
   // The dashboard remounts this tab (key) whenever a different ticket is rescheduled and
   // pre-selects that ticket's motorcycle, so everything here comes from the initial state.
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(rescheduleTicket ? 2 : 1);
+  const [showRules, setShowRules] = useState(false);
 
   // Active Reschedule state
   const [activeReschedule, setActiveReschedule] = useState<ServiceTicket | null>(rescheduleTicket || null);
@@ -933,7 +936,7 @@ export default function BookServiceTab({
         </div>
 
         {/* Desktop Stepper (>= sm) */}
-        <div className="hidden sm:grid sm:grid-cols-4 gap-2.5">
+        <div className="hidden sm:grid sm:grid-cols-3 gap-2.5">
           {stepsList.map((step) => {
             const isCompleted = currentStep > step.num;
             const isCurrent = currentStep === step.num;
@@ -979,6 +982,18 @@ export default function BookServiceTab({
           })}
         </div>
       </div>
+
+      <div className="flex justify-end -mt-2">
+        <button
+          type="button"
+          onClick={() => setShowRules(true)}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-orange-600 hover:text-orange-700 underline underline-offset-2 cursor-pointer"
+        >
+          <Info className="w-3.5 h-3.5" />
+          Booking rules
+        </button>
+      </div>
+      <BookingRulesModal isOpen={showRules} onClose={() => setShowRules(false)} />
 
       {/* ERROR NOTICE */}
       {errorMsg && (

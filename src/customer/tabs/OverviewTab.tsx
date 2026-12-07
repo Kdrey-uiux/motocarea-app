@@ -15,7 +15,9 @@ import {
   MapPin,
   Navigation,
   Phone,
+  Info,
 } from '../../components/icons';
+import BookingRulesModal from '../modals/BookingRulesModal';
 import { useShopInfo } from '../../utils/shopInfo';
 import MechanicAvatar from '../../components/MechanicAvatar';
 import CopyTicketCode from '../../components/CopyTicketCode';
@@ -207,6 +209,7 @@ export default function OverviewTab({
     );
   }, [serviceHistory, activeTickets, dismissedMissed, missedCutoff]);
 
+  const [showRules, setShowRules] = useState(false);
   const [reviewRating, setReviewRating] = useState<number>(5);
   const [hoverRating, setHoverRating] = useState<number>(0);
   const [reviewComment, setReviewComment] = useState<string>('');
@@ -369,8 +372,17 @@ export default function OverviewTab({
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">What's next</span>
           <p className={`text-base sm:text-lg font-bold leading-snug break-words ${whatsNext.tone}`}>{whatsNext.title}</p>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5 break-words">{whatsNext.detail}</p>
+          <button
+            type="button"
+            onClick={() => setShowRules(true)}
+            className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-orange-600 hover:text-orange-700 underline underline-offset-2 cursor-pointer"
+          >
+            <Info className="w-3.5 h-3.5" />
+            Booking rules
+          </button>
         </div>
       </div>
+      <BookingRulesModal isOpen={showRules} onClose={() => setShowRules(false)} />
 
       {/* 1.5 Active Service Units Quick-Switcher (When customer has multiple concurrent bookings) */}
       {activeTickets.length > 1 && (
