@@ -299,7 +299,7 @@ export default function NewWalkInTicketModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+    <div className="fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-3 sm:p-4">
       <ScrollLock />
       <form
         onSubmit={handleSubmit}

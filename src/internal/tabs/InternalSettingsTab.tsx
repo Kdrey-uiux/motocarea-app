@@ -27,7 +27,7 @@ const THEME_OPTIONS: { id: ThemePreference; label: string; icon: typeof Sun }[] 
 const INPUT =
   'w-full bg-slate-50 border border-slate-200 rounded-2xl pl-3.5 pr-11 py-2.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 transition';
 
-const CARD = 'bg-white/70 backdrop-blur-xl border border-white/60 rounded-2xl sm:rounded-[1.75rem] card-elevated';
+const CARD = 'bg-white border border-white/60 rounded-2xl sm:rounded-[1.75rem] card-elevated';
 
 const OUTLINE_BTN =
   'w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition cursor-pointer';
@@ -114,7 +114,7 @@ function ChangePasswordModal({ currentUserName, onClose }: { currentUserName: st
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[60] bg-slate-900/60 flex items-center justify-center p-4">
       <ScrollLock />
       <form
         onSubmit={handleSubmit}

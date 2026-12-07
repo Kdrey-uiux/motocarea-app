@@ -577,7 +577,7 @@ export default function CustomerDashboard() {
 
       {/* Cancellation Success Feedback Toast */}
       {cancelSuccessMsg && (
-        <div className="fixed bottom-20 right-4 sm:bottom-6 sm:right-24 z-50 bg-slate-900/95 backdrop-blur-md text-white border border-emerald-500/50 shadow-2xl px-4 py-3 rounded-2xl flex items-center gap-2.5 text-xs animate-in slide-in-from-bottom duration-200">
+        <div className="fixed bottom-20 right-4 sm:bottom-6 sm:right-24 z-50 bg-slate-900/95 text-white border border-emerald-500/50 shadow-2xl px-4 py-3 rounded-2xl flex items-center gap-2.5 text-xs animate-in slide-in-from-bottom duration-200">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span className="font-semibold text-emerald-100">{cancelSuccessMsg}</span>
         </div>

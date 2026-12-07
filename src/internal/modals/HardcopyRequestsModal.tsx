@@ -122,7 +122,7 @@ export default function HardcopyRequestsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
       <ScrollLock />
       <div className="bg-white text-slate-800 w-full max-w-3xl rounded-[1.75rem] shadow-2xl overflow-hidden flex flex-col my-auto max-h-[92vh] animate-in fade-in zoom-in-95 duration-200">
         {/* Header */}

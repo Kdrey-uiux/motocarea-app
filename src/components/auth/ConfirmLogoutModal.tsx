@@ -37,7 +37,7 @@ export default function ConfirmLogoutModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm touch-none overscroll-none flex items-center justify-center p-4 animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 bg-black/60 touch-none overscroll-none flex items-center justify-center p-4 animate-in fade-in duration-200"
       onClick={() => !loading && onClose()}
     >
       <div

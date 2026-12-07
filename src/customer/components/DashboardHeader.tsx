@@ -229,7 +229,7 @@ export default function DashboardHeader({
       }`}
     >
       <div className="max-w-7xl mx-auto w-full pt-2.5 pb-2 px-3 sm:pt-4 sm:pb-3 sm:px-6 lg:px-8">
-        <div id="tour-header-bar" className="bg-white/90 backdrop-blur-md border border-slate-200/70 rounded-[2rem] px-3.5 sm:px-6 py-2 sm:py-2.5 card-elevated flex items-center justify-between gap-2 sm:gap-4 relative">
+        <div id="tour-header-bar" className="bg-white border border-slate-200/70 rounded-[2rem] px-3.5 sm:px-6 py-2 sm:py-2.5 card-elevated flex items-center justify-between gap-2 sm:gap-4 relative">
         {/* Left: Brand Logo & Mobile Toggle */}
         <div className="flex items-center gap-3">
           <button

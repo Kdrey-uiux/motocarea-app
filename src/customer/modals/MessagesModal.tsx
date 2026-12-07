@@ -407,7 +407,7 @@ export default function MessagesModal({
   // Rendered at the end of <body> so the dark overlay always covers the whole screen
   return createPortal(
     <div
-      className="fixed inset-x-0 top-0 h-[100dvh] z-50 bg-black/40 backdrop-blur-xs flex items-end sm:items-center justify-end sm:justify-end sm:p-6"
+      className="fixed inset-x-0 top-0 h-[100dvh] z-50 bg-black/40 flex items-end sm:items-center justify-end sm:justify-end sm:p-6"
       style={visibleArea ? { top: visibleArea.top, height: visibleArea.height } : undefined}
     >
       <ScrollLock />

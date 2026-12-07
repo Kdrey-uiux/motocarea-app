@@ -444,7 +444,7 @@ function StaffManagement({ currentStaffName, tickets }: { currentStaffName: stri
 
       {/* Provision Staff Modal */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <ScrollLock />
           <div className="bg-white border border-slate-200 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between">
@@ -558,7 +558,7 @@ function StaffManagement({ currentStaffName, tickets }: { currentStaffName: stri
 
       {/* Edit Staff Modal */}
       {editingStaff && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <ScrollLock />
           <div className="bg-white border border-slate-200 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between">
@@ -621,7 +621,7 @@ function StaffManagement({ currentStaffName, tickets }: { currentStaffName: stri
 
       {/* Toggle Status Confirmation Modal */}
       {statusTarget && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <ScrollLock />
           <div className="bg-white border border-slate-200/80 rounded-[1.75rem] p-6 max-w-md w-full shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
             <div>
@@ -677,7 +677,7 @@ function StaffManagement({ currentStaffName, tickets }: { currentStaffName: stri
 
       {/* Send Password Reset Confirmation Modal */}
       {resetTarget && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <ScrollLock />
           <div className="bg-white border border-slate-200 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
             <div className="flex items-start justify-between gap-3">

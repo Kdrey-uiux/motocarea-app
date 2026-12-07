@@ -66,7 +66,7 @@ export default function LegalTermsModal({
 
   return (
     <div
-      className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-5 animate-in fade-in duration-200 font-sans"
+      className="fixed inset-0 z-[60] bg-slate-900/60 flex items-end sm:items-center justify-center sm:p-5 animate-in fade-in duration-200 font-sans"
       role="dialog"
       aria-modal="true"
       aria-labelledby="legal-modal-title"

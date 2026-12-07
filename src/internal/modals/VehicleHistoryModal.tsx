@@ -48,7 +48,7 @@ export default function VehicleHistoryModal({ vehicle, tickets, isOpen, onClose 
   const hasPhone = vehicle.owner_phone && vehicle.owner_phone !== 'N/A';
 
   return createPortal(
-    <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+    <div className="fixed inset-0 z-[60] bg-slate-900/60 flex items-center justify-center p-3 sm:p-4">
       <ScrollLock />
       <div className="bg-white w-full max-w-2xl rounded-[1.75rem] shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200">
         {/* Header */}

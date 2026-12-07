@@ -267,7 +267,7 @@ export default function InternalSidebar({
       {isMobileOpen && (
         <div
           onClick={onCloseMobile}
-          className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 lg:hidden transition-opacity duration-300"
+          className="fixed inset-0 bg-slate-900/60 z-50 lg:hidden transition-opacity duration-300"
         />
       )}
       <div

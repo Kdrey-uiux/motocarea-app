@@ -39,7 +39,7 @@ export default function CancelTicketModal({ ticket, currentStaffName, onClose, o
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[60] bg-slate-900/60 flex items-center justify-center p-4">
       <ScrollLock />
       <div className="bg-white rounded-[1.75rem] max-w-md w-full shadow-2xl p-6 space-y-4 animate-in fade-in zoom-in-95 duration-200">
         <div>

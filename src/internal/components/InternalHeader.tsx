@@ -98,7 +98,7 @@ export default function InternalHeader({
       {/* The strip around the floating header is filled with the page color (fading out at the bottom),
           so content scrolling underneath never peeks through above or beside it */}
       <header className="sticky top-0 z-30 pt-3 pb-2 px-3 sm:pt-4 sm:pb-3 sm:px-6 lg:px-8 w-full max-w-7xl mx-auto bg-gradient-to-b from-page from-75% to-page/0 dark:from-page/50">
-        <div className="bg-white/90 backdrop-blur-md border border-slate-200/70 rounded-[1.75rem] px-3.5 sm:px-5 py-2.5 card-elevated flex items-center justify-between gap-2 sm:gap-4 relative">
+        <div className="bg-white border border-slate-200/70 rounded-[1.75rem] px-3.5 sm:px-5 py-2.5 card-elevated flex items-center justify-between gap-2 sm:gap-4 relative">
           
           {/* Left: mobile menu toggle + current page title (brand lives in the sidebar) */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">

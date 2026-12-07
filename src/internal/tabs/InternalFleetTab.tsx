@@ -669,7 +669,7 @@ export default function InternalFleetTab({ tickets }: InternalFleetTabProps) {
       {/* MODAL 1: REGISTER VEHICLE MODAL */}
       {/* ======================================================== */}
       {isRegisterOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
           <ScrollLock />
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -805,7 +805,7 @@ export default function InternalFleetTab({ tickets }: InternalFleetTabProps) {
       {/* MODAL 2: ADD OFFICIAL MODEL TO CATALOG (ADMIN ONLY) */}
       {/* ======================================================== */}
       {isAddModelOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
           <ScrollLock />
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">

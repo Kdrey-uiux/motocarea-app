@@ -62,7 +62,7 @@ export default function ChangePhoneModal({ isOpen, onClose, userId, currentPhone
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200"
       onClick={() => !sending && onClose()}
     >
       <ScrollLock />

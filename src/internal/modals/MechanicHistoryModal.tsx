@@ -404,7 +404,7 @@ export default function MechanicHistoryModal({ mechanic, tickets, currentStaffNa
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+    <div className="fixed inset-0 z-[60] bg-slate-900/60 flex items-center justify-center p-3 sm:p-4">
       <ScrollLock />
       <div
         role="dialog"

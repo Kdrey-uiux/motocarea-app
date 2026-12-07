@@ -96,7 +96,7 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
 
   // Rendered at the end of <body> so the dark overlay always covers the whole screen
   return createPortal(
-    <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+    <div className="fixed inset-0 z-[60] bg-slate-900/60 flex items-center justify-center p-3 sm:p-4">
       <ScrollLock />
       <form
         onSubmit={handleSubmit}

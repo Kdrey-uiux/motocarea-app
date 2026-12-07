@@ -933,7 +933,7 @@ export default function ServiceHistoryTab({
       {/* Standalone Rating Modal when clicking [Rate Service] */}
       {ratingTargetTicket && (
         createPortal(
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3 sm:p-4">
           <ScrollLock />
           <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl relative">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
