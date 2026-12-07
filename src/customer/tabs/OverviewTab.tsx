@@ -95,9 +95,11 @@ export default function OverviewTab({
   const activeMechanicPhoto = activeTicket ? mechanicPhotos.get(activeTicket.id) ?? null : null;
 
   // The motorcycle suggested after login: not in the shop, maintenance due soonest
-  const primaryBike = useMemo(() => {
+  const { primaryBike, otherBikeToBook } = useMemo(() => {
     const busy = new Set(activeTickets.map((t) => t.motorcycle_id).filter((id): id is string => Boolean(id)));
-    return suggestBikeToBook(motorcycles, serviceHistory, busy);
+    const suggested = suggestBikeToBook(motorcycles, serviceHistory, busy);
+    // While one motorcycle is in the shop, another one that is free can still be booked
+    return { primaryBike: suggested, otherBikeToBook: suggested && !busy.has(suggested.id) ? suggested : null };
   }, [motorcycles, serviceHistory, activeTickets]);
 
   // Exact booked motorcycle details
@@ -668,7 +670,7 @@ export default function OverviewTab({
           </div>
 
           {/* Suggested motorcycle: book it in one tap (or add the first one) */}
-          {!activeTicket && (
+          {!activeTicket ? (
             <button
               type="button"
               onClick={() => onBookClick(primaryBike?.id)}
@@ -677,6 +679,22 @@ export default function OverviewTab({
               {primaryBike ? <Wrench className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
               {primaryBike ? 'Book Service for this motorcycle' : 'Book Service'}
             </button>
+          ) : (
+            otherBikeToBook && (
+              <button
+                type="button"
+                onClick={() => onBookClick(otherBikeToBook.id)}
+                className="w-full inline-flex flex-col items-center justify-center px-4 py-2 rounded-2xl border border-orange-200 bg-orange-50 hover:bg-orange-100 text-orange-700 transition active:scale-95 cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2 text-sm font-semibold">
+                  <Wrench className="w-4 h-4" />
+                  Book Service for your other motorcycle
+                </span>
+                <span className="text-[11px] text-orange-600/90 truncate max-w-full">
+                  {otherBikeToBook.model} · {otherBikeToBook.plate_number}
+                </span>
+              </button>
+            )
           )}
         </div>
 
