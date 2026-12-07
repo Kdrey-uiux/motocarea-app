@@ -15,17 +15,16 @@ function followPointer(e: React.MouseEvent<HTMLDivElement>) {
 
 export default function ServicesSection() {
   const { services } = useSiteContent();
-  // Scroll-linked: the gray sheet rises and grows to full size as it enters the screen
+  // Scroll-linked: the gray sheet rises as it enters the screen (no scaling, which made the text look soft)
   const sheetRef = useRef<HTMLDivElement>(null);
   const { scrollYProgress } = useScroll({ target: sheetRef, offset: ['start end', 'start 0.2'] });
-  const sheetScale = useTransform(scrollYProgress, [0, 1], [0.9, 1]);
   const sheetY = useTransform(scrollYProgress, [0, 1], [90, 0]);
 
   return (
     <section id="services" className="scroll-mt-16 sm:scroll-mt-20 px-2 sm:px-4">
       <motion.div
         ref={sheetRef}
-        style={{ scale: sheetScale, y: sheetY }}
+        style={{ y: sheetY }}
         className="bg-slate-50 rounded-[1.75rem] sm:rounded-[2.5rem] px-4 sm:px-8 lg:px-12 py-12 sm:py-20 origin-top"
       >
         <div className="max-w-7xl mx-auto">

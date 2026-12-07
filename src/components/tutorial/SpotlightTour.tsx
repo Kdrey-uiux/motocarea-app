@@ -20,8 +20,8 @@ const TOUR_STEPS: TourStep[] = [
     tab: 'overview',
     title: { en: 'Getting around', tl: 'Paglipat ng page' },
     body: {
-      en: 'Switch between your Dashboard, Book Service and Service Records here.',
-      tl: 'Dito ka lilipat sa Dashboard, Book Service at Service Records.',
+      en: 'Switch between your Dashboard, Book Service and Service History here.',
+      tl: 'Dito ka lilipat sa Dashboard, Book Service at Service History.',
     },
   },
   {
@@ -45,9 +45,9 @@ const TOUR_STEPS: TourStep[] = [
   {
     targets: ['#tour-records-header'],
     tab: 'history',
-    title: { en: 'Service records', tl: 'Mga nagawa sa motor mo' },
+    title: { en: 'Service History', tl: 'Mga nagawa sa motor mo' },
     body: {
-      en: 'Every job we have done on your motorcycle is listed here. Need it on paper? Request a printed copy and pick it up at the shop.',
+      en: 'Every service we have done on your motorcycle is listed here. Need it on paper? Request a printed copy and pick it up at the shop.',
       tl: 'Nandito ang lahat ng nagawa namin sa motor mo. Kailangan mo ng papel? Mag-request ng printed copy at kunin sa shop.',
     },
   },
@@ -471,7 +471,7 @@ export default function SpotlightTour({ isOpen, onClose, userId, activeTab, onTa
                   ref={nextRef}
                   type="button"
                   onClick={goNext}
-                  className="h-10 sm:h-9 px-4 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-500"
+                  className="h-10 sm:h-9 px-4 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-500"
                 >
                   {isLast ? text.done : text.next}
                 </button>

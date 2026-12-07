@@ -49,6 +49,32 @@ export function getNextService(bike: Motorcycle, history: ServiceTicket[], now: 
   return { status, lastServiceDate, dueDate, daysLeft };
 }
 
+/**
+ * The motorcycle to suggest after login (dashboard card and Book Service):
+ * one that is not in the shop, overdue or due soon first (earliest due date), then one with
+ * no service record yet, then the rest by due date. Ties keep the list order (newest first).
+ */
+export function suggestBikeToBook(
+  bikes: Motorcycle[],
+  history: ServiceTicket[],
+  busyBikeIds: Set<string> = new Set(),
+  now: Date = new Date()
+): Motorcycle | null {
+  if (bikes.length === 0) return null;
+  const free = bikes.filter((b) => !busyBikeIds.has(b.id));
+  const pool = free.length > 0 ? free : bikes;
+  const rank = (info: NextServiceInfo) =>
+    info.status === 'OVERDUE' || info.status === 'DUE_SOON' ? 0 : info.status === 'NO_RECORD' ? 1 : 2;
+  const scored = pool.map((bike, index) => ({ bike, index, info: getNextService(bike, history, now) }));
+  scored.sort((a, b) => {
+    const byRank = rank(a.info) - rank(b.info);
+    if (byRank !== 0) return byRank;
+    const due = (a.info.dueDate?.getTime() ?? 0) - (b.info.dueDate?.getTime() ?? 0);
+    return due !== 0 ? due : a.index - b.index;
+  });
+  return scored[0].bike;
+}
+
 export function formatServiceDate(date: Date): string {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }

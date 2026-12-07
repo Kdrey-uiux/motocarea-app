@@ -338,7 +338,7 @@ export default function MessagesModal({
                   onClose();
                   onRescheduleTicket(data.ticketCode);
                 }}
-                className="w-full py-2 px-3 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer active:scale-95"
+                className="w-full py-2 px-3 bg-orange-500 hover:bg-orange-600 text-white rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer active:scale-95"
               >
                 <CalendarSync className="w-3.5 h-3.5" />
                 <span>Reschedule Booking Now</span>
@@ -563,7 +563,7 @@ export default function MessagesModal({
           <button
             type="submit"
             disabled={sending || !inputText.trim()}
-            className="bg-orange-500 hover:bg-orange-600 disabled:opacity-40 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition shrink-0 shadow-sm shadow-orange-500/20 cursor-pointer active:scale-95"
+            className="bg-orange-500 hover:bg-orange-600 disabled:opacity-40 text-white px-4 py-2.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition shrink-0 shadow-sm shadow-orange-500/20 cursor-pointer active:scale-95"
             title="Send Message"
           >
             {sending ? (

@@ -22,7 +22,7 @@ export const SERVICE_CATEGORIES: ServiceCategoryOption[] = [
   { id: 'diagnostic', label: 'Not sure? Check-up', shortLabel: 'Not sure?' },
   { id: 'cleaning', label: 'Cleaning', shortLabel: 'Cleaning' },
   { id: 'overhaul', label: 'Overhaul', shortLabel: 'Overhaul' },
-  { id: 'quick', label: 'Quick jobs', shortLabel: 'Quick jobs' },
+  { id: 'quick', label: 'Quick services', shortLabel: 'Quick services' },
   { id: 'brakes', label: 'Brakes & wheels', shortLabel: 'Brakes & wheels' },
   { id: 'electrical', label: 'Electrical', shortLabel: 'Electrical' },
 ];

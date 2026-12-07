@@ -265,7 +265,7 @@ export function PrintPreviewModal({
                 <button
                   type="button"
                   onClick={printDocument}
-                  className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-semibold text-sm flex items-center gap-1.5 transition cursor-pointer active:scale-95"
+                  className="px-4 py-2 rounded-full bg-orange-500 hover:bg-orange-600 text-white font-semibold text-sm flex items-center gap-1.5 transition cursor-pointer active:scale-95"
                 >
                   <Printer className="w-4 h-4" />
                   <span>{printLabel}</span>

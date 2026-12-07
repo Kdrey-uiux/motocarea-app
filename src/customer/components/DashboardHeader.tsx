@@ -65,7 +65,7 @@ export default function DashboardHeader({
   const navTabs = [
     { id: 'overview' as TabType, label: 'Dashboard' },
     { id: 'book' as TabType, label: 'Book Service' },
-    { id: 'history' as TabType, label: 'Service Records' },
+    { id: 'history' as TabType, label: 'Service History' },
   ];
 
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);

@@ -18,13 +18,12 @@ export default function Hero() {
   const wordBeforePill = headlineWords[headlineWords.length - 2] ?? '';
   const leadingWords = headlineWords.slice(0, -2).join(' ');
 
-  // Scroll-linked: as the page scrolls, the hero shrinks, lifts, blurs and fades while the next
-  // section rises over it. The hero is sticky, so this follows the page scroll, not the hero's position.
+  // Scroll-linked: as the page scrolls, the hero lifts and fades while the next section rises over it.
+  // No blur or shrinking: both made the text look fuzzy while scrolling.
+  // The hero is sticky, so this follows the page scroll, not the hero's position.
   const { scrollY } = useScroll();
   const contentY = useTransform(scrollY, [0, 650], [0, -80]);
-  const contentScale = useTransform(scrollY, [0, 650], [1, 0.92]);
   const contentOpacity = useTransform(scrollY, [0, 550], [1, 0]);
-  const contentBlur = useTransform(scrollY, [0, 550], ['blur(0px)', 'blur(12px)']);
   const shapeLeftY = useTransform(scrollY, [0, 650], [0, -220]);
   const shapeRightY = useTransform(scrollY, [0, 650], [0, -130]);
 
@@ -76,7 +75,7 @@ export default function Hero() {
       </motion.div>
 
       <motion.div
-        style={{ y: contentY, scale: contentScale, opacity: contentOpacity, filter: contentBlur }}
+        style={{ y: contentY, opacity: contentOpacity }}
         className="relative max-w-5xl mx-auto text-center origin-top"
       >
         <motion.p
@@ -129,7 +128,7 @@ export default function Hero() {
             to="/login"
             className="inline-flex items-center justify-center gap-2 px-6 py-3.5 sm:py-3 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-[15px] font-semibold transition active:scale-95"
           >
-            Book a Service
+            Book Service
             <ArrowRight className="w-4 h-4" />
           </Link>
           <a
@@ -169,7 +168,7 @@ export default function Hero() {
             <button
               type="submit"
               disabled={!ticketDigits.replace(/-/g, '')}
-              className="bg-slate-900 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-sm px-5 py-3 sm:py-2.5 rounded-xl sm:rounded-full transition flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+              className="bg-orange-500 hover:bg-orange-600 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-sm px-5 py-3 sm:py-2.5 rounded-xl sm:rounded-full transition flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
             >
               Track Status
               <ArrowRight className="w-4 h-4" />

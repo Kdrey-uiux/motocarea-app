@@ -25,7 +25,7 @@ const OTHER = '__other__';
 const FIELD =
   'w-full bg-slate-50 border border-slate-200 rounded-2xl pl-9 py-2.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 transition';
 
-const jobsText = (n: number) => (n === 0 ? 'free' : `${n} job${n === 1 ? '' : 's'} now`);
+const jobsText = (n: number) => (n === 0 ? 'free' : `${n} motorcycle${n === 1 ? '' : 's'} now`);
 
 /**
  * Mechanics don't have accounts: staff pick one from the owner's list (Team page).

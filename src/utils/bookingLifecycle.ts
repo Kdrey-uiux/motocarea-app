@@ -19,11 +19,11 @@ export interface TimeSlotConfig {
  * ends at 7:00 PM. The id is what is saved on the ticket ("Arrival Window: ..."), so keep it.
  */
 export const TIME_SLOTS: TimeSlotConfig[] = [
-  { id: '08:00 AM - 10:00 AM', label: 'Morning', startHour: 8, startMinute: 0, endHour: 10, endMinute: 0, graceMinutes: 30, hint: 'Best for bigger jobs. Overhauls start here.' },
-  { id: '10:00 AM - 12:00 PM', label: 'Late morning', startHour: 10, startMinute: 0, endHour: 12, endMinute: 0, graceMinutes: 30, hint: 'Same-day release for most jobs.' },
+  { id: '08:00 AM - 10:00 AM', label: 'Morning', startHour: 8, startMinute: 0, endHour: 10, endMinute: 0, graceMinutes: 30, hint: 'Best for bigger repairs. Overhauls start here.' },
+  { id: '10:00 AM - 12:00 PM', label: 'Late morning', startHour: 10, startMinute: 0, endHour: 12, endMinute: 0, graceMinutes: 30, hint: 'Same-day release for most services.' },
   { id: '01:00 PM - 03:00 PM', label: 'Early afternoon', startHour: 13, startMinute: 0, endHour: 15, endMinute: 0, graceMinutes: 30, hint: 'After the lunch break (12 – 1 PM).' },
-  { id: '03:00 PM - 05:00 PM', label: 'Late afternoon', startHour: 15, startMinute: 0, endHour: 17, endMinute: 0, graceMinutes: 30, hint: 'Good for quick jobs.' },
-  { id: '05:00 PM - 06:30 PM', label: 'Evening', startHour: 17, startMinute: 0, endHour: 18, endMinute: 30, graceMinutes: 30, hint: 'Bigger jobs may be released the next day.' },
+  { id: '03:00 PM - 05:00 PM', label: 'Late afternoon', startHour: 15, startMinute: 0, endHour: 17, endMinute: 0, graceMinutes: 30, hint: 'Good for quick services.' },
+  { id: '05:00 PM - 06:30 PM', label: 'Evening', startHour: 17, startMinute: 0, endHour: 18, endMinute: 30, graceMinutes: 30, hint: 'Bigger repairs may be released the next day.' },
 ];
 
 /** Windows from before December 2026: no longer booked, but old tickets still carry them */

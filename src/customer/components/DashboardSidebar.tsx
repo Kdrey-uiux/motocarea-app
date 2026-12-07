@@ -39,7 +39,7 @@ export default function DashboardSidebar({
   const navItems = [
     { id: 'overview' as TabType, label: 'Dashboard', icon: LayoutGrid },
     { id: 'book' as TabType, label: 'Book Service', icon: Calendar },
-    { id: 'history' as TabType, label: 'Service Records', icon: History },
+    { id: 'history' as TabType, label: 'Service History', icon: History },
   ];
   const initial = userProfile?.full_name ? userProfile.full_name.charAt(0).toUpperCase() : 'R';
   // Google sign-ups have no phone yet ('N/A')

@@ -28,6 +28,7 @@ import { TICKET_SYNC_CHANNEL, TICKET_SYNC_EVENT, broadcastTicketSync, debounce }
 import { useThemePreference } from '../utils/theme';
 import { fetchRiderProfile, isRiderBlocked, isRiderProfileComplete } from '../utils/riderProfile';
 import LoadingScreen from '../components/brand/LoadingScreen';
+import { suggestBikeToBook } from '../utils/serviceSchedule';
 
 export default function CustomerDashboard() {
   const navigate = useNavigate();
@@ -131,9 +132,12 @@ export default function CustomerDashboard() {
       motorcyclesRef.current = loadedBikes;
       setMotorcycles(loadedBikes);
       if (loadedBikes.length > 0) {
-        setSelectedBikeId((current) =>
-          loadedBikes.some((b) => b.id === current) ? current : loadedBikes[0].id
+        // After login, Book Service starts on the suggested motorcycle (not in the shop, due soonest)
+        const busy = new Set(
+          (ongoingRes.data || []).map((t) => t.motorcycle_id).filter((id): id is string => Boolean(id))
         );
+        const suggested = suggestBikeToBook(loadedBikes, historyRes.data || [], busy) ?? loadedBikes[0];
+        setSelectedBikeId((current) => (loadedBikes.some((b) => b.id === current) ? current : suggested.id));
       }
 
       setActiveTickets(ongoingRes.data || []);

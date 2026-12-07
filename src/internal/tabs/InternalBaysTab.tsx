@@ -350,7 +350,7 @@ export default function InternalBaysTab({
                     onClick={() => onOpenDispatch(ticket)}
                     className="px-3 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer shrink-0"
                   >
-                    {ticket.stage <= 1 ? 'Assign bay' : 'Update job'}
+                    {ticket.stage <= 1 ? 'Assign bay' : 'Update ticket'}
                   </button>
                 </div>
               </div>

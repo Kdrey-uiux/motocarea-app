@@ -31,6 +31,7 @@ import {
   nextServiceShort,
   NEXT_SERVICE_BADGE,
   PMS_INTERVAL_MONTHS,
+  suggestBikeToBook,
 } from '../../utils/serviceSchedule';
 
 /** A missed drop-off stays on the dashboard this many days */
@@ -93,7 +94,11 @@ export default function OverviewTab({
   const mechanicPhotos = useMyMechanicPhotos(mechanicPhotoKey(activeTickets));
   const activeMechanicPhoto = activeTicket ? mechanicPhotos.get(activeTicket.id) ?? null : null;
 
-  const primaryBike = motorcycles.length > 0 ? motorcycles[0] : null;
+  // The motorcycle suggested after login: not in the shop, maintenance due soonest
+  const primaryBike = useMemo(() => {
+    const busy = new Set(activeTickets.map((t) => t.motorcycle_id).filter((id): id is string => Boolean(id)));
+    return suggestBikeToBook(motorcycles, serviceHistory, busy);
+  }, [motorcycles, serviceHistory, activeTickets]);
 
   // Exact booked motorcycle details
   const activeBikeModel = activeTicket?.motorcycles?.model || primaryBike?.model || 'No motorcycle yet';
@@ -661,6 +666,18 @@ export default function OverviewTab({
               </div>
             )}
           </div>
+
+          {/* Suggested motorcycle: book it in one tap (or add the first one) */}
+          {!activeTicket && (
+            <button
+              type="button"
+              onClick={() => onBookClick(primaryBike?.id)}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition active:scale-95 cursor-pointer"
+            >
+              {primaryBike ? <Wrench className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+              {primaryBike ? 'Book Service for this motorcycle' : 'Book Service'}
+            </button>
+          )}
         </div>
 
         {/* Card 2: Interactive Workshop Progress (Clickable Stages & Booked Motorcycle Display) */}
@@ -929,7 +946,7 @@ export default function OverviewTab({
             ) : (
               <div className="py-8 text-center space-y-1.5">
                 <Clock className="w-7 h-7 text-slate-300 mx-auto" />
-                <div className="text-xs font-bold text-slate-700">No Past Service Records Yet</div>
+                <div className="text-xs font-bold text-slate-700">No past services yet</div>
                 <p className="text-[11px] text-slate-400">Verified official records will appear here.</p>
               </div>
             )}
@@ -978,7 +995,7 @@ export default function OverviewTab({
                     <td colSpan={3} className="py-10 text-center">
                       <div className="space-y-2 max-w-sm mx-auto">
                         <Clock className="w-8 h-8 text-slate-300 mx-auto" />
-                        <div className="text-xs font-bold text-slate-700">No Past Service Records Yet</div>
+                        <div className="text-xs font-bold text-slate-700">No past services yet</div>
                         <p className="text-[11px] text-slate-400 leading-relaxed">
                           When your active service ticket is completed by our mechanics, verified official records and downloadable slips will appear here automatically.
                         </p>
@@ -1018,7 +1035,7 @@ export default function OverviewTab({
                   onClick={() => onBookClick()}
                   className="text-xs font-semibold text-orange-600 hover:text-orange-700 bg-orange-50 hover:bg-orange-100 px-3.5 py-2 rounded-full transition cursor-pointer"
                 >
-                  Book a Service
+                  Book Service
                 </button>
               </div>
             ) : (
@@ -1073,7 +1090,7 @@ export default function OverviewTab({
                   onClick={() => onBookClick()}
                   className="text-xs font-semibold text-orange-600 hover:text-orange-700 bg-orange-50 hover:bg-orange-100 px-3.5 py-2 rounded-full transition cursor-pointer shrink-0"
                 >
-                  Book
+                  Book Service
                 </button>
               </div>
             )}
@@ -1098,7 +1115,7 @@ export default function OverviewTab({
                     onClick={() => onBookClick(bike.id)}
                     className="text-xs font-semibold text-orange-600 hover:text-orange-700 bg-orange-50 hover:bg-orange-100 px-3.5 py-2 rounded-full transition cursor-pointer shrink-0"
                   >
-                    Book
+                    Book Service
                   </button>
                 </div>
               ))}

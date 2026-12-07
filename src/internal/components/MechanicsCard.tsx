@@ -180,7 +180,7 @@ function PhotoPanel({
 }
 
 const jobsLine = (active: number, done: number) =>
-  `${active === 0 ? 'No job now' : `${active} job${active === 1 ? '' : 's'} now`} · ${done} done`;
+  `${active === 0 ? 'No motorcycle now' : `${active} motorcycle${active === 1 ? '' : 's'} now`} · ${done} done`;
 
 /**
  * Team page (owner): the mechanics staff can pick when they assign a job.
@@ -278,13 +278,13 @@ export default function MechanicsCard({ tickets, currentStaffName }: MechanicsCa
     // Open jobs show the new name; released tickets keep the old one
     const renamed = await renameMechanicOnOpenTickets(m.name, name);
     if (!renamed.success) {
-      toast.error(`Renamed on the list, but open jobs still show ${m.name}: ${renamed.error}`);
+      toast.error(`Renamed on the list, but open tickets still show ${m.name}: ${renamed.error}`);
       return;
     }
     if (renamed.count > 0) broadcastTicketSync({ action: 'mechanic_renamed' });
     toast.success(
       renamed.count > 0
-        ? `Renamed. ${renamed.count} open job${renamed.count === 1 ? '' : 's'} now show ${name}.`
+        ? `Renamed. ${renamed.count} open ticket${renamed.count === 1 ? '' : 's'} now show ${name}.`
         : `Renamed to ${name}.`
     );
   };
@@ -308,7 +308,7 @@ export default function MechanicsCard({ tickets, currentStaffName }: MechanicsCa
     setResigningId(null);
     const jobs = openJobsOf(m).length;
     if (jobs > 0) {
-      toast.info(`${m.name} still has ${jobs} open job${jobs === 1 ? '' : 's'}. Reassign them in the Queue.`);
+      toast.info(`${m.name} still has ${jobs} motorcycle${jobs === 1 ? '' : 's'} in service. Reassign them in the Queue.`);
     } else {
       toast.success(`${m.name} is now under Former mechanics.`);
     }
@@ -334,7 +334,7 @@ export default function MechanicsCard({ tickets, currentStaffName }: MechanicsCa
     const changed = !!m.photoPath;
     const ok = await save(next, {
       action: changed ? 'MECHANIC_PHOTO_CHANGED' : 'MECHANIC_PHOTO_ADDED',
-      details: `${changed ? 'Changed' : 'Added'} the photo of ${m.name}. The owner confirmed ${m.name} agreed that riders can see it on their own jobs.`,
+      details: `${changed ? 'Changed' : 'Added'} the photo of ${m.name}. The owner confirmed ${m.name} agreed that riders can see it on their own tickets.`,
     });
     if (!ok) {
       await deleteMechanicPhoto(path);
@@ -602,7 +602,7 @@ export default function MechanicsCard({ tickets, currentStaffName }: MechanicsCa
             <Wrench className="w-4 h-4 text-orange-500" />
             Mechanics
           </h2>
-          <p className="text-sm text-slate-500">Mechanics don’t sign in. Staff pick them when they assign a job.</p>
+          <p className="text-sm text-slate-500">Mechanics don’t sign in. Staff pick them when they assign a motorcycle to a bay.</p>
         </div>
         {!adding && (
           <button type="button" onClick={() => setAdding(true)} className={`${PRIMARY} self-start sm:self-auto`}>

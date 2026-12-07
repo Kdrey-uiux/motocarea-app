@@ -228,7 +228,7 @@ export default function MechanicHistoryModal({ mechanic, tickets, currentStaffNa
       ticketCode: t.ticket_code,
       action: 'MECHANIC_CORRECTED',
       actor: currentStaffName,
-      details: `Released job's mechanic corrected from ${t.assigned_mechanic || mechanic.name} to ${correctTo}. Reason: ${reason}`,
+      details: `Released ticket's mechanic corrected from ${t.assigned_mechanic || mechanic.name} to ${correctTo}. Reason: ${reason}`,
       previousValue: t.assigned_mechanic || mechanic.name,
       newValue: correctTo,
     });
@@ -275,7 +275,7 @@ export default function MechanicHistoryModal({ mechanic, tickets, currentStaffNa
           ) : entries === 'error' ? (
             <p className="text-sm text-rose-600">The timeline could not be loaded.</p>
           ) : entries.length === 0 ? (
-            <p className="text-sm text-slate-400">No recorded steps for this job.</p>
+            <p className="text-sm text-slate-400">No recorded steps for this ticket.</p>
           ) : (
             <ol className="space-y-1.5 border-l-2 border-slate-100 pl-3.5">
               {entries.map((e) => (
@@ -299,7 +299,7 @@ export default function MechanicHistoryModal({ mechanic, tickets, currentStaffNa
               }}
               className="rounded-2xl border border-slate-200 p-3.5 space-y-2"
             >
-              <p className="text-sm font-semibold text-slate-800">Correct the mechanic of this released job</p>
+              <p className="text-sm font-semibold text-slate-800">Correct the mechanic of this released ticket</p>
               <label htmlFor={`correct-to-${t.id}`} className="sr-only">
                 Right mechanic
               </label>
@@ -309,7 +309,7 @@ export default function MechanicHistoryModal({ mechanic, tickets, currentStaffNa
                 onChange={(e) => setCorrectTo(e.target.value)}
                 className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-3.5 py-2.5 text-base sm:text-sm text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500 cursor-pointer"
               >
-                <option value="">Who really did this job?</option>
+                <option value="">Who really worked on this motorcycle?</option>
                 {roster.mechanics
                   .filter((m) => m.id !== mechanic.id && !isMine(m.name))
                   .map((m) => (
@@ -453,7 +453,7 @@ export default function MechanicHistoryModal({ mechanic, tickets, currentStaffNa
           {/* Summary: fair numbers, no speed comparison */}
           <div className="px-5 sm:px-6 py-4 grid grid-cols-2 sm:grid-cols-4 gap-3 border-b border-slate-100">
             <div>
-              <p className="text-xs text-slate-500">Jobs done</p>
+              <p className="text-xs text-slate-500">Motorcycles serviced</p>
               <p className="text-xl font-bold text-slate-900 tabular-nums">{released.length}</p>
             </div>
             <div>
@@ -508,7 +508,7 @@ export default function MechanicHistoryModal({ mechanic, tickets, currentStaffNa
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search customer, plate, ticket or service"
-                aria-label="Search released jobs"
+                aria-label="Search released tickets"
                 className="w-full bg-slate-50 border border-slate-200 rounded-full pl-10 pr-4 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 transition"
               />
             </div>
@@ -544,7 +544,7 @@ export default function MechanicHistoryModal({ mechanic, tickets, currentStaffNa
             {shown.map((t) => renderJob(t, false))}
             {shown.length === 0 && (
               <li className="px-5 py-10 text-center text-sm text-slate-500">
-                {released.length === 0 ? `${mechanic.name} has no released jobs yet.` : 'No released jobs match these filters.'}
+                {released.length === 0 ? `${mechanic.name} has no released tickets yet.` : 'No released tickets match these filters.'}
               </li>
             )}
           </ul>

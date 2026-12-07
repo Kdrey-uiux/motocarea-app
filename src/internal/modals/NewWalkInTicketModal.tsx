@@ -316,7 +316,7 @@ export default function NewWalkInTicketModal({
               <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900 leading-tight">
                 New walk-in
               </h2>
-              <p className="text-xs sm:text-sm text-slate-500">The customer is here now. The job starts at Stage 1.</p>
+              <p className="text-xs sm:text-sm text-slate-500">The customer is here now. The service starts at Stage 1.</p>
             </div>
           </div>
           <button

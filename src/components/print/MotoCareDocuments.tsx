@@ -482,7 +482,7 @@ export function MechanicServiceRecordDocument({
       title="Mechanic Service Record"
       numberLabel="Reference no."
       number={referenceNo}
-      footnote="Internal shop record. It lists the released jobs this mechanic handled in the MotoCare workshop system and contains customer details: keep it confidential."
+      footnote="Internal shop record. It lists the released tickets this mechanic handled in the MotoCare workshop system and contains customer details: keep it confidential."
     >
       <PrintSection title="Mechanic">
         <PrintFields
@@ -490,12 +490,12 @@ export function MechanicServiceRecordDocument({
           fields={[
             { label: 'Name', value: mechanicName },
             { label: 'Period', value: periodLabel },
-            { label: 'Released jobs', value: `${rows.length}${cameBackCount > 0 ? ` (${cameBackCount} came back)` : ''}` },
+            { label: 'Released tickets', value: `${rows.length}${cameBackCount > 0 ? ` (${cameBackCount} came back)` : ''}` },
           ]}
         />
       </PrintSection>
 
-      <PrintSection title={`Released jobs (${rows.length})`}>
+      <PrintSection title={`Released tickets (${rows.length})`}>
         <table className="print-doc__table">
           <thead>
             <tr>

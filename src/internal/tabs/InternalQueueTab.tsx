@@ -681,7 +681,7 @@ export function InternalQueueTab({
         ? [{ label: 'Excuse missed booking', icon: CheckCircle2, onClick: () => handleExcuseMissed(ticket) }]
         : []),
       ...(isActive && ticket.stage >= 2
-        ? [{ label: 'Update job', icon: Edit, onClick: () => onOpenDispatch(ticket) }]
+        ? [{ label: 'Update ticket', icon: Edit, onClick: () => onOpenDispatch(ticket) }]
         : []),
       // Walk-ins have no account to chat with
       ...(onOpenChat && ticket.user_id

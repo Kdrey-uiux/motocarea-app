@@ -273,7 +273,7 @@ export default function CustomerReviewsSection() {
               to="/login"
               className="inline-flex items-center justify-center px-4 py-2 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold transition"
             >
-              Book a Service
+              Book Service
             </Link>
           </div>
         )}

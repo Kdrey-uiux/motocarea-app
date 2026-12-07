@@ -977,7 +977,7 @@ export function WorkshopDashboard({
                             {isBusy ? (
                               <span className="text-orange-600 font-semibold">Working on {mech.bays.join(', ')}</span>
                             ) : (
-                              <span className="text-emerald-600 font-semibold">No active job</span>
+                              <span className="text-emerald-600 font-semibold">No motorcycle now</span>
                             )}
                           </span>
                         </div>

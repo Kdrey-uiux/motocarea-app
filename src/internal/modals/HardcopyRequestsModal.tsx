@@ -221,7 +221,7 @@ export default function HardcopyRequestsModal({
                       PENDING: 'New customer requests show up here for stamping and sign-off.',
                       READY_FOR_PICKUP: 'Signed copies waiting at the front desk show up here.',
                       CLAIMED: 'Copies the customer has picked up show up here.',
-                      ALL: 'Customers can request a certified copy from their Service Records page.',
+                      ALL: 'Customers can request a certified copy from their Service History page.',
                     }[statusFilter]}
               </p>
             </div>

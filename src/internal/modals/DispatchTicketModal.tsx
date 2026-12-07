@@ -306,7 +306,7 @@ export default function DispatchTicketModal({
           action: backjobOf ? 'BACKJOB_LINKED' : 'BACKJOB_REMOVED',
           actor: currentStaffName,
           details: backjobOf
-            ? `Came back from ${earlier?.ticket_code || 'an earlier job'}${earlier?.assigned_mechanic ? ` (mechanic ${earlier.assigned_mechanic})` : ''}.`
+            ? `Came back from ${earlier?.ticket_code || 'an earlier visit'}${earlier?.assigned_mechanic ? ` (mechanic ${earlier.assigned_mechanic})` : ''}.`
             : `No longer marked as a backjob of ${before?.ticket_code || 'the earlier job'}.`,
           previousValue: before?.ticket_code || 'None',
           newValue: earlier?.ticket_code || 'None',
@@ -342,7 +342,7 @@ export default function DispatchTicketModal({
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h2 className="font-display text-lg font-bold tracking-tight text-slate-900">
-                {isAssignMode ? 'Assign a bay' : 'Update job'}
+                {isAssignMode ? 'Assign a bay' : 'Update ticket'}
               </h2>
               <p className="text-sm text-slate-500 break-words">
                 {ticket.motorcycles?.model || 'Motorcycle'}
@@ -490,7 +490,7 @@ export default function DispatchTicketModal({
                 onChange={(e) => setBackjobOf(e.target.value)}
                 className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-3.5 py-2.5 text-base sm:text-sm text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 transition cursor-pointer"
               >
-                <option value="">No, this is a new job</option>
+                <option value="">No, this is a new visit</option>
                 {earlierJobs.map((t) => {
                   const releasedOn = t.paid_at || t.updated_at || t.created_at;
                   const days = Math.floor((new Date(ticket.created_at).getTime() - new Date(releasedOn).getTime()) / 86_400_000);

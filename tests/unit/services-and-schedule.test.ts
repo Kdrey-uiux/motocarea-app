@@ -9,7 +9,7 @@ import {
   serviceBlockReason,
   servicesIncludedBy,
 } from '../../src/utils/serviceCatalog';
-import { PMS_INTERVAL_MONTHS, describeDaysLeft, getNextService } from '../../src/utils/serviceSchedule';
+import { PMS_INTERVAL_MONTHS, describeDaysLeft, getNextService, suggestBikeToBook } from '../../src/utils/serviceSchedule';
 import type { Motorcycle, ServiceTicket } from '../../src/types/dashboard';
 
 describe('Service list', () => {
@@ -97,5 +97,30 @@ describe('Preventive maintenance schedule', () => {
   it('uses the same interval as the reminder emails', () => {
     const fn = readFileSync(path.resolve(__dirname, '../../supabase/functions/notify-customer/index.ts'), 'utf8');
     expect(fn).toContain(`const PMS_INTERVAL_MONTHS = ${PMS_INTERVAL_MONTHS};`);
+  });
+});
+
+describe('Suggested motorcycle after login', () => {
+  const now = new Date(2026, 11, 5); // Dec 5, 2026
+  const bike = (id: string) => ({ id, plate_number: id.toUpperCase() }) as Motorcycle;
+  const released = (bikeId: string, paidAt: string) =>
+    ({ status: 'COMPLETED', motorcycle_id: bikeId, paid_at: paidAt, created_at: paidAt }) as ServiceTicket;
+
+  it('has nothing to suggest without a motorcycle', () => {
+    expect(suggestBikeToBook([], [], new Set(), now)).toBeNull();
+  });
+
+  it('suggests the one due soonest, then one never serviced, then the rest', () => {
+    const bikes = [bike('a'), bike('b'), bike('c')];
+    const history = [released('a', '2026-11-20T03:00:00Z'), released('c', '2026-05-01T03:00:00Z')];
+    expect(suggestBikeToBook(bikes, history, new Set(), now)?.id).toBe('c'); // overdue
+    expect(suggestBikeToBook(bikes, history.slice(0, 1), new Set(), now)?.id).toBe('b'); // no record beats on schedule
+  });
+
+  it('skips a motorcycle that is already in the shop', () => {
+    const bikes = [bike('a'), bike('b')];
+    const history = [released('a', '2026-05-01T03:00:00Z'), released('b', '2026-11-20T03:00:00Z')];
+    expect(suggestBikeToBook(bikes, history, new Set(['a']), now)?.id).toBe('b');
+    expect(suggestBikeToBook(bikes, history, new Set(['a', 'b']), now)?.id).toBe('a');
   });
 });

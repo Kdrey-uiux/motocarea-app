@@ -594,10 +594,10 @@ export default function TrackStatus() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 text-xs">
               <div className="p-3.5 rounded-xl sm:rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-1 shadow-2xs">
                 <span className="text-slate-400 text-[10px] block uppercase font-bold tracking-wider">
-                  Service Bay
+                  Bay
                 </span>
                 <span className="font-bold text-slate-800 text-xs block">
-                  {isCompleted ? 'Cleared & Released' : isClosedEarly ? '—' : ticket.assigned_bay || 'To be assigned'}
+                  {isCompleted ? 'Released' : isClosedEarly ? '—' : ticket.assigned_bay || 'To be assigned'}
                 </span>
               </div>
 
@@ -627,7 +627,7 @@ export default function TrackStatus() {
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse" />
                 <span className="text-[10px] font-bold text-orange-800 uppercase tracking-wider">
-                  Current Workshop Phase
+                  What's happening now
                 </span>
               </div>
               <p className="text-slate-700 font-medium leading-relaxed">
@@ -639,7 +639,7 @@ export default function TrackStatus() {
             <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-2xl flex items-center gap-2.5 text-[11px] text-slate-500 shadow-2xs">
               <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>
-                <strong>Public Workshop Telemetry:</strong> Customer personal contact details and private instructions are protected and hidden.
+                <strong>Privacy:</strong> the customer's name, number and private notes are hidden on this page.
               </span>
             </div>
 
