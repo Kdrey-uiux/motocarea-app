@@ -15,8 +15,8 @@ interface TourStep {
 
 const TOUR_STEPS: TourStep[] = [
   {
-    // Wide screens: tabs in the header. Tablets/laptops: left sidebar. Phones: menu button.
-    targets: ['#tour-nav-tabs', '#tour-side-nav', '#tour-menu-button'],
+    // Tablets and desktops: the left sidebar. Phones: the menu button.
+    targets: ['#tour-side-nav', '#tour-menu-button'],
     tab: 'overview',
     title: { en: 'Getting around', tl: 'Paglipat ng page' },
     body: {

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Motorcycle, UserProfile } from '../../types/dashboard';
 import { Key, Shield, User, Mail, Phone, MessageSquare, Clock, Loader2, Plus, Edit3 } from '../../components/icons';
 import MotorcycleModal from '../modals/MotorcycleModal';
+import RiderAvatar from '../components/RiderAvatar';
+import { riderName } from '../navigation';
 import { supabase } from '../../lib/supabase';
 import {
   cancelPhoneRequest,
@@ -87,14 +89,6 @@ export default function ProfileTab({
     setPhoneNotice(result.success ? 'Request cancelled.' : result.error || 'Could not cancel the request.');
     loadPhoneRequests();
   };
-  const initials = userProfile?.full_name
-    ? userProfile.full_name
-        .split(' ')
-        .map((n) => n[0])
-        .slice(0, 2)
-        .join('')
-        .toUpperCase()
-    : 'U';
 
   return (
     <div className="max-w-4xl mx-auto space-y-5">
@@ -103,12 +97,10 @@ export default function ProfileTab({
         {/* Header with Integrated Identity */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-5 border-b border-slate-100 gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-orange-500 to-amber-500 text-white font-bold text-lg flex items-center justify-center shrink-0 shadow-md shadow-orange-500/20">
-              {initials}
-            </div>
+            <RiderAvatar profile={userProfile} size="xl" rounded="2xl" className="shadow-md shadow-orange-500/20" />
             <div className="min-w-0">
               <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-[-0.02em] leading-snug break-words">
-                {userProfile?.full_name || 'Rider Customer'}
+                {riderName(userProfile)}
               </h2>
               <p className="text-xs text-slate-500 font-medium truncate">
                 {userProfile?.email || 'N/A'}

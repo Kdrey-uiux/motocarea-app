@@ -54,7 +54,6 @@ export default function CustomerDashboard() {
   }, [urlTab, navigate]);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
   // User States
   const [userId, setUserId] = useState<string | null>(null);
@@ -394,28 +393,16 @@ export default function CustomerDashboard() {
         onLogout={handleLogout}
         isMobileMenuOpen={isMobileMenuOpen}
         setIsMobileMenuOpen={setIsMobileMenuOpen}
-        isSidebarCollapsed={isSidebarCollapsed}
       />
 
-      <div
-        className={`flex-1 flex flex-col min-w-0 transition-all duration-300 print:!pl-0 ${
-          isSidebarCollapsed ? 'md:pl-0' : 'md:pl-24'
-        }`}
-      >
+      <div className="flex-1 flex flex-col min-w-0 md:pl-24 print:!pl-0">
         <DashboardHeader
           userId={userId}
-          activeTab={activeTab}
           setActiveTab={setActiveTab}
-          userProfile={userProfile}
           activeTickets={activeTickets}
           serviceHistory={serviceHistory}
           hardcopyRequests={hardcopyRequests}
           onToggleMobileMenu={() => setIsMobileMenuOpen(true)}
-          isSidebarCollapsed={isSidebarCollapsed}
-          onToggleSidebarCollapse={() => setIsSidebarCollapsed((prev) => !prev)}
-          onOpenSettings={() => setActiveTab('settings')}
-          onOpenPasswordModal={() => setIsPasswordModalOpen(true)}
-          onLogout={handleLogout}
           onOpenTutorial={() => setIsTourOpen(true)}
           themePreference={themePreference}
           isDarkTheme={isDarkTheme}
