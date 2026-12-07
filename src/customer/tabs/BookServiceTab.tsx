@@ -120,10 +120,10 @@ export default function BookServiceTab({
 }: BookServiceTabProps) {
   // Online bookings per day = number of bays (the owner can add or remove bays; updates live)
   const dailyCapacity = useBayCount();
-  // Rescheduling opens straight on Step 3 (Schedule & Time) with the original service kept.
+  // Rescheduling opens straight on Step 2 (Day & time) with the original service kept.
   // The dashboard remounts this tab (key) whenever a different ticket is rescheduled and
   // pre-selects that ticket's motorcycle, so everything here comes from the initial state.
-  const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(rescheduleTicket ? 3 : 1);
+  const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(rescheduleTicket ? 2 : 1);
 
   // Active Reschedule state
   const [activeReschedule, setActiveReschedule] = useState<ServiceTicket | null>(rescheduleTicket || null);
@@ -149,12 +149,12 @@ export default function BookServiceTab({
     return () => window.removeEventListener('motocare_services_updated', handleServicesUpdate);
   }, []);
 
-  // Step 3: Date & arrival window
+  // Step 2: Date & arrival window
   const [dropoffDate, setDropoffDate] = useState('');
   const [selectedTimeWindow, setSelectedTimeWindow] = useState(TIME_SLOTS[0].id);
   const [calendarMonth, setCalendarMonth] = useState(() => new Date());
 
-  // Step 3: Vehicle & symptoms
+  // Step 1: Vehicle & symptoms
   const [bikeMode, setBikeMode] = useState<'existing' | 'new'>(
     motorcycles.length > 0 ? 'existing' : 'new'
   );
@@ -555,7 +555,7 @@ export default function BookServiceTab({
     return motorcycles.find((b) => b.id === selectedBikeId) || motorcycles[0];
   }, [motorcycles, selectedBikeId]);
 
-  // Step 2: the chosen motorcycle's last 3 released services and its next maintenance
+  // Step 1: the chosen motorcycle's last 3 released services and its next maintenance
   const selectedBikeRecord = useMemo(() => {
     if (!selectedExistingBike) return null;
     const recent = serviceHistory
@@ -574,12 +574,6 @@ export default function BookServiceTab({
   const handleNextStep = () => {
     setErrorMsg(null);
     if (currentStep === 1) {
-      if (!serviceType) {
-        setErrorMsg('Please select a service package to continue.');
-        return;
-      }
-      setCurrentStep(2);
-    } else if (currentStep === 2) {
       if (bikeMode === 'new' && (!newBikeModel.trim() || !newBikePlate.trim())) {
         setErrorMsg('Please enter both your motorcycle model and plate number.');
         return;
@@ -590,8 +584,12 @@ export default function BookServiceTab({
         );
         return;
       }
-      setCurrentStep(3);
-    } else if (currentStep === 3) {
+      if (!serviceType) {
+        setErrorMsg('Please select a service package to continue.');
+        return;
+      }
+      setCurrentStep(2);
+    } else if (currentStep === 2) {
       if (!dropoffDate) {
         setErrorMsg('Please select an available booking date from the monthly calendar.');
         return;
@@ -622,7 +620,7 @@ export default function BookServiceTab({
         );
         return;
       }
-      setCurrentStep(4);
+      setCurrentStep(3);
     }
   };
 
@@ -821,11 +819,11 @@ export default function BookServiceTab({
     }
   };
 
+  // Three steps: what (motorcycle and services), when (day and time), then check and confirm
   const stepsList = [
-    { num: 1, title: 'Service' },
-    { num: 2, title: 'Motorcycle' },
-    { num: 3, title: 'Day & time' },
-    { num: 4, title: 'Confirm' },
+    { num: 1, title: 'Motorcycle & service' },
+    { num: 2, title: 'Day & time' },
+    { num: 3, title: 'Review & confirm' },
   ];
 
   return (
@@ -892,7 +890,7 @@ export default function BookServiceTab({
         <div className="sm:hidden space-y-2">
           <div className="flex items-center justify-between">
             <div>
-              <span className="text-xs font-semibold text-orange-600 block">Step {currentStep} of 4</span>
+              <span className="text-xs font-semibold text-orange-600 block">Step {currentStep} of 3</span>
               <span className="text-xs font-bold text-slate-900 block">
                 {stepsList[currentStep - 1].title}
               </span>
@@ -909,7 +907,7 @@ export default function BookServiceTab({
                     onClick={() => {
                       if (isPast) {
                         setErrorMsg(null);
-                        setCurrentStep(st.num as 1 | 2 | 3 | 4);
+                        setCurrentStep(st.num as 1 | 2 | 3);
                       }
                     }}
                     className={`w-8 h-8 rounded-full text-xs font-bold flex items-center justify-center transition-all ${
@@ -929,7 +927,7 @@ export default function BookServiceTab({
           <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
             <div
               className="bg-orange-500 h-full rounded-full transition-all duration-300"
-              style={{ width: `${(currentStep / 4) * 100}%` }}
+              style={{ width: `${(currentStep / 3) * 100}%` }}
             />
           </div>
         </div>
@@ -947,7 +945,7 @@ export default function BookServiceTab({
                 onClick={() => {
                   if (step.num < currentStep) {
                     setErrorMsg(null);
-                    setCurrentStep(step.num as 1 | 2 | 3 | 4);
+                    setCurrentStep(step.num as 1 | 2 | 3);
                   }
                 }}
                 disabled={step.num > currentStep}
@@ -994,169 +992,9 @@ export default function BookServiceTab({
       )}
 
       {/* ========================================================================= */}
-      {/* STEP 1: CHOOSE MOTORCYCLE SERVICE PACKAGE                                  */}
+      {/* STEP 1 (first part): MOTORCYCLE & WHAT YOU NOTICE                          */}
       {/* ========================================================================= */}
       {currentStep === 1 && (
-        <div className="space-y-4 pb-16 sm:pb-8">
-          <div id="tour-booking-packages" className="bg-white border border-slate-200/80 rounded-[1.75rem] sm:rounded-[2rem] p-4 sm:p-7 card-elevated space-y-4">
-            {/* Header Title & Subtitle */}
-            <div className="pb-3 sm:pb-4 border-b border-slate-100">
-              <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-[-0.02em] leading-snug">
-                Choose a service
-              </h2>
-              <p className="text-sm text-slate-500 mt-1">
-                Pick one or more. Not sure what's wrong? Pick{' '}
-                <strong className="font-semibold text-slate-700">Check-up / Diagnose</strong>.
-                The shop gives the price after checking your motorcycle.
-              </p>
-            </div>
-
-            {/* Category filter: swipes on phones, wraps on larger screens */}
-            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1 no-scrollbar sm:flex-wrap -mx-4 px-4 pr-10 sm:mx-0 sm:px-0 [mask-image:linear-gradient(to_right,black_80%,transparent)] sm:[mask-image:none]">
-              {SERVICE_CATEGORIES.map((cat) => {
-                const isCatActive = selectedCategory === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setSelectedCategory(cat.id)}
-                    aria-pressed={isCatActive}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition shrink-0 cursor-pointer border ${
-                      isCatActive
-                        ? 'bg-orange-500 text-white border-orange-500'
-                        : 'bg-white hover:bg-slate-50 text-slate-600 border-slate-200'
-                    }`}
-                  >
-                    {cat.shortLabel}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Service list: name + one line; "What's included" only where the shop lists it */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
-              {filteredPackages.map((pkg) => {
-                const isSelected = pickedServices.includes(pkg.id);
-                const isExpanded = expandedPackageId === pkg.id;
-                const hasList = pkg.inclusions.length > 0;
-                // Included in, or can't be combined with, something already picked
-                const blockedReason = isSelected ? null : serviceBlockReason(pkg.id, pickedServices);
-                const choose = () => togglePick(pkg.id);
-
-                return (
-                  <div
-                    key={pkg.id}
-                    role="checkbox"
-                    aria-checked={isSelected}
-                    aria-disabled={!!blockedReason}
-                    tabIndex={0}
-                    onClick={choose}
-                    onKeyDown={(e) => {
-                      if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                        e.preventDefault();
-                        choose();
-                      }
-                    }}
-                    className={`p-3.5 sm:p-4 rounded-2xl border transition ${
-                      isSelected
-                        ? 'border-orange-500 bg-orange-50/40 ring-2 ring-orange-500/15 cursor-pointer'
-                        : blockedReason
-                        ? 'border-slate-200 bg-slate-50 opacity-60 cursor-not-allowed'
-                        : 'border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/60 cursor-pointer'
-                    }`}
-                  >
-                    <div className="flex items-start gap-3">
-                      <span
-                        className={`mt-0.5 w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 transition ${
-                          isSelected ? 'border-orange-500 bg-orange-500 text-white' : 'border-slate-300 bg-white'
-                        }`}
-                        aria-hidden="true"
-                      >
-                        {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <h3 className="font-semibold text-sm text-slate-900 leading-snug">{pkg.title}</h3>
-                        <p className="text-xs sm:text-[13px] text-slate-500 leading-relaxed mt-0.5">{pkg.description}</p>
-                        {blockedReason && <p className="mt-1 text-xs font-medium text-slate-600">{blockedReason}</p>}
-
-                        {hasList && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setExpandedPackageId(isExpanded ? null : pkg.id);
-                            }}
-                            aria-expanded={isExpanded}
-                            className="mt-1.5 text-xs font-semibold text-orange-600 hover:text-orange-700 flex items-center gap-0.5 cursor-pointer py-1 -my-1"
-                          >
-                            <span>{isExpanded ? 'Hide' : "What's included"}</span>
-                            {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                          </button>
-                        )}
-
-                        {hasList && isExpanded && (
-                          <ul className="mt-2 pt-2 border-t border-slate-100 space-y-1 text-xs text-slate-600 list-disc pl-4 marker:text-slate-300">
-                            {pkg.inclusions.map((inc, i) => (
-                              <li key={i}>{inc}</li>
-                            ))}
-                          </ul>
-                        )}
-
-                        {pkg.isDiagnostic && isSelected && selectedPackages.length >= 1 && (
-                          <p className="mt-2 text-xs text-slate-600 leading-relaxed">
-                            Tell us what you notice (sounds, leaks, hard to start) in the next step.
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {pickNotice && (
-              <p role="status" className="text-sm font-medium text-orange-700">
-                {pickNotice}
-              </p>
-            )}
-
-            <p className="text-xs text-slate-500">{FREE_WITH_SERVICE}</p>
-
-            {/* Step 1 Footer Action */}
-            <div className="flex flex-col sm:flex-row items-center justify-between pt-5 border-t border-slate-100 gap-3">
-              <div className="text-xs text-slate-500 text-center sm:text-left min-w-0">
-                {selectedPackages.length > 0 ? (
-                  <>
-                    {selectedPackages.length} picked:{' '}
-                    <strong className="text-slate-900">{selectedPackages.map((p) => p.title).join(SERVICE_JOIN)}</strong>
-                  </>
-                ) : (
-                  <span className="text-slate-400 font-medium">Tap the services you need</span>
-                )}
-              </div>
-
-              <button
-                type="button"
-                disabled={!serviceType}
-                onClick={handleNextStep}
-                className={`w-full sm:w-auto font-semibold text-xs py-2.5 px-6 rounded-full flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                  serviceType
-                    ? 'bg-orange-500 hover:bg-orange-600 text-white shadow-sm shadow-orange-500/20 active:scale-95'
-                    : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-80'
-                }`}
-              >
-                <span>{serviceType ? 'Next: your motorcycle' : 'Choose a service'}</span>
-                {serviceType && <ChevronRight className="w-4 h-4" />}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* STEP 2: VEHICLE & SPECIAL REQUESTS (GUEST DETAILS STYLE)                   */}
-      {/* ========================================================================= */}
-      {currentStep === 2 && (
         <div className="space-y-4">
           <div className="bg-white border border-slate-200/80 rounded-[1.75rem] sm:rounded-[2rem] p-4 sm:p-7 card-elevated space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-2">
@@ -1495,31 +1333,170 @@ export default function BookServiceTab({
               />
             </div>
 
-            {/* Step 2 Actions */}
-            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between pt-5 border-t border-slate-100 gap-3">
-              <button
-                type="button"
-                onClick={() => setCurrentStep(1)}
-                className="w-full sm:w-auto text-slate-600 hover:text-slate-900 font-semibold text-xs py-2.5 px-4 rounded-full border border-slate-200 hover:bg-slate-50 flex items-center justify-center gap-1.5 transition cursor-pointer"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Back</span>
-              </button>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* STEP 1 (second part): SERVICES                                            */}
+      {/* ========================================================================= */}
+      {currentStep === 1 && (
+        <div className="space-y-4 pb-16 sm:pb-8">
+          <div id="tour-booking-packages" className="bg-white border border-slate-200/80 rounded-[1.75rem] sm:rounded-[2rem] p-4 sm:p-7 card-elevated space-y-4">
+            {/* Header Title & Subtitle */}
+            <div className="pb-3 sm:pb-4 border-b border-slate-100">
+              <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-[-0.02em] leading-snug">
+                Choose a service
+              </h2>
+              <p className="text-sm text-slate-500 mt-1">
+                Pick one or more. Not sure what's wrong? Pick{' '}
+                <strong className="font-semibold text-slate-700">Check-up / Diagnose</strong>.
+                The shop gives the price after checking your motorcycle.
+              </p>
+            </div>
+
+            {/* Category filter: swipes on phones, wraps on larger screens */}
+            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1 no-scrollbar sm:flex-wrap -mx-4 px-4 pr-10 sm:mx-0 sm:px-0 [mask-image:linear-gradient(to_right,black_80%,transparent)] sm:[mask-image:none]">
+              {SERVICE_CATEGORIES.map((cat) => {
+                const isCatActive = selectedCategory === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setSelectedCategory(cat.id)}
+                    aria-pressed={isCatActive}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition shrink-0 cursor-pointer border ${
+                      isCatActive
+                        ? 'bg-orange-500 text-white border-orange-500'
+                        : 'bg-white hover:bg-slate-50 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {cat.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Service list: name + one line; "What's included" only where the shop lists it */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
+              {filteredPackages.map((pkg) => {
+                const isSelected = pickedServices.includes(pkg.id);
+                const isExpanded = expandedPackageId === pkg.id;
+                const hasList = pkg.inclusions.length > 0;
+                // Included in, or can't be combined with, something already picked
+                const blockedReason = isSelected ? null : serviceBlockReason(pkg.id, pickedServices);
+                const choose = () => togglePick(pkg.id);
+
+                return (
+                  <div
+                    key={pkg.id}
+                    role="checkbox"
+                    aria-checked={isSelected}
+                    aria-disabled={!!blockedReason}
+                    tabIndex={0}
+                    onClick={choose}
+                    onKeyDown={(e) => {
+                      if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                        e.preventDefault();
+                        choose();
+                      }
+                    }}
+                    className={`p-3.5 sm:p-4 rounded-2xl border transition ${
+                      isSelected
+                        ? 'border-orange-500 bg-orange-50/40 ring-2 ring-orange-500/15 cursor-pointer'
+                        : blockedReason
+                        ? 'border-slate-200 bg-slate-50 opacity-60 cursor-not-allowed'
+                        : 'border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/60 cursor-pointer'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <span
+                        className={`mt-0.5 w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 transition ${
+                          isSelected ? 'border-orange-500 bg-orange-500 text-white' : 'border-slate-300 bg-white'
+                        }`}
+                        aria-hidden="true"
+                      >
+                        {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="font-semibold text-sm text-slate-900 leading-snug">{pkg.title}</h3>
+                        <p className="text-xs sm:text-[13px] text-slate-500 leading-relaxed mt-0.5">{pkg.description}</p>
+                        {blockedReason && <p className="mt-1 text-xs font-medium text-slate-600">{blockedReason}</p>}
+
+                        {hasList && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setExpandedPackageId(isExpanded ? null : pkg.id);
+                            }}
+                            aria-expanded={isExpanded}
+                            className="mt-1.5 text-xs font-semibold text-orange-600 hover:text-orange-700 flex items-center gap-0.5 cursor-pointer py-1 -my-1"
+                          >
+                            <span>{isExpanded ? 'Hide' : "What's included"}</span>
+                            {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                          </button>
+                        )}
+
+                        {hasList && isExpanded && (
+                          <ul className="mt-2 pt-2 border-t border-slate-100 space-y-1 text-xs text-slate-600 list-disc pl-4 marker:text-slate-300">
+                            {pkg.inclusions.map((inc, i) => (
+                              <li key={i}>{inc}</li>
+                            ))}
+                          </ul>
+                        )}
+
+                        {pkg.isDiagnostic && isSelected && selectedPackages.length >= 1 && (
+                          <p className="mt-2 text-xs text-slate-600 leading-relaxed">
+                            Tell us what you notice (sounds, leaks, hard to start) in the next step.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {pickNotice && (
+              <p role="status" className="text-sm font-medium text-orange-700">
+                {pickNotice}
+              </p>
+            )}
+
+            <p className="text-xs text-slate-500">{FREE_WITH_SERVICE}</p>
+
+            {/* Step 1 Footer Action */}
+            <div className="flex flex-col sm:flex-row items-center justify-between pt-5 border-t border-slate-100 gap-3">
+              <div className="text-xs text-slate-500 text-center sm:text-left min-w-0">
+                {selectedPackages.length > 0 ? (
+                  <>
+                    {selectedPackages.length} picked:{' '}
+                    <strong className="text-slate-900">{selectedPackages.map((p) => p.title).join(SERVICE_JOIN)}</strong>
+                  </>
+                ) : (
+                  <span className="text-slate-400 font-medium">Tap the services you need</span>
+                )}
+              </div>
 
               <button
                 type="button"
+                disabled={!serviceType || Boolean(activeTicketForSelectedBike)}
                 onClick={handleNextStep}
-                disabled={Boolean(activeTicketForSelectedBike)}
                 className={`w-full sm:w-auto font-semibold text-xs py-2.5 px-6 rounded-full flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                  activeTicketForSelectedBike
-                    ? 'bg-amber-100 text-amber-800 border border-amber-300 cursor-not-allowed opacity-90'
-                    : 'bg-orange-500 hover:bg-orange-600 text-white shadow-sm shadow-orange-500/20'
+                  serviceType && !activeTicketForSelectedBike
+                    ? 'bg-orange-500 hover:bg-orange-600 text-white shadow-sm shadow-orange-500/20 active:scale-95'
+                    : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-80'
                 }`}
               >
                 <span>
-                  {activeTicketForSelectedBike ? 'This motorcycle already has a booking' : 'Next: day & time'}
+                  {activeTicketForSelectedBike
+                    ? 'This motorcycle already has a booking'
+                    : serviceType
+                    ? 'Next: day & time'
+                    : 'Choose a service'}
                 </span>
-                {!activeTicketForSelectedBike && <ChevronRight className="w-4 h-4" />}
+                {serviceType && !activeTicketForSelectedBike && <ChevronRight className="w-4 h-4" />}
               </button>
             </div>
           </div>
@@ -1527,9 +1504,9 @@ export default function BookServiceTab({
       )}
 
       {/* ========================================================================= */}
-      {/* STEP 3: DATE & ARRIVAL WINDOW                                             */}
+      {/* STEP 2: DATE & ARRIVAL WINDOW                                             */}
       {/* ========================================================================= */}
-      {currentStep === 3 && (
+      {currentStep === 2 && (
         <div className="space-y-4">
           <div className="bg-white border border-slate-200/80 rounded-[1.75rem] sm:rounded-[2rem] p-4 sm:p-7 card-elevated space-y-6">
             {/* Header / Intro */}
@@ -1573,7 +1550,7 @@ export default function BookServiceTab({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div>
                   <label className="text-xs font-bold text-slate-800 block">
-                    Step 1: Choose Workshop Date
+                    Pick a day
                   </label>
                   <p className="text-[11px] text-slate-400">
                     Monday to Saturday, up to {dailyCapacity} bikes a day. Closed on Sundays.
@@ -1766,7 +1743,7 @@ export default function BookServiceTab({
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-xs sm:text-sm font-bold text-slate-900">
-                    Step 2: Preferred Arrival Window (Drop-off Time)
+                    Pick your arrival time
                   </h3>
                   <p className="text-[11px] text-slate-500">
                     {dropoffDate
@@ -1860,11 +1837,11 @@ export default function BookServiceTab({
               </div>
             </div>
 
-            {/* Step 3 Actions */}
+            {/* Step 2 Actions */}
             <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between pt-5 border-t border-slate-100 gap-3">
               <button
                 type="button"
-                onClick={() => setCurrentStep(2)}
+                onClick={() => setCurrentStep(1)}
                 className="w-full sm:w-auto text-slate-600 hover:text-slate-900 font-semibold text-xs py-2.5 px-4 rounded-full border border-slate-200 hover:bg-slate-50 flex items-center justify-center gap-1.5 transition cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
@@ -1886,9 +1863,9 @@ export default function BookServiceTab({
       )}
 
       {/* ========================================================================= */}
-      {/* STEP 4: REVIEW & CONFIRM BOOKING                                          */}
+      {/* STEP 3: REVIEW & CONFIRM BOOKING                                          */}
       {/* ========================================================================= */}
-      {currentStep === 4 && (
+      {currentStep === 3 && (
         <div className="space-y-4">
           <div className="bg-white border border-slate-200/80 rounded-[1.75rem] sm:rounded-[2rem] p-4 sm:p-7 card-elevated space-y-6">
             <div className="pb-4 border-b border-slate-100">
@@ -1918,7 +1895,7 @@ export default function BookServiceTab({
                     bikeMode === 'existing' && selectedExistingBike
                       ? selectedExistingBike.plate_number
                       : newBikePlate || 'No plate',
-                  step: 2 as const,
+                  step: 1 as const,
                 },
                 {
                   label: 'Drop-off',
@@ -1931,7 +1908,7 @@ export default function BookServiceTab({
                       })
                     : 'Not set',
                   sub: selectedTimeWindow.replace(/\b0(\d:)/g, '$1').replace(/\s*-\s*/, ' – '),
-                  step: 3 as const,
+                  step: 2 as const,
                 },
               ].map((row) => (
                 <div key={row.label} className="flex items-start gap-3 px-4 py-3.5 sm:px-5">
@@ -1973,11 +1950,11 @@ export default function BookServiceTab({
               </p>
             </div>
 
-            {/* Step 4 Actions */}
+            {/* Step 3 Actions */}
             <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between pt-5 border-t border-slate-100 gap-3">
               <button
                 type="button"
-                onClick={() => setCurrentStep(3)}
+                onClick={() => setCurrentStep(2)}
                 className="w-full sm:w-auto text-slate-600 hover:text-slate-900 font-semibold text-xs py-2.5 px-4 rounded-full border border-slate-200 hover:bg-slate-50 flex items-center justify-center gap-1.5 transition cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
