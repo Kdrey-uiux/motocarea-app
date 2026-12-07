@@ -218,3 +218,17 @@ describe('Missed-booking policy', () => {
     expect(m && m.slice(1).map(Number)).toEqual([MISSED_POLICY.strikes, MISSED_POLICY.windowDays, MISSED_POLICY.pauseDays]);
   });
 });
+
+describe('Pages in long lists', () => {
+  it('splits a list into pages and keeps the page in range', async () => {
+    const { paginate } = await import('../../src/utils/pagination');
+    const items = Array.from({ length: 23 }, (_, i) => i + 1);
+    const first = paginate(items, 1, 10);
+    expect(first.pageItems).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(first.totalPages).toBe(3);
+    const last = paginate(items, 3, 10);
+    expect(last.pageItems).toEqual([21, 22, 23]);
+    expect(paginate(items, 9, 10).currentPage).toBe(3); // past the end after a filter: last page
+    expect(paginate([], 1, 10)).toMatchObject({ pageItems: [], totalPages: 1, total: 0 });
+  });
+});

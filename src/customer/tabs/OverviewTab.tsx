@@ -106,10 +106,9 @@ export default function OverviewTab({
   const activeBikeModel = activeTicket?.motorcycles?.model || primaryBike?.model || 'No motorcycle yet';
   const activeBikePlate = activeTicket?.motorcycles?.plate_number || primaryBike?.plate_number || '—';
 
-  // Automatic PMS schedule for the motorcycle in focus (in the shop, else the first in the garage)
+  // The motorcycle in focus (in the shop, else the suggested one)
   const scheduleBike =
     (activeTicket?.motorcycle_id && motorcycles.find((b) => b.id === activeTicket.motorcycle_id)) || primaryBike;
-  const nextService = scheduleBike ? getNextService(scheduleBike, serviceHistory) : null;
   const primaryNextService = primaryBike ? getNextService(primaryBike, serviceHistory) : null;
 
   // "Your motorcycle" card: one plain line about where the motorcycle is
@@ -288,6 +287,56 @@ export default function OverviewTab({
 
   const inspectedStage = stages.find((s) => s.step === inspectedStageStep) || stages[0];
 
+  // "What's next": one plain sentence about what the rider should do or expect now
+  // (The Book Service button for the suggested motorcycle is in the "Your motorcycle" card below.)
+  const whatsNext: { title: string; detail: string; tone: string } = (() => {
+    if (activeTicket) {
+      const plate = activeBikePlate !== '—' ? activeBikePlate : activeBikeModel;
+      switch (bikeState) {
+        case 'waiting':
+          return {
+            title: 'Wait for the shop to accept your booking',
+            detail: `${plate} · drop-off ${bikeStatus.secondValue}. We'll email you once it's accepted.`,
+            tone: 'text-slate-900',
+          };
+        case 'booked':
+          return {
+            title: `Bring your motorcycle on ${bikeStatus.secondValue}`,
+            detail: `${plate} · show your ticket code ${activeTicket.ticket_code} at the counter.`,
+            tone: 'text-orange-600',
+          };
+        case 'ready':
+          return {
+            title: 'Your motorcycle is ready for pickup',
+            detail: `${plate} · pay at the counter when you pick it up.`,
+            tone: 'text-emerald-600',
+          };
+        default: {
+          const stage = stages.find((st) => st.step === activeTicket.stage);
+          return {
+            title: stage ? `Step ${stage.step} of 5: ${stage.name}` : 'Your motorcycle is in the shop',
+            detail: `${plate} · ${stage ? stage.summary + '. ' : ''}We'll tell you when it's ready for pickup.`,
+            tone: 'text-orange-600',
+          };
+        }
+      }
+    }
+    if (primaryBike && primaryNextService && (primaryNextService.status === 'OVERDUE' || primaryNextService.status === 'DUE_SOON')) {
+      return {
+        title: `Maintenance due for ${primaryBike.plate_number}`,
+        detail: `${primaryBike.model} · due ${describeDaysLeft(primaryNextService.daysLeft ?? 0)}. Book a check-up to keep it running well.`,
+        tone: primaryNextService.status === 'OVERDUE' ? 'text-rose-600' : 'text-amber-700',
+      };
+    }
+    return {
+      title: 'No booking right now',
+      detail: primaryBike
+        ? `Book a service anytime. ${primaryBike.plate_number} is due for maintenance ${primaryNextService?.dueDate ? 'on ' + formatServiceDate(primaryNextService.dueDate) : 'after its first service'}.`
+        : 'Book your first service. Your motorcycle is saved to your account when you book.',
+      tone: 'text-slate-900',
+    };
+  })();
+
   return (
     <div className="space-y-6 pb-8">
       {/* 1. Header Greeting & Action Row */}
@@ -311,6 +360,15 @@ export default function OverviewTab({
             <span className="sm:hidden">Book</span>
             <span className="hidden sm:inline">Book Service</span>
           </button>
+        </div>
+      </div>
+
+      {/* 1.2 What's next */}
+      <div className="bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] p-4 sm:p-5 card-elevated">
+        <div className="min-w-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">What's next</span>
+          <p className={`text-base sm:text-lg font-bold leading-snug break-words ${whatsNext.tone}`}>{whatsNext.title}</p>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5 break-words">{whatsNext.detail}</p>
         </div>
       </div>
 
@@ -707,10 +765,12 @@ export default function OverviewTab({
               </div>
               <div className="min-w-0">
                 <h3 className="text-sm font-bold text-slate-900 leading-tight whitespace-nowrap">
-                  Repair progress
+                  Repair status
                 </h3>
                 <p className="text-xs text-slate-400 truncate">
-                  {activeTicket ? `${activeBikeModel} (${activeBikePlate})` : 'Nothing in the shop. Tap a step to see what happens.'}
+                  {activeTicket
+                    ? `What's happening now · ${activeBikePlate}`
+                    : 'Nothing in the shop. Tap a step to see what happens.'}
                 </p>
               </div>
             </div>
@@ -823,33 +883,9 @@ export default function OverviewTab({
 
           {/* Booked Motorcycle Information Footer */}
           {activeTicket ? (
-            <div className="space-y-2 pt-2 border-t border-slate-100">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] text-slate-600">
-                <div>
-                  <span className="text-slate-400 text-[10px] block">Motorcycle</span>
-                  <span className="font-bold text-slate-800 truncate block">{activeBikeModel}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 text-[10px] block">Plate</span>
-                  <span className="font-bold text-slate-800 block">{activeBikePlate}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 text-[10px] block">Bay</span>
-                  <span className="font-bold text-slate-800 block">{activeTicket.assigned_bay || 'Not yet'}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 text-[10px] block">Mechanic</span>
-                  <span className="font-bold text-slate-800 flex items-center gap-1.5 min-w-0">
-                    {activeTicket.assigned_mechanic && activeMechanicPhoto && (
-                      <MechanicAvatar name={activeTicket.assigned_mechanic} photoUrl={activeMechanicPhoto} size={24} />
-                    )}
-                    <span className="truncate">{activeTicket.assigned_mechanic || 'Not yet'}</span>
-                  </span>
-                </div>
-              </div>
-
-              {/* Cancellation or Stage Action Bar */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100/90 text-xs">
+            <div className="pt-2 border-t border-slate-100">
+              {/* Drop-off and cancel (motorcycle, bay and mechanic are in the card beside this one) */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                 <div className="text-[11px] text-slate-500 font-medium">
                   {activeTicket.dropoff_date ? (
                     <span>
@@ -895,251 +931,106 @@ export default function OverviewTab({
                 onClick={() => onBookClick()}
                 className="text-orange-600 hover:text-orange-700 font-semibold cursor-pointer shrink-0"
               >
-                Book a service →
+                Book Service →
               </button>
             </div>
           )}
         </div>
       </motion.div>
 
-      {/* 3. Bottom Bento Grid Row (Service Records & Garage Fleet Milestone - NO FAKE SPECIALISTS) */}
+      {/* 3. Maintenance schedule: when each motorcycle is due next (separate from the repair status above) */}
       <motion.div
-        className="grid grid-cols-1 lg:grid-cols-12 gap-5"
+        id="tour-maintenance"
+        className="bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] p-4 sm:p-6 card-elevated space-y-4"
         initial={{ opacity: 0, y: 24 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, margin: '0px 0px -10% 0px' }}
         transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
       >
-        {/* Bottom Left: Genuine Service History Table (NO HARDCODED ROWS) */}
-        <div className="lg:col-span-12 lg:order-last bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] p-4 sm:p-6 card-elevated space-y-4">
-          <div className="flex items-center justify-between gap-3 pb-2 border-b border-slate-100">
-            <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-bold text-slate-900">
-                Service History
-              </h3>
-              <p className="text-xs text-slate-400">Your recent services</p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 shrink-0">
+              <Clock className="w-4 h-4" />
             </div>
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900">Maintenance schedule</h3>
+              <p className="text-xs text-slate-400">
+                Preventive maintenance every {PMS_INTERVAL_MONTHS} months. We email you 7 days before and on the due date.
+              </p>
+            </div>
+          </div>
+          {onViewHistoryClick && serviceHistory.length > 0 && (
             <button
               type="button"
               onClick={onViewHistoryClick}
-              className="text-xs font-semibold text-orange-600 hover:text-orange-700 hover:underline cursor-pointer whitespace-nowrap shrink-0 py-2 -my-2"
+              className="text-xs font-semibold text-orange-600 hover:text-orange-700 cursor-pointer whitespace-nowrap self-start sm:self-auto"
             >
-              View all →
+              View service history →
+            </button>
+          )}
+        </div>
+
+        {motorcycles.length === 0 ? (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-xs text-slate-500">
+              Your motorcycle is saved when you book your first service. The next maintenance date is set once it's released.
+            </p>
+            <button
+              type="button"
+              onClick={() => onBookClick()}
+              className="text-xs font-semibold text-orange-600 hover:text-orange-700 bg-orange-50 hover:bg-orange-100 px-3.5 py-2 rounded-full transition cursor-pointer shrink-0 self-start"
+            >
+              Book Service
             </button>
           </div>
-
-          {/* Mobile Card List (< sm screens) */}
-          <div className="sm:hidden space-y-2.5">
-            {serviceHistory.length > 0 ? (
-              serviceHistory.map((item) => (
-                <div
-                  key={item.id}
-                  className="bg-slate-50/70 border border-slate-200/80 rounded-2xl p-3.5 space-y-2.5 text-xs shadow-2xs"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-orange-600 bg-orange-50 border border-orange-200/80 px-2 py-0.5 rounded-lg text-[11px]">
-                      {item.ticket_code}
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {motorcycles.map((bike) => {
+              const info = getNextService(bike, serviceHistory);
+              const inShop = activeTickets.some((t) => t.motorcycle_id === bike.id);
+              return (
+                <li key={bike.id} className="py-3 first:pt-0 last:pb-0 grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-4 sm:items-center text-xs">
+                  <div className="sm:col-span-4 flex items-start gap-2 min-w-0">
+                    <Bike className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <span className="font-bold text-slate-800 block break-words">{bike.model}</span>
+                      <span className="text-[11px] font-medium text-slate-500 block">{bike.plate_number}</span>
+                    </div>
+                  </div>
+                  <div className="sm:col-span-3 pl-6 sm:pl-0">
+                    <span className="text-[10px] text-slate-400 block uppercase tracking-wider">Last service</span>
+                    <span className="font-semibold text-slate-700">
+                      {info.lastServiceDate ? formatServiceDate(info.lastServiceDate) : 'None yet'}
                     </span>
-                    {item.status === 'MISSED' || item.status === 'NO_SHOW' ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 font-semibold border border-rose-200">
-                        <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
-                        Missed
-                      </span>
+                  </div>
+                  <div className="sm:col-span-3 pl-6 sm:pl-0">
+                    <span className="text-[10px] text-slate-400 block uppercase tracking-wider">Next maintenance</span>
+                    <span className="font-semibold text-slate-900">{nextServiceShort(info)}</span>
+                    {info.daysLeft !== null && <span className="text-slate-500"> · {describeDaysLeft(info.daysLeft)}</span>}
+                  </div>
+                  <div className="sm:col-span-2 pl-6 sm:pl-0 flex sm:flex-col sm:items-end items-center gap-2">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${NEXT_SERVICE_BADGE[info.status].className}`}
+                    >
+                      {NEXT_SERVICE_BADGE[info.status].label}
+                    </span>
+                    {inShop ? (
+                      <span className="text-[11px] text-slate-400 whitespace-nowrap">In the shop now</span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
-                        {item.status === 'COMPLETED' ? 'Completed' : item.status.replace(/_/g, ' ').toLowerCase()}
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onBookClick(bike.id)}
+                        className="text-xs font-semibold text-orange-600 hover:text-orange-700 bg-orange-50 hover:bg-orange-100 px-3 py-1.5 rounded-full transition cursor-pointer whitespace-nowrap"
+                      >
+                        Book Service
+                      </button>
                     )}
                   </div>
-
-                  <div className="space-y-0.5">
-                    <div className="font-bold text-xs text-slate-900">{item.service_type}</div>
-                    <div className="text-[11px] text-slate-500">
-                      {getTicketDisplayDate(item).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })}
-                    </div>
-                  </div>
-                </div>
-              ))
-            ) : (
-              <div className="py-8 text-center space-y-1.5">
-                <Clock className="w-7 h-7 text-slate-300 mx-auto" />
-                <div className="text-xs font-bold text-slate-700">No past services yet</div>
-                <p className="text-[11px] text-slate-400">Verified official records will appear here.</p>
-              </div>
-            )}
-          </div>
-
-          {/* Desktop Table Container (>= sm screens) */}
-          <div className="hidden sm:block overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="text-slate-400 text-[11px] font-semibold border-b border-slate-100 pb-2">
-                  <th className="py-2.5 font-normal">Service Name</th>
-                  <th className="py-2.5 font-normal">Date</th>
-                  <th className="py-2.5 font-normal text-right">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700">
-                {serviceHistory.length > 0 ? (
-                  serviceHistory.map((item) => (
-                    <tr key={item.id} className="hover:bg-slate-50/70 transition">
-                      <td className="py-3.5 font-semibold text-slate-900 flex items-center gap-2.5">
-                        <div className="w-7 h-7 rounded-full bg-orange-50 text-orange-600 flex items-center justify-center font-bold text-xs shrink-0">
-                          <Wrench className="w-3.5 h-3.5" />
-                        </div>
-                        <span className="truncate max-w-[180px] sm:max-w-xs lg:max-w-lg">{item.service_type}</span>
-                      </td>
-                      <td className="py-3.5 text-slate-500 whitespace-nowrap">
-                        {getTicketDisplayDate(item).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })}
-                      </td>
-                      <td className="py-3.5 whitespace-nowrap text-right">
-                        {item.status === 'MISSED' || item.status === 'NO_SHOW' ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-                            <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
-                            Missed
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
-                            {item.status === 'COMPLETED' ? 'Completed' : item.status.replace(/_/g, ' ').toLowerCase()}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan={3} className="py-10 text-center">
-                      <div className="space-y-2 max-w-sm mx-auto">
-                        <Clock className="w-8 h-8 text-slate-300 mx-auto" />
-                        <div className="text-xs font-bold text-slate-700">No past services yet</div>
-                        <p className="text-[11px] text-slate-400 leading-relaxed">
-                          When your active service ticket is completed by our mechanics, verified official records and downloadable slips will appear here automatically.
-                        </p>
-                      </div>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* Bottom Right: Real Fleet Status & Next Service Milestone (NO FAKE SPECIALISTS) */}
-        <div className="lg:col-span-12 grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Sub-Card 1: Next Service Milestone */}
-          <div className="lg:col-span-5 bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] p-3.5 sm:p-5 card-elevated space-y-3">
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600">
-                <Clock className="w-4 h-4" />
-              </div>
-              <div>
-                <h4 className="text-xs font-bold text-slate-900">Next Service Due</h4>
-                <p className="text-[11px] text-slate-400">
-                  Preventive maintenance every {PMS_INTERVAL_MONTHS} months
-                </p>
-              </div>
-            </div>
-
-            {!scheduleBike || !nextService ? (
-              <div className="space-y-2 pt-1">
-                <div className="text-lg font-bold text-slate-900">No motorcycle yet</div>
-                <p className="text-[11px] text-slate-500">
-                  Book your first service. Your next maintenance date is set automatically once it's done.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => onBookClick()}
-                  className="text-xs font-semibold text-orange-600 hover:text-orange-700 bg-orange-50 hover:bg-orange-100 px-3.5 py-2 rounded-full transition cursor-pointer"
-                >
-                  Book Service
-                </button>
-              </div>
-            ) : (
-              <>
-                <div className="flex items-start justify-between gap-3 pt-1">
-                  <div className="min-w-0">
-                    <div className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-                      {nextService.dueDate ? formatServiceDate(nextService.dueDate) : 'After first service'}
-                    </div>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
-                      {nextService.daysLeft !== null
-                        ? `Due ${describeDaysLeft(nextService.daysLeft)}`
-                        : 'Set automatically when your first service is completed.'}
-                    </p>
-                  </div>
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border shrink-0 ${NEXT_SERVICE_BADGE[nextService.status].className}`}
-                  >
-                    {NEXT_SERVICE_BADGE[nextService.status].label}
-                  </span>
-                </div>
-
-                <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-500 space-y-0.5">
-                  <div>
-                    Motorcycle:{' '}
-                    <strong className="text-slate-800">
-                      {scheduleBike.model} · {scheduleBike.plate_number}
-                    </strong>
-                  </div>
-                  {nextService.lastServiceDate && (
-                    <div>
-                      Last service: <strong className="text-slate-800">{formatServiceDate(nextService.lastServiceDate)}</strong>
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-
-          {/* Sub-Card 2: Registered Garage Fleet Summary */}
-          <div className="lg:col-span-7 bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] p-3.5 sm:p-5 card-elevated space-y-3">
-            <div>
-              <h4 className="text-xs font-bold text-slate-900">My Garage Fleet</h4>
-              <p className="text-[11px] text-slate-400">Registered motorcycles ({motorcycles.length})</p>
-            </div>
-
-            {motorcycles.length === 0 && (
-              <div className="pt-1 flex items-center justify-between gap-3">
-                <p className="text-xs text-slate-500">Your motorcycle is saved when you book your first service.</p>
-                <button
-                  type="button"
-                  onClick={() => onBookClick()}
-                  className="text-xs font-semibold text-orange-600 hover:text-orange-700 bg-orange-50 hover:bg-orange-100 px-3.5 py-2 rounded-full transition cursor-pointer shrink-0"
-                >
-                  Book Service
-                </button>
-              </div>
-            )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-              {motorcycles.map((bike) => (
-                <div
-                  key={bike.id}
-                  className="p-2.5 rounded-xl border border-slate-100 hover:border-slate-200 bg-slate-50/50 flex items-center justify-between gap-2 text-xs"
-                >
-                  <div className="flex items-start gap-2 min-w-0">
-                    <Bike className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
-                    <div className="min-w-0">
-                      <span className="font-bold text-slate-800 block text-xs">{bike.model}</span>
-                      <span className="text-[11px] font-medium text-slate-500 block">{bike.plate_number}</span>
-                      <span className="text-[11px] text-slate-500 block">
-                        Next PMS: {nextServiceShort(getNextService(bike, serviceHistory))}
-                      </span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onBookClick(bike.id)}
-                    className="text-xs font-semibold text-orange-600 hover:text-orange-700 bg-orange-50 hover:bg-orange-100 px-3.5 py-2 rounded-full transition cursor-pointer shrink-0"
-                  >
-                    Book Service
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </motion.div>
 
       {/* 4. Shop location: open the map or get directions in Google Maps */}

@@ -4,7 +4,6 @@ import { supabase } from '../lib/supabase';
 import {
   Search,
   CheckCircle2,
-  Clock,
   ArrowLeft,
   AlertCircle,
   Bike,
@@ -273,37 +272,13 @@ export default function TrackStatus() {
     }
   };
 
+  // Same stage names as the rest of the app (Check-in, Inspection, Repair, Testing, Ready)
   const stages = [
-    {
-      step: 1,
-      name: 'Intake',
-      desc: 'Unit Logged',
-      guidance: 'Motorcycle checked in at MotoCare reception. Initial intake and mechanic inspection underway.',
-    },
-    {
-      step: 2,
-      name: 'Inspect',
-      desc: 'Diagnostics',
-      guidance: 'Comprehensive diagnostic scan and physical inspection underway. Advisor will prepare official parts estimate.',
-    },
-    {
-      step: 3,
-      name: 'Service',
-      desc: 'Repair Work',
-      guidance: 'Active service, parts replacement, and fluid replenishment currently in progress on the workshop bay.',
-    },
-    {
-      step: 4,
-      name: 'Test',
-      desc: 'Road Test',
-      guidance: 'Senior technician is conducting quality check, safety torquing, and calibration road testing.',
-    },
-    {
-      step: 5,
-      name: 'Ready',
-      desc: 'Released',
-      guidance: 'All workshop services completed! Motorcycle is cleaned and ready for counter collection at MotoCare reception.',
-    },
+    { step: 1, name: 'Check-in', guidance: 'Your motorcycle was received at the shop. It goes to a bay next.' },
+    { step: 2, name: 'Inspection', guidance: 'The mechanic is checking what your motorcycle needs. Parts that cost extra are confirmed with you first.' },
+    { step: 3, name: 'Repair', guidance: 'Your motorcycle is being worked on.' },
+    { step: 4, name: 'Testing', guidance: 'Final checks and a test ride.' },
+    { step: 5, name: 'Ready', guidance: 'Ready for pickup. Pay at the counter when you pick it up.' },
   ];
 
   const isCompleted = ticket?.status === 'COMPLETED';
@@ -318,25 +293,25 @@ export default function TrackStatus() {
   const effectiveStage = isCompleted ? 5 : (ticket?.stage || 1);
 
   const statusBadge = isCompleted
-    ? { label: 'Completed & Released', tone: 'emerald' }
+    ? { label: 'Released', tone: 'emerald' }
     : isCancelled
     ? { label: 'Cancelled', tone: 'slate' }
     : isMissed
-    ? { label: 'Missed Drop-off', tone: 'rose' }
+    ? { label: 'Missed drop-off', tone: 'rose' }
     : isReady
-    ? { label: 'Ready for Pickup', tone: 'emerald' }
+    ? { label: 'Ready for pickup', tone: 'emerald' }
     : isWaitingForIntake
-    ? { label: 'Waiting for Intake', tone: 'amber' }
-    : { label: 'In Workshop', tone: 'orange' };
+    ? { label: 'Waiting for drop-off', tone: 'amber' }
+    : { label: 'In the shop', tone: 'orange' };
 
   const phaseText = isCompleted
-    ? 'All services completed! Motorcycle was officially released to customer.'
+    ? 'All done. The motorcycle was released to its owner.'
     : isCancelled
     ? 'This booking was cancelled. Book again anytime from your MotoCare account.'
     : isMissed
     ? 'The drop-off window passed without check-in. Sign in to your MotoCare account to reschedule.'
     : isWaitingForIntake
-    ? `Booking received for ${ticket?.dropoff_date || 'your drop-off date'}. Bring your motorcycle to MotoCare reception during your arrival window; intake starts once it is checked in.`
+    ? `Booking received for ${ticket?.dropoff_date || 'your drop-off date'}. Bring your motorcycle to the shop during your arrival window; the repair starts once it is checked in.`
     : stages[effectiveStage - 1]?.guidance;
 
   return (
@@ -521,17 +496,17 @@ export default function TrackStatus() {
 
               <div className="p-3.5 sm:p-0 rounded-2xl bg-slate-50 sm:bg-transparent border sm:border-0 border-slate-200 sm:text-right space-y-1">
                 <span className="text-[11px] text-slate-400 block uppercase font-medium tracking-wider">
-                  {isCompleted ? 'Completion Date' : 'Estimated Pickup'}
+                  {isCompleted ? 'Status' : 'Estimated pickup'}
                 </span>
                 <span className="text-sm font-bold text-slate-900 block">
                   {isCompleted
-                    ? 'Service Fully Rendered'
+                    ? 'Released'
                     : isClosedEarly
                     ? '—'
-                    : ticket.estimated_pickup || 'To be assessed upon arrival'}
+                    : ticket.estimated_pickup || 'Set after inspection'}
                 </span>
                 <span className="text-[11px] text-slate-500 block">
-                  Lead Mechanic:{' '}
+                  Mechanic:{' '}
                   <strong className="text-orange-600 font-semibold">{ticket.assigned_mechanic || 'To be assigned'}</strong>
                 </span>
               </div>
@@ -541,16 +516,16 @@ export default function TrackStatus() {
             <div className="space-y-3 py-1">
               <div className="flex justify-between items-center text-xs">
                 <span className="font-bold text-slate-800">
-                  {isCompleted ? 'Final Workshop Status' : 'Live Repair Progress'}
+                  Repair status
                 </span>
                 <span className={`font-semibold ${isCompleted ? 'text-emerald-600 font-bold' : isClosedEarly ? 'text-slate-500' : 'text-orange-600'}`}>
                   {isCompleted
-                    ? 'Completed (All 5 Stages Cleared)'
+                    ? 'Released'
                     : isClosedEarly
                     ? statusBadge.label
                     : isWaitingForIntake
                     ? 'Waiting for drop-off'
-                    : `Stage ${effectiveStage} of 5: ${stages[effectiveStage - 1]?.name}`}
+                    : `Step ${effectiveStage} of 5: ${stages[effectiveStage - 1]?.name}`}
                 </span>
               </div>
 
@@ -581,79 +556,43 @@ export default function TrackStatus() {
                       >
                         {st.name}
                       </div>
-                      <div className="text-[9px] text-slate-400 hidden sm:block truncate">
-                        {st.desc}
-                      </div>
                     </div>
                   );
                 })}
               </div>
             </div>
 
-            {/* 3-Column Info Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 text-xs">
-              <div className="p-3.5 rounded-xl sm:rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-1 shadow-2xs">
-                <span className="text-slate-400 text-[10px] block uppercase font-bold tracking-wider">
-                  Bay
-                </span>
-                <span className="font-bold text-slate-800 text-xs block">
-                  {isCompleted ? 'Released' : isClosedEarly ? '—' : ticket.assigned_bay || 'To be assigned'}
-                </span>
-              </div>
+            {/* What's happening now (one place), then the details that are not shown above */}
+            <div className="p-4 bg-orange-50/60 border border-orange-200/70 rounded-2xl text-xs space-y-1.5">
+              <span className="text-[10px] font-bold text-orange-800 uppercase tracking-wider">What's happening now</span>
+              <p className="text-slate-700 font-medium leading-relaxed">{phaseText}</p>
+            </div>
 
-              <div className="p-3.5 rounded-xl sm:rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-1 shadow-2xs">
-                <span className="text-slate-400 text-[10px] block uppercase font-bold tracking-wider">
-                  Payment
-                </span>
-                {/* No payments go through the system: the final amount is settled in cash at pickup */}
-                <span className="font-semibold text-slate-700 text-xs block">
-                  Pay at the counter on pickup
-                </span>
-              </div>
-
-              <div className="p-3.5 rounded-xl sm:rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-1 shadow-2xs">
-                <span className="text-slate-400 text-[10px] block uppercase font-bold tracking-wider">
-                  Drop-off Date
-                </span>
-                <span className="font-semibold text-slate-700 flex items-center gap-1.5 text-xs">
+            <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 text-xs">
+              <div>
+                <dt className="text-slate-400">Drop-off date</dt>
+                <dd className="font-semibold text-slate-800 flex items-center gap-1.5">
                   <Calendar className="w-3.5 h-3.5 text-slate-400" />
                   {ticket.dropoff_date || new Date(ticket.created_at).toLocaleDateString()}
-                </span>
+                </dd>
               </div>
-            </div>
-
-            {/* Stage-Aware Workshop Status & Guidance (Privacy-Compliant) */}
-            <div className="p-4 bg-orange-50/60 border border-orange-200/70 rounded-2xl text-xs space-y-1.5 shadow-2xs">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse" />
-                <span className="text-[10px] font-bold text-orange-800 uppercase tracking-wider">
-                  What's happening now
-                </span>
+              <div>
+                <dt className="text-slate-400">Bay</dt>
+                <dd className="font-semibold text-slate-800">
+                  {isCompleted ? 'Released' : isClosedEarly ? '—' : ticket.assigned_bay || 'To be assigned'}
+                </dd>
               </div>
-              <p className="text-slate-700 font-medium leading-relaxed">
-                {phaseText}
-              </p>
-            </div>
+              <div className="col-span-2 sm:col-span-1">
+                <dt className="text-slate-400">Payment</dt>
+                {/* No payments go through the system: the final amount is settled in cash at pickup */}
+                <dd className="font-semibold text-slate-800">Pay at the counter on pickup</dd>
+              </div>
+            </dl>
 
-            {/* Privacy Shield & Public Telemetry Notice */}
-            <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-2xl flex items-center gap-2.5 text-[11px] text-slate-500 shadow-2xs">
+            <p className="pt-3 border-t border-slate-100 flex items-center gap-2 text-[11px] text-slate-500">
               <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>
-                <strong>Privacy:</strong> the customer's name, number and private notes are hidden on this page.
-              </span>
-            </div>
-
-            {/* Footer Validation */}
-            <div className="pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-400 border-t border-slate-100">
-              <span className="flex items-center gap-1.5 text-emerald-600 font-medium">
-                <ShieldCheck className="w-4 h-4 shrink-0" />
-                Verified Workshop Record
-              </span>
-              <span className="flex items-center gap-1 font-mono">
-                <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                MotoCare Service Hub
-              </span>
-            </div>
+              Privacy: the customer's name, number and private notes are hidden on this page.
+            </p>
           </div>
         )}
       </main>

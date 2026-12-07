@@ -27,10 +27,19 @@ const TOUR_STEPS: TourStep[] = [
   {
     targets: ['#tour-active-tracker'],
     tab: 'overview',
-    title: { en: 'Your repair, step by step', tl: 'Nasaan na ang motor mo' },
+    title: { en: 'Repair status', tl: 'Nasaan na ang motor mo' },
     body: {
-      en: 'While your motorcycle is in the shop, this shows where it is: Intake, Bay Inspection, Repair, Quality Testing, then Ready for Release. It updates on its own.',
-      tl: 'Habang nasa shop ang motor mo, makikita mo rito kung nasaan na ito: Intake, Bay Inspection, Repair, Quality Testing, tapos Ready for Release. Kusa itong nag-a-update.',
+      en: 'While your motorcycle is in the shop, this shows where it is: Check-in, Inspection, Repair, Testing, then Ready. It updates on its own.',
+      tl: 'Habang nasa shop ang motor mo, makikita mo rito kung nasaan na ito: Check-in, Inspection, Repair, Testing, tapos Ready. Kusa itong nag-a-update.',
+    },
+  },
+  {
+    targets: ['#tour-maintenance'],
+    tab: 'overview',
+    title: { en: 'Maintenance schedule', tl: 'Kailan ang susunod na PMS' },
+    body: {
+      en: 'Each motorcycle is due for preventive maintenance 6 months after its last service. We email you a week before and on the due date.',
+      tl: 'Kada 6 na buwan mula sa huling service ang susunod na PMS ng bawat motor. Mag-e-email kami isang linggo bago at sa mismong araw.',
     },
   },
   {
