@@ -30,6 +30,8 @@ import CopyTicketCode from '../../components/CopyTicketCode';
 import { mechanicPhotoKey, useMyMechanicPhotos } from '../../lib/mechanicPhotos';
 import Pagination from '../../components/ui/Pagination';
 import { paginate } from '../../utils/pagination';
+import { CARD } from '../ui';
+import { formatShortDate, formatFullDayDate } from '../../utils/dates';
 
 const HISTORY_PAGE_SIZE = 10;
 
@@ -48,8 +50,7 @@ function historyStatusOf(item: ServiceTicket): { key: HistoryStatusKey; text: st
   return { key: 'cancelled', text: 'Cancelled by you', tone: 'text-slate-500' };
 }
 
-const formatHistoryDate = (item: ServiceTicket) =>
-  getTicketDisplayDate(item).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const formatHistoryDate = (item: ServiceTicket) => formatShortDate(getTicketDisplayDate(item));
 
 const filterLabel = 'block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1 px-1';
 const filterField =
@@ -306,7 +307,7 @@ export default function ServiceHistoryTab({
 
         {/* Live Hardcopy Request Status Banner (Matches MotoCare White & Neutral Design System) */}
         {latestActiveHardcopy && (
-          <div className="bg-white border border-slate-200/80 rounded-2xl p-3.5 sm:p-4 card-elevated space-y-2.5">
+          <div className={`${CARD} p-3.5 sm:p-4 space-y-2.5`}>
             {/* Top Header: Title & ID on Left, Status Badge Pinned on Right */}
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -404,7 +405,7 @@ export default function ServiceHistoryTab({
 
         {/* 2. Filters: motorcycle, status, dates and search, with one button to clear them */}
         {serviceHistory.length > 0 && (
-          <div className="bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] p-3 sm:p-4 card-elevated space-y-2.5">
+          <div className={`${CARD} p-3 sm:p-4 space-y-2.5`}>
             <div className="grid grid-cols-2 lg:grid-cols-[1.3fr_1fr_1fr_1fr] gap-2">
               <label className="col-span-2 lg:col-span-1 min-w-0">
                 <span className={filterLabel}>Motorcycle</span>
@@ -499,7 +500,7 @@ export default function ServiceHistoryTab({
         {/* 5. Data Records View (Empty State or Records Table) */}
         {serviceHistory.length === 0 ? (
           <div className="space-y-3 sm:space-y-4">
-            <div className="bg-white border border-slate-200/80 rounded-2xl sm:rounded-[2rem] p-5 sm:p-10 text-center space-y-3.5 sm:space-y-4 card-elevated">
+            <div className={`${CARD} p-5 sm:p-10 text-center space-y-3.5 sm:space-y-4`}>
               <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-orange-50 border border-orange-200/60 flex items-center justify-center mx-auto text-orange-600 shadow-2xs">
                 <Inbox className="w-6 h-6 sm:w-7 sm:h-7" />
               </div>
@@ -570,7 +571,7 @@ export default function ServiceHistoryTab({
 
             {/* Desktop View (>=sm): 3-Column Bento Grid */}
             <div className="hidden sm:grid sm:grid-cols-3 gap-3">
-              <div className="bg-white border border-slate-200/80 rounded-2xl p-4 space-y-1.5 card-elevated">
+              <div className={`${CARD} p-4 space-y-1.5`}>
                 <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
                   <ShieldCheck className="w-4 h-4" />
                 </div>
@@ -580,7 +581,7 @@ export default function ServiceHistoryTab({
                 </p>
               </div>
 
-              <div className="bg-white border border-slate-200/80 rounded-2xl p-4 space-y-1.5 card-elevated">
+              <div className={`${CARD} p-4 space-y-1.5`}>
                 <div className="w-8 h-8 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center">
                   <FileText className="w-4 h-4" />
                 </div>
@@ -590,7 +591,7 @@ export default function ServiceHistoryTab({
                 </p>
               </div>
 
-              <div className="bg-white border border-slate-200/80 rounded-2xl p-4 space-y-1.5 card-elevated">
+              <div className={`${CARD} p-4 space-y-1.5`}>
                 <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
                   <Wrench className="w-4 h-4" />
                 </div>
@@ -602,7 +603,7 @@ export default function ServiceHistoryTab({
             </div>
           </div>
         ) : filteredHistory.length === 0 ? (
-          <div className="bg-white border border-slate-200/80 rounded-2xl sm:rounded-[2rem] p-6 sm:p-8 text-center text-xs text-slate-500 card-elevated">
+          <div className={`${CARD} p-6 sm:p-8 text-center text-xs text-slate-500`}>
             No services match your search or motorcycle filter.
           </div>
         ) : (
@@ -752,12 +753,7 @@ export default function ServiceHistoryTab({
               const missed = st === 'MISSED' || st === 'NO_SHOW';
               const cancelled = st === 'CANCELLED' || st === 'CANCELLED_BY_ADMIN';
               const review = parseTicketReview(selectedTicket.notes);
-              const when = getTicketDisplayDate(selectedTicket).toLocaleDateString('en-US', {
-                weekday: 'short',
-                month: 'short',
-                day: 'numeric',
-                year: 'numeric',
-              });
+              const when = formatFullDayDate(getTicketDisplayDate(selectedTicket));
               const rows: { label: string; value: React.ReactNode }[] = [
                 { label: done ? 'Service done' : 'Service booked', value: selectedTicket.service_type },
                 { label: 'Motorcycle', value: selectedTicket.motorcycles?.model || 'Motorcycle' },

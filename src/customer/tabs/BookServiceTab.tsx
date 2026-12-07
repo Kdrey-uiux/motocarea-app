@@ -64,6 +64,8 @@ import { newTicketCode } from '../../utils/ticketCode';
 import { MISSED_POLICY_TEXT } from '../../lib/missedPolicy';
 import { getNextService, isForBike, formatServiceDate, NEXT_SERVICE_BADGE } from '../../utils/serviceSchedule';
 import { getTicketDisplayDate } from '../../utils/ticketDates';
+import { CARD } from '../ui';
+import { formatDayDate, formatFullDayDate, formatArrivalWindow } from '../../utils/dates';
 
 export { SERVICE_CATEGORIES };
 export type { ServiceCategoryKey, ServiceCategoryOption };
@@ -404,7 +406,7 @@ export default function BookServiceTab({
           isSunday: true,
           capacity: {
             date: dateKey,
-            dayLabel: dObj.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }),
+            dayLabel: formatDayDate(dObj),
             status: 'CLOSED' as const,
             occupiedCount: 0,
             totalSlots: 0,
@@ -435,7 +437,7 @@ export default function BookServiceTab({
         isSunday: false,
         capacity: {
           date: dateKey,
-          dayLabel: dObj.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }),
+          dayLabel: formatDayDate(dObj),
           totalSlots,
           occupiedCount: totalOccupied,
           remainingSlots,
@@ -802,7 +804,7 @@ export default function BookServiceTab({
 
       {/* Reschedule Active Banner */}
       {activeReschedule && (
-        <div className="bg-white border border-slate-200/70 rounded-2xl sm:rounded-[1.75rem] p-4 sm:p-5 card-elevated flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3.5 animate-in fade-in duration-200">
+        <div className={`${CARD} p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3.5 animate-in fade-in duration-200`}>
           <div className="flex items-start sm:items-center gap-3.5 min-w-0">
             <div className="w-10 h-10 rounded-[12px] bg-orange-500 text-white flex items-center justify-center shrink-0 shadow-sm shadow-orange-500/30">
               <CalendarSync className="w-5 h-5" />
@@ -835,7 +837,7 @@ export default function BookServiceTab({
       )}
 
       {/* SERVICE BOOKING STEPPER NAVIGATION BAR (Responsive Mobile & Desktop) */}
-      <div className="bg-white border border-slate-200/80 rounded-[2rem] p-4 sm:p-5 card-elevated">
+      <div className={`${CARD} p-4 sm:p-5`}>
         {/* Mobile Stepper (< sm) */}
         <div className="sm:hidden space-y-2">
           <div className="flex items-center justify-between">
@@ -958,7 +960,7 @@ export default function BookServiceTab({
       {/* ========================================================================= */}
       {currentStep === 1 && (
         <div className="space-y-4">
-          <div className="bg-white border border-slate-200/80 rounded-[1.75rem] sm:rounded-[2rem] p-4 sm:p-7 card-elevated space-y-6">
+          <div className={`${CARD} p-4 sm:p-7 space-y-6`}>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-2">
               <div>
                 <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-[-0.02em] leading-snug">
@@ -1226,7 +1228,7 @@ export default function BookServiceTab({
       {/* ========================================================================= */}
       {currentStep === 1 && (
         <div className="space-y-4 pb-16 sm:pb-8">
-          <div id="tour-booking-packages" className="bg-white border border-slate-200/80 rounded-[1.75rem] sm:rounded-[2rem] p-4 sm:p-7 card-elevated space-y-4">
+          <div id="tour-booking-packages" className={`${CARD} p-4 sm:p-7 space-y-4`}>
             {/* Header Title & Subtitle */}
             <div className="pb-3 sm:pb-4 border-b border-slate-100">
               <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-[-0.02em] leading-snug">
@@ -1411,7 +1413,7 @@ export default function BookServiceTab({
       {/* ========================================================================= */}
       {currentStep === 2 && (
         <div className="space-y-4">
-          <div className="bg-white border border-slate-200/80 rounded-[1.75rem] sm:rounded-[2rem] p-4 sm:p-7 card-elevated space-y-6">
+          <div className={`${CARD} p-4 sm:p-7 space-y-6`}>
             {/* Header / Intro */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-2">
               <div>
@@ -1674,12 +1676,7 @@ export default function BookServiceTab({
                     <CheckCircle2 className="w-4 h-4 text-orange-600 shrink-0" />
                     <span className="text-xs font-bold text-slate-900">
                       Drop-off:{' '}
-                      {new Date(`${dropoffDate}T00:00:00`).toLocaleDateString('en-US', {
-                        weekday: 'long',
-                        month: 'short',
-                        day: 'numeric',
-                        year: 'numeric',
-                      })}
+                      {formatFullDayDate(dropoffDate)}
                     </span>
                   </div>
                   <span className="text-xs font-semibold text-orange-700">
@@ -1770,7 +1767,7 @@ export default function BookServiceTab({
       {/* ========================================================================= */}
       {currentStep === 3 && (
         <div className="space-y-4">
-          <div className="bg-white border border-slate-200/80 rounded-[1.75rem] sm:rounded-[2rem] p-4 sm:p-7 card-elevated space-y-6">
+          <div className={`${CARD} p-4 sm:p-7 space-y-6`}>
             <div className="pb-4 border-b border-slate-100">
               <span className="text-xs font-semibold text-orange-600 block">Last step</span>
               <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-[-0.02em] leading-snug mt-0.5">
@@ -1809,14 +1806,9 @@ export default function BookServiceTab({
                 {
                   label: 'Drop-off',
                   value: dropoffDate
-                    ? new Date(`${dropoffDate}T00:00:00`).toLocaleDateString('en-US', {
-                        weekday: 'short',
-                        month: 'short',
-                        day: 'numeric',
-                        year: 'numeric',
-                      })
+                    ? formatFullDayDate(dropoffDate)
                     : 'Not set',
-                  sub: selectedTimeWindow.replace(/\b0(\d:)/g, '$1').replace(/\s*-\s*/, ' – '),
+                  sub: formatArrivalWindow(selectedTimeWindow),
                   step: 2 as const,
                 },
               ].map((row) => (

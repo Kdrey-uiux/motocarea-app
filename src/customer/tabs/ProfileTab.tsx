@@ -13,6 +13,7 @@ import {
   type PhoneChangeRequest,
 } from '../../lib/phoneChangeService';
 import ChangePhoneModal from '../modals/ChangePhoneModal';
+import { CARD } from '../ui';
 
 interface ProfileTabProps {
   userProfile: UserProfile | null;
@@ -93,7 +94,7 @@ export default function ProfileTab({
   return (
     <div className="max-w-4xl mx-auto space-y-5">
       {/* 1. Personal & Account Information Card (Bento Style) */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl sm:rounded-[2rem] p-4 sm:p-7 card-elevated space-y-6">
+      <div className={`${CARD} p-4 sm:p-7 space-y-6`}>
         {/* Header with Integrated Identity */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-5 border-b border-slate-100 gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
@@ -211,7 +212,7 @@ export default function ProfileTab({
       </div>
 
       {/* 2. Security & Password Settings Card */}
-      <div className="bg-white border border-slate-200/80 rounded-[2rem] p-5 sm:p-6 card-elevated flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className={`${CARD} p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
         <div className="flex items-start gap-3.5">
           <div className="w-10 h-10 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center shrink-0 mt-0.5">
             <Shield className="w-5 h-5" />
@@ -237,7 +238,7 @@ export default function ProfileTab({
       </div>
 
       {/* My motorcycles */}
-      <div className="bg-white border border-slate-200/80 rounded-[2rem] p-5 sm:p-6 card-elevated space-y-4">
+      <div className={`${CARD} p-5 sm:p-6 space-y-4`}>
         <div className="flex items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold text-slate-900">My motorcycles</h3>
@@ -305,7 +306,7 @@ export default function ProfileTab({
       )}
 
       {/* 3. Workshop Helpdesk Card */}
-      <div className="bg-white border border-slate-200/80 rounded-[2rem] p-5 sm:p-6 card-elevated flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className={`${CARD} p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
         <div className="flex items-start gap-3.5">
           <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 mt-0.5">
             <MessageSquare className="w-5 h-5" />

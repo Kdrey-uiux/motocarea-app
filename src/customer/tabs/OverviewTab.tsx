@@ -35,23 +35,18 @@ import {
   PMS_INTERVAL_MONTHS,
   suggestBikeToBook,
 } from '../../utils/serviceSchedule';
+import { CARD } from '../ui';
+import { formatDayDate, formatShortDate, formatArrivalWindow } from '../../utils/dates';
+import { RIDER_STAGES, riderStageName } from '../../utils/serviceStages';
 
 /** A missed drop-off stays on the dashboard this many days */
 const MISSED_NOTICE_DAYS = 14;
 const DISMISSED_MISSED_KEY = 'motocare_dismissed_missed_notices';
 
-/** "2026-12-03" -> "Thu, Dec 3" (read as a local calendar day) */
+/** "2026-12-03" -> "Thu, Dec 3", or "today" */
 function formatDropoffDay(dateKey?: string): string {
-  const parts = (dateKey || '').split('-').map((p) => parseInt(p, 10));
-  if (parts.length !== 3 || parts.some(isNaN)) return '';
-  const date = new Date(parts[0], parts[1] - 1, parts[2]);
-  if (dateKey === todayKey()) return 'today';
-  return date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-}
-
-/** "08:00 AM - 10:00 AM" -> "8:00 AM – 10:00 AM" */
-function formatWindow(window: string): string {
-  return window.replace(/\b0(\d:)/g, '$1').replace(/\s*-\s*/, ' – ');
+  if (dateKey && dateKey === todayKey()) return 'today';
+  return formatDayDate(dateKey);
 }
 
 interface OverviewTabProps {
@@ -118,7 +113,7 @@ export default function OverviewTab({
   const bikeStatus = (() => {
     const arrival = activeTicket ? parseTicketNotes(activeTicket.notes).arrivalWindow : '';
     const day = formatDropoffDay(activeTicket?.dropoff_date);
-    const dropoff = [day ? day.charAt(0).toUpperCase() + day.slice(1) : '', arrival ? formatWindow(arrival) : '']
+    const dropoff = [day ? day.charAt(0).toUpperCase() + day.slice(1) : '', arrival ? formatArrivalWindow(arrival) : '']
       .filter(Boolean)
       .join(', ');
     const service = activeTicket?.service_type || '—';
@@ -141,7 +136,7 @@ export default function OverviewTab({
     const done = (serviceHistory || []).filter((t) => t.status === 'COMPLETED');
     if (done.length === 0) return 'None yet';
     const latest = done.reduce((a, b) => (getTicketDisplayDate(b) > getTicketDisplayDate(a) ? b : a));
-    return getTicketDisplayDate(latest).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    return formatShortDate(getTicketDisplayDate(latest));
   })();
 
   const isReady = activeTicket?.status === 'READY_FOR_PICKUP';
@@ -255,38 +250,7 @@ export default function OverviewTab({
     }
   };
 
-  const stages = [
-    {
-      step: 1,
-      name: 'Check-in',
-      summary: 'We receive your motorcycle',
-      desc: "We note your motorcycle's details and odometer, then bring it to a bay.",
-    },
-    {
-      step: 2,
-      name: 'Inspection',
-      summary: 'We check what needs fixing',
-      desc: 'The mechanic checks your motorcycle and the problem you told us about. If extra parts are needed, we ask you first.',
-    },
-    {
-      step: 3,
-      name: 'Repair',
-      summary: 'We do the work',
-      desc: 'The mechanic does the service you booked and any repairs you approved.',
-    },
-    {
-      step: 4,
-      name: 'Testing',
-      summary: 'We test it',
-      desc: 'We start it up and test it to make sure everything works.',
-    },
-    {
-      step: 5,
-      name: 'Ready',
-      summary: 'Ready for pickup',
-      desc: 'Your motorcycle is ready. Pick it up at the counter and pay in cash there.',
-    },
-  ];
+  const stages = RIDER_STAGES;
 
   const inspectedStage = stages.find((s) => s.step === inspectedStageStep) || stages[0];
 
@@ -367,7 +331,7 @@ export default function OverviewTab({
       </div>
 
       {/* 1.2 What's next */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] p-4 sm:p-5 card-elevated">
+      <div className={`${CARD} p-4 sm:p-5`}>
         <div className="min-w-0">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">What's next</span>
           <p className={`text-base sm:text-lg font-bold leading-snug break-words ${whatsNext.tone}`}>{whatsNext.title}</p>
@@ -386,7 +350,7 @@ export default function OverviewTab({
 
       {/* 1.5 Active Service Units Quick-Switcher (When customer has multiple concurrent bookings) */}
       {activeTickets.length > 1 && (
-        <div className="bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] p-3 sm:p-4 card-elevated space-y-2.5">
+        <div className={`${CARD} p-3 sm:p-4 space-y-2.5`}>
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <div className="w-7 h-7 rounded-lg bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
@@ -460,7 +424,7 @@ export default function OverviewTab({
                             : 'bg-slate-100 text-slate-600'
                         }`}
                       >
-                        {isTicketReady ? 'Ready' : `Stage ${t.stage}`}
+                        {isTicketReady ? 'Ready' : riderStageName(t.stage)}
                       </span>
                       <span
                         className={`text-[11px] font-mono truncate ${
@@ -480,7 +444,7 @@ export default function OverviewTab({
 
       {/* 1.8 Updates: missed drop-off and waiting-for-approval, in one card */}
       {(missedNotice || missedSummary?.pausedUntil || (isPending && activeTicket)) && (
-        <ul className="bg-white border border-slate-200/70 rounded-2xl sm:rounded-[1.75rem] card-elevated divide-y divide-slate-100 overflow-hidden">
+        <ul className={`${CARD} divide-y divide-slate-100 overflow-hidden`}>
           {missedSummary?.pausedUntil && (
             <li className="px-4 py-4 sm:px-5">
               <p className="text-sm font-bold text-rose-600">
@@ -571,7 +535,7 @@ export default function OverviewTab({
 
       {/* 1.96 Post-Service Star Rating & Customer Review Card */}
       {recentUnreviewedCompleted && (
-        <div className="bg-white border border-slate-200/70 rounded-2xl sm:rounded-[1.75rem] p-4 sm:p-5 card-elevated space-y-3 animate-in fade-in duration-200">
+        <div className={`${CARD} p-4 sm:p-5 space-y-3 animate-in fade-in duration-200`}>
           <div className="flex items-start sm:items-center justify-between gap-3">
             <div className="flex items-start sm:items-center gap-3">
               <div className="hidden sm:flex w-10 h-10 rounded-[12px] bg-orange-500 text-white items-center justify-center shrink-0 shadow-sm shadow-orange-500/30">
@@ -953,7 +917,7 @@ export default function OverviewTab({
       {/* 3. Maintenance schedule: when each motorcycle is due next (separate from the repair status above) */}
       <motion.div
         id="tour-maintenance"
-        className="bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] p-4 sm:p-6 card-elevated space-y-4"
+        className={`${CARD} p-4 sm:p-6 space-y-4`}
         initial={{ opacity: 0, y: 24 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, margin: '0px 0px -10% 0px' }}
@@ -1047,7 +1011,7 @@ export default function OverviewTab({
 
       {/* 4. Shop location: open the map or get directions in Google Maps */}
       <motion.div
-        className="bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] card-elevated overflow-hidden grid grid-cols-1 lg:grid-cols-12"
+        className={`${CARD} overflow-hidden grid grid-cols-1 lg:grid-cols-12`}
         initial={{ opacity: 0, y: 24 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, margin: '0px 0px -10% 0px' }}

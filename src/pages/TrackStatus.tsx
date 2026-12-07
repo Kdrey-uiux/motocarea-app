@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import MotoCareLogo from '../components/brand/MotoCareLogo';
 import { normalizeTicketCode } from '../utils/ticketCode';
+import { RIDER_STAGES } from '../utils/serviceStages';
 
 interface PublicTicket {
   id: string;
@@ -272,14 +273,8 @@ export default function TrackStatus() {
     }
   };
 
-  // Same stage names as the rest of the app (Check-in, Inspection, Repair, Testing, Ready)
-  const stages = [
-    { step: 1, name: 'Check-in', guidance: 'Your motorcycle was received at the shop. It goes to a bay next.' },
-    { step: 2, name: 'Inspection', guidance: 'The mechanic is checking what your motorcycle needs. Parts that cost extra are confirmed with you first.' },
-    { step: 3, name: 'Repair', guidance: 'Your motorcycle is being worked on.' },
-    { step: 4, name: 'Testing', guidance: 'Final checks and a test ride.' },
-    { step: 5, name: 'Ready', guidance: 'Ready for pickup. Pay at the counter when you pick it up.' },
-  ];
+  // Same stages and words as the rider dashboard (src/utils/serviceStages.ts)
+  const stages = RIDER_STAGES.map((s) => ({ step: s.step, name: s.name, guidance: s.desc }));
 
   const isCompleted = ticket?.status === 'COMPLETED';
   const isCancelled = ticket?.status === 'CANCELLED' || ticket?.status === 'CANCELLED_BY_ADMIN';

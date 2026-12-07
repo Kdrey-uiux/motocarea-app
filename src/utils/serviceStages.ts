@@ -25,11 +25,36 @@ export const STAGE_BADGE_CLASS: Record<number, string> = {
 
 /** The same 5 stages as the rider sees them (dashboard, tracking page, notifications) */
 export const RIDER_STAGES = [
-  { step: 1, name: 'Check-in' },
-  { step: 2, name: 'Inspection' },
-  { step: 3, name: 'Repair' },
-  { step: 4, name: 'Testing' },
-  { step: 5, name: 'Ready' },
+  {
+    step: 1,
+    name: 'Check-in',
+    summary: 'We receive your motorcycle',
+    desc: "We note your motorcycle's details and odometer, then bring it to a bay.",
+  },
+  {
+    step: 2,
+    name: 'Inspection',
+    summary: 'We check what needs fixing',
+    desc: 'The mechanic checks your motorcycle and the problem you told us about. If extra parts are needed, we ask you first.',
+  },
+  {
+    step: 3,
+    name: 'Repair',
+    summary: 'We do the work',
+    desc: 'The mechanic does the service you booked and any repairs you approved.',
+  },
+  {
+    step: 4,
+    name: 'Testing',
+    summary: 'We test it',
+    desc: 'We start it up and test it to make sure everything works.',
+  },
+  {
+    step: 5,
+    name: 'Ready',
+    summary: 'Ready for pickup',
+    desc: 'Your motorcycle is ready. Pick it up at the counter and pay in cash there.',
+  },
 ] as const;
 
 export function riderStageName(step: number): string {

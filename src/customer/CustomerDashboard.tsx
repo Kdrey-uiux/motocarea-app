@@ -31,6 +31,8 @@ import { useThemePreference } from '../utils/theme';
 import { fetchRiderProfile, isRiderBlocked, isRiderProfileComplete } from '../utils/riderProfile';
 import LoadingScreen from '../components/brand/LoadingScreen';
 import { suggestBikeToBook } from '../utils/serviceSchedule';
+import { CARD } from './ui';
+import { riderStageName } from '../utils/serviceStages';
 
 export default function CustomerDashboard() {
   const navigate = useNavigate();
@@ -320,7 +322,7 @@ export default function CustomerDashboard() {
   const handleRequestCancelTicket = (ticket: ServiceTicket) => {
     if (ticket.stage > 1) {
       alert(
-        `Ticket #${ticket.ticket_code} is already in active workshop service (Stage ${ticket.stage}). Direct cancellation is disabled once inspection or repairs commence. Please message the workshop advisor to modify your service.`
+        `Ticket ${ticket.ticket_code} is already at the shop (${riderStageName(ticket.stage)}), so it can no longer be cancelled here. Please message the shop if you need to change it.`
       );
       setIsMessagesModalOpen(true);
       return;
@@ -451,7 +453,7 @@ export default function CustomerDashboard() {
 
           {/* A blocked rider can't book or reschedule (the database refuses it too) */}
           {activeTab === 'book' && blockedReason !== null && (
-            <div className="bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] p-6 sm:p-10 text-center space-y-2 card-elevated">
+            <div className={`${CARD} p-6 sm:p-10 text-center space-y-2`}>
               <p className="text-lg font-bold text-slate-900">Booking is not available</p>
               <p className="text-sm text-slate-500 max-w-md mx-auto">
                 Your account is blocked by the shop, so you can't book or change a booking. Please visit or call the shop.
@@ -467,7 +469,7 @@ export default function CustomerDashboard() {
           )}
 
           {activeTab === 'book' && blockedReason === null && missedSummary?.pausedUntil && (
-            <div className="bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] p-6 sm:p-10 text-center space-y-2 card-elevated">
+            <div className={`${CARD} p-6 sm:p-10 text-center space-y-2`}>
               <p className="text-lg font-bold text-slate-900">
                 Online booking is paused until {formatPauseDate(missedSummary.pausedUntil)}
               </p>
