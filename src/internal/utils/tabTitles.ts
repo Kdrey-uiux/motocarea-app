@@ -4,7 +4,7 @@ import { InternalTab } from '../types/internal';
     shortTitle replaces a long title on phones, where the header has little room */
 export const INTERNAL_TAB_INFO: Record<InternalTab, { title: string; subtitle: string; shortTitle?: string; staffSubtitle?: string }> = {
   queue: { title: 'Workshop Queue', shortTitle: 'Queue', subtitle: 'Booking requests, motorcycles in the shop, and upcoming appointments.' },
-  bays: { title: 'Service Bays', shortTitle: 'Bays', subtitle: 'Which bays are free, in use, or under maintenance.' },
+  bays: { title: 'Workstations', shortTitle: 'Workstations', subtitle: 'Which workstations are free, in use, or under maintenance.' },
   messages: { title: 'Customer Messages', shortTitle: 'Messages', subtitle: 'Chat with customers about their bookings and repairs.' },
   reviews: { title: 'Customer Reviews', shortTitle: 'Reviews', subtitle: 'Choose which reviews show on the website, and reply as MotoCare.' },
   history: { title: 'History', subtitle: 'Released motorcycles and closed bookings.' },

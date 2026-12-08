@@ -473,7 +473,7 @@ export default function MessagesModal({
                   Welcome, {userProfile?.full_name?.split(' ')[0] || 'Rider'}!
                 </div>
                 <p className="text-xs text-slate-500 max-w-xs leading-relaxed">
-                  Have a question about your motorcycle service, bay queue, or parts quotation? Send a message directly to our workshop desk.
+                  Have a question about your motorcycle service, workstation queue, or parts quotation? Send a message directly to our workshop desk.
                 </p>
               </div>
               <div className="pt-2 flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import MotoCareLogo from '../components/brand/MotoCareLogo';
 import { normalizeTicketCode } from '../utils/ticketCode';
+import { bayDisplay } from '../utils/workshopBays';
 import { RIDER_STAGES } from '../utils/serviceStages';
 
 interface PublicTicket {
@@ -345,7 +346,7 @@ export default function TrackStatus() {
             Track Your Motorcycle Service
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto leading-relaxed">
-            Enter your service ticket reference code to inspect real-time bay progress, assigned mechanic, and estimated pickup.
+            Enter your service ticket reference code to inspect real-time repair progress, assigned mechanic, and estimated pickup.
           </p>
 
           <form onSubmit={handleSearch} className="max-w-md mx-auto pt-2">
@@ -572,9 +573,9 @@ export default function TrackStatus() {
                 </dd>
               </div>
               <div>
-                <dt className="text-slate-400">Bay</dt>
+                <dt className="text-slate-400">Workstation</dt>
                 <dd className="font-semibold text-slate-800">
-                  {isCompleted ? 'Released' : isClosedEarly ? '—' : ticket.assigned_bay || 'To be assigned'}
+                  {isCompleted ? 'Released' : isClosedEarly ? '—' : bayDisplay(ticket.assigned_bay) || 'To be assigned'}
                 </dd>
               </div>
               <div className="col-span-2 sm:col-span-1">

@@ -159,7 +159,7 @@ export default function InternalSidebar({
         },
         {
           id: 'bays',
-          label: 'Bays',
+          label: 'Workstations',
           icon: Wrench,
           badge: `${occupiedBaysCount}/${bayCount}`,
           badgeTone: 'info',

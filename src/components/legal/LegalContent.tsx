@@ -47,7 +47,7 @@ export function TermsContent() {
     <div className="space-y-7">
       <Summary title="In short">
         These terms cover your MotoCare account and the repair services you book through it. Bookings are
-        limited to one per service bay each day, every repair starts with an inspection, you approve any extra parts first, you pay in
+        limited to one per workstation each day, every repair starts with an inspection, you approve any extra parts first, you pay in
         cash when you pick up, and our workmanship carries a 7-day warranty.
       </Summary>
 
@@ -66,7 +66,7 @@ export function TermsContent() {
       <Section n={2} title="Bookings, arrival windows, and cancelling">
         <Bullets
           items={[
-            'We accept one online booking per service bay per day, Monday to Saturday. The calendar shows how many slots are left. We are closed on Sundays. Walk-ins are served when a bay is free.',
+            'We accept one online booking per workstation per day, Monday to Saturday. The calendar shows how many slots are left. We are closed on Sundays. Walk-ins are served when a workstation is free.',
             'Choose an arrival window: 8:00 – 10:00 AM, 10:00 AM – 12:00 PM, 1:00 – 3:00 PM, 3:00 – 5:00 PM, or 5:00 – 6:30 PM (no arrivals during the 12 – 1 PM lunch break). Overhauls can only be booked for the morning window because they take most of the day. The shop confirms each online booking.',
             'There is a 30-minute grace period after your window ends. After that, the booking is marked as missed and the slot goes to other riders, unless you told the shop beforehand.',
             'You can cancel or move a booking online until work on your motorcycle starts. After that, message the shop.',
@@ -78,7 +78,7 @@ export function TermsContent() {
       <Section n={3} title="Inspection, estimates, and extra work">
         <Bullets
           items={[
-            'Every motorcycle is checked in (Stage 1, Check-in) and inspected in the bay (Stage 2, Inspection) before any repair (Stage 3, Repair).',
+            'Every motorcycle is checked in (Stage 1, Check-in) and inspected at a workstation (Stage 2, Inspection) before any repair (Stage 3, Repair).',
             'Prices shown in the app are estimates. The final amount is confirmed at the shop after the inspection.',
             'If we find another part that needs work, we ask you first, through the shop chat or by phone, and only do it once you approve.',
             'Existing damage we find during the inspection (for example rust, cracks, or old wiring repairs) is noted on your record. We are not responsible for problems caused by earlier work done elsewhere.',
@@ -156,7 +156,7 @@ export function PrivacyContent() {
           items={[
             'Account: your name, email address, and mobile number. If you sign in with Google, we receive your name and email from Google.',
             'Motorcycle: plate number, brand, model, year, and the problems you describe when booking.',
-            'Service records: your bookings, repair stages, assigned bay and mechanic, hardcopy requests, chats with the shop, and reviews.',
+            'Service records: your bookings, repair stages, assigned workstation and mechanic, hardcopy requests, chats with the shop, and reviews.',
           ]}
         />
         <p>

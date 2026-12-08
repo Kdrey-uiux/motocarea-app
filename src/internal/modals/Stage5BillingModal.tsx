@@ -6,6 +6,7 @@ import { recordAuditLog } from '../utils/databaseAuditLogger';
 import { X, CheckCircle2, Printer, AlertTriangle, Loader2 } from '../../components/icons';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
 import { isPlaceholderMechanic } from '../../utils/workshopMechanics';
+import { bayDisplay } from '../../utils/workshopBays';
 
 interface Stage5BillingModalProps {
   ticket: InternalTicket | null;
@@ -207,9 +208,9 @@ export default function Stage5BillingModal({
                   )}
                 </div>
                 <div className="min-w-0">
-                  <dt className="text-xs text-slate-400">Bay and mechanic</dt>
+                  <dt className="text-xs text-slate-400">Workstation and mechanic</dt>
                   <dd className="font-medium text-slate-900 break-words">
-                    {ticket.assigned_bay || 'No bay'}
+                    {bayDisplay(ticket.assigned_bay) || 'No workstation'}
                     {ticket.assigned_mechanic ? ` · ${ticket.assigned_mechanic}` : ''}
                   </dd>
                 </div>

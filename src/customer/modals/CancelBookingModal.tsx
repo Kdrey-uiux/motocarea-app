@@ -84,7 +84,7 @@ export default function CancelBookingModal({
         {/* Warning text */}
         <div className="py-1">
           <p className="text-xs text-slate-600 leading-relaxed">
-            Are you sure you want to cancel this booking? Your reserved slot, arrival window, and workshop bay queue will be released immediately. Your vehicle will be available for new bookings.
+            Are you sure you want to cancel this booking? Your reserved slot, arrival window, and workstation queue will be released immediately. Your vehicle will be available for new bookings.
           </p>
         </div>
 

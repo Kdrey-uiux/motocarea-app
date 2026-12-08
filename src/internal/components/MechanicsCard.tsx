@@ -602,7 +602,7 @@ export default function MechanicsCard({ tickets, currentStaffName }: MechanicsCa
             <Wrench className="w-4 h-4 text-orange-500" />
             Mechanics
           </h2>
-          <p className="text-sm text-slate-500">Mechanics don’t sign in. Staff pick them when they assign a motorcycle to a bay.</p>
+          <p className="text-sm text-slate-500">Mechanics don’t sign in. Staff pick them when they assign a motorcycle to a workstation.</p>
         </div>
         {!adding && (
           <button type="button" onClick={() => setAdding(true)} className={`${PRIMARY} self-start sm:self-auto`}>

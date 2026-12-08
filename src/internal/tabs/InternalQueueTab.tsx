@@ -642,7 +642,7 @@ export function InternalQueueTab({
 
   // The one next step for a motorcycle in the shop, the same on the board and the cards
   const getNextAction = (ticket: InternalTicket) => {
-    if (ticket.stage <= 1) return { label: 'Assign bay', icon: Wrench, run: () => onOpenDispatch(ticket) };
+    if (ticket.stage <= 1) return { label: 'Assign workstation', icon: Wrench, run: () => onOpenDispatch(ticket) };
     if (ticket.stage < 4) {
       return {
         label: `Move to ${stageName(ticket.stage + 1)}`,
@@ -752,11 +752,11 @@ export function InternalQueueTab({
     const tile = isInShop ? (
       bayNumber ? (
         <span className={`${tileBase} bg-orange-50 text-orange-700`}>
-          <span className="text-[10px] font-medium text-orange-600">Bay</span>
+          <span className="text-[10px] font-medium text-orange-600">Station</span>
           <span className="font-display text-lg font-bold">{String(bayNumber).padStart(2, '0')}</span>
         </span>
       ) : (
-        <span className={`${tileBase} bg-amber-50 text-amber-800 text-[11px] font-semibold leading-tight`}>No bay</span>
+        <span className={`${tileBase} bg-amber-50 text-amber-800 text-[11px] font-semibold leading-tight`}>No station</span>
       )
     ) : isPending ? (
       <span className={`${tileBase} bg-amber-50 text-amber-800 text-xs font-semibold`}>New</span>
@@ -961,7 +961,7 @@ export function InternalQueueTab({
       label: 'In the shop',
       list: sections.inShop,
       title: 'In the shop',
-      hint: `${baysInUse} of ${bayCount} bays in use${sections.inShop.length > baysInUse ? ` · ${sections.inShop.length - baysInUse} waiting for a bay` : ''}`,
+      hint: `${baysInUse} of ${bayCount} workstations in use${sections.inShop.length > baysInUse ? ` · ${sections.inShop.length - baysInUse} waiting for a workstation` : ''}`,
       emptyTitle: 'No motorcycles in the shop',
       emptyHint: 'Walk-ins and checked-in bookings show up here.',
     },

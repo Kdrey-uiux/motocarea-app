@@ -6,7 +6,7 @@ export const STAGE_NAMES = ['Check-in', 'Inspection', 'Repair', 'Testing', 'Read
 
 /** The stages as staff see them (same names as the rider, plus a short hint) */
 export const SERVICE_STAGES = [
-  { step: 1, name: STAGE_NAMES[0], staffHint: 'Checked in, needs a bay' },
+  { step: 1, name: STAGE_NAMES[0], staffHint: 'Checked in, needs a workstation' },
   { step: 2, name: STAGE_NAMES[1], staffHint: 'Diagnosing on the lift' },
   { step: 3, name: STAGE_NAMES[2], staffHint: 'Repair work' },
   { step: 4, name: STAGE_NAMES[3], staffHint: 'Quality & road test' },
@@ -33,7 +33,7 @@ export const RIDER_STAGES = [
     step: 1,
     name: STAGE_NAMES[0],
     summary: 'We receive your motorcycle',
-    desc: "We note your motorcycle's details and odometer, then bring it to a bay.",
+    desc: "We note your motorcycle's details and odometer, then bring it to a workstation.",
   },
   {
     step: 2,

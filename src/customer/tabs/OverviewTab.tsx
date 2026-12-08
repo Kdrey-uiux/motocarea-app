@@ -38,6 +38,7 @@ import {
 import { CARD } from '../ui';
 import { formatDayDate, formatShortDate, formatArrivalWindow } from '../../utils/dates';
 import { RIDER_STAGES, riderStageName } from '../../utils/serviceStages';
+import { bayDisplay } from '../../utils/workshopBays';
 
 /** A missed drop-off stays on the dashboard this many days */
 const MISSED_NOTICE_DAYS = 14;
@@ -658,11 +659,11 @@ export default function OverviewTab({
               </div>
               <div className="text-right min-w-0">
                 <span className="text-white/75 text-[10px] block uppercase tracking-wider">
-                  {activeTicket ? 'Bay' : 'Next check-up'}
+                  {activeTicket ? 'Workstation' : 'Next check-up'}
                 </span>
                 <span className="font-bold truncate block">
                   {activeTicket
-                    ? activeTicket.assigned_bay || 'Not yet'
+                    ? bayDisplay(activeTicket.assigned_bay) || 'Not yet'
                     : primaryNextService
                     ? nextServiceShort(primaryNextService)
                     : '—'}
