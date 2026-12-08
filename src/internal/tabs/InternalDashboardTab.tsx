@@ -24,7 +24,7 @@ import NewWalkInTicketModal from '../modals/NewWalkInTicketModal';
 import CancelTicketModal from '../modals/CancelTicketModal';
 import PhoneRequestsCard from '../components/PhoneRequestsCard';
 import { normalizeBayNumber, occupiesBay } from '../utils/bays';
-import { useBayCount, bayList } from '../../utils/workshopBays';
+import { useBayCount, bayList, bayDisplay } from '../../utils/workshopBays';
 import { stageName } from '../../utils/serviceStages';
 
 // ============================================================================
@@ -223,7 +223,7 @@ export function WorkshopDashboard({
 
   // 3. Bay status for the workshop's bays
   const bayStatusList: BayStatus[] = useMemo(() => {
-    return bayList(bayCount).map(({ id: name, num }) => ({ id: `bay-${num}`, bayNumber: num, name })).map((bay) => {
+    return bayList(bayCount).map(({ num, name }) => ({ id: `bay-${num}`, bayNumber: num, name })).map((bay) => {
       const isMaint = !!maintenanceBays[bay.id];
       if (isMaint) {
         return {
@@ -474,7 +474,7 @@ export function WorkshopDashboard({
 
     activeFloorTickets.forEach((t) => {
       const entry = entryFor(t.assigned_mechanic);
-      if (entry) entry.bays.push(t.assigned_bay || 'No bay yet');
+      if (entry) entry.bays.push(bayDisplay(t.assigned_bay) || 'No workstation yet');
     });
     tickets
       .filter((t) => t.status === 'COMPLETED' && isToday(t.paid_at || t.updated_at || t.created_at))
@@ -513,7 +513,7 @@ export function WorkshopDashboard({
               type="button"
               onClick={() => handleNavigate('queue')}
               className="hover:text-slate-900 transition cursor-pointer"
-              title="Motorcycles at Check-in, waiting for a bay"
+              title="Motorcycles at Check-in, waiting for a workstation"
             >
               <strong className="font-semibold text-slate-800">{inQueueCount}</strong> waiting at Check-in
             </button>
@@ -643,7 +643,7 @@ export function WorkshopDashboard({
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           {[
             {
-              label: 'In the bays',
+              label: 'At workstations',
               value: kpis.activeBikesOnFloor,
               hint: 'Being inspected, repaired, or tested',
               icon: Bike,
@@ -776,7 +776,7 @@ export function WorkshopDashboard({
         <div className={`lg:col-span-5 ${card} p-5 sm:p-6 flex flex-col gap-4`}>
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h3 className="font-display text-lg font-bold tracking-tight text-slate-900">Bays</h3>
+              <h3 className="font-display text-lg font-bold tracking-tight text-slate-900">Workstations</h3>
               <p className="text-xs sm:text-sm text-slate-500">
                 {occupiedBaysCount} of {activeLiftsCount} in use
                 {maintenanceBaysCount > 0 ? ` · ${maintenanceBaysCount} under maintenance` : ''}
@@ -837,7 +837,7 @@ export function WorkshopDashboard({
             className="mt-auto w-full py-2.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition cursor-pointer flex items-center justify-center gap-1.5"
           >
             <Wrench className="w-4 h-4 text-orange-500" />
-            Open Bays
+            Open Workstations
           </button>
         </div>
 
@@ -876,7 +876,7 @@ export function WorkshopDashboard({
               <span className="w-11 h-11 rounded-2xl bg-orange-50 text-orange-500 flex items-center justify-center">
                 <Bike className="w-5 h-5" />
               </span>
-              <p className="font-semibold text-slate-800">All bays are clear</p>
+              <p className="font-semibold text-slate-800">All workstations are clear</p>
               <p className="text-sm text-slate-500 max-w-sm">Start a walk-in, or check in a rider who booked online from the Queue.</p>
               <button
                 type="button"
@@ -917,7 +917,7 @@ export function WorkshopDashboard({
                     <div className="shrink-0 pl-14 sm:pl-0">
                       <div className="text-xs sm:text-right leading-tight">
                         <span className="block font-medium text-slate-700 truncate max-w-[150px]">
-                          {t.assigned_bay || 'No bay yet'} · {t.assigned_mechanic || 'No mechanic'}
+                          {bayDisplay(t.assigned_bay) || 'No workstation yet'} · {t.assigned_mechanic || 'No mechanic'}
                         </span>
                         {/* Only a walk-in's ticket starts when the motorcycle arrives */}
                         {t.is_walk_in && (

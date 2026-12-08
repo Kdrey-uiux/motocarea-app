@@ -8,7 +8,7 @@ import { toast } from '../utils/toast';
 import { normalizeBayNumber, occupiesBay } from '../utils/bays';
 import { SERVICE_STAGES } from '../../utils/serviceStages';
 import { useNow } from '../hooks/useNow';
-import { useBayCount, saveBayCount, bayLabel, MAX_BAYS, MIN_BAYS } from '../../utils/workshopBays';
+import { useBayCount, saveBayCount, bayName, bayDisplay, MAX_BAYS, MIN_BAYS } from '../../utils/workshopBays';
 import { recordAuditLog } from '../utils/databaseAuditLogger';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
 import { db } from '../../lib/supabase';
@@ -33,8 +33,8 @@ interface InternalBaysTabProps {
 const LONG_JOB_MINUTES = 180;
 
 
-/** A floor bay: id "bay-4", number "04", label "Bay 04" */
-const makeBay = (num: number) => ({ id: `bay-${num}`, bayNumber: String(num).padStart(2, '0'), name: bayLabel(num) });
+/** A floor bay: id "bay-4", number "04", label "Workstation 04" */
+const makeBay = (num: number) => ({ id: `bay-${num}`, bayNumber: String(num).padStart(2, '0'), name: bayName(num) });
 
 export default function InternalBaysTab({
   tickets,
@@ -121,14 +121,14 @@ export default function InternalBaysTab({
         )
       : undefined;
     if (occupant) {
-      toast.error(`#${occupant.ticket_code} is still on this bay. Move it to another bay before maintenance.`);
+      toast.error(`#${occupant.ticket_code} is still on this workstation. Move it to another workstation before maintenance.`);
       return;
     }
     const updated = { ...maintenanceBays, [bayId]: !maintenanceBays[bayId] };
     setMaintenanceBays(updated);
     saveSharedSetting(SHARED_SETTINGS.bayMaintenance, updated).then((res) => {
       if (!res.success) {
-        toast.error('Error: ' + (res.error || 'Failed to save bay maintenance status.'));
+        toast.error('Error: ' + (res.error || 'Failed to save workstation maintenance status.'));
       }
     });
   };
@@ -189,19 +189,19 @@ export default function InternalBaysTab({
     setBayAction(null);
     setConfirmRemove(false);
     if (!result.success) {
-      toast.error(result.error || 'Could not change the number of bays.');
+      toast.error(result.error || 'Could not change the number of workstations.');
       return;
     }
     toast.success(
       adding
-        ? `${bayLabel(next)} added. Riders can now book ${next} a day.`
-        : `${bayLabel(bayCount)} removed. Riders can now book ${next} a day.`
+        ? `${bayName(next)} added. Riders can now book ${next} a day.`
+        : `${bayName(bayCount)} removed. Riders can now book ${next} a day.`
     );
     recordAuditLog({
       ticketCode: 'WORKSHOP',
       action: adding ? 'BAY_ADDED' : 'BAY_REMOVED',
       actor: currentStaffName,
-      details: adding ? `Added ${bayLabel(next)} (now ${next} bays)` : `Removed ${bayLabel(bayCount)} (now ${next} bays)`,
+      details: adding ? `Added ${bayName(next)} (now ${next} workstations)` : `Removed ${bayName(bayCount)} (now ${next} workstations)`,
       previousValue: String(bayCount),
       newValue: String(next),
     });
@@ -225,7 +225,7 @@ export default function InternalBaysTab({
       <div className={`${CARD} px-5 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6`}>
         <div className="flex items-baseline gap-2 shrink-0">
           <span className="font-display text-3xl font-bold text-slate-900 tabular-nums">{occupiedLiftsCount}</span>
-          <span className="text-sm text-slate-500">of {workingBays} bays in use</span>
+          <span className="text-sm text-slate-500">of {workingBays} workstations in use</span>
         </div>
         <div className="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
           <div className="h-full bg-orange-500 rounded-full transition-all" style={{ width: `${usePct}%` }} />
@@ -252,10 +252,10 @@ export default function InternalBaysTab({
             onClick={() => changeBayCount(bayCount + 1)}
             disabled={bayAction !== null || bayCount >= MAX_BAYS}
             className="shrink-0 self-start sm:self-auto px-4 py-2 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold shadow-md shadow-orange-500/25 transition cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-            title={bayCount >= MAX_BAYS ? `The workshop can have up to ${MAX_BAYS} bays` : 'Add another service bay'}
+            title={bayCount >= MAX_BAYS ? `The workshop can have up to ${MAX_BAYS} workstations` : 'Add another workstation'}
           >
             {bayAction === 'adding' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-            Add bay
+            Add workstation
           </button>
         )}
       </div>
@@ -269,10 +269,10 @@ export default function InternalBaysTab({
             </span>
             <div>
               <h2 className="font-display text-base font-bold tracking-tight text-slate-900">
-                {queueTickets.length} waiting for a bay
+                {queueTickets.length} waiting for a workstation
               </h2>
               <p className="text-xs text-slate-500">
-                {vacantLiftsCount > 0 ? 'Checked in. Put them on a free bay.' : 'No free bay right now.'}
+                {vacantLiftsCount > 0 ? 'Checked in. Put them on a free workstation.' : 'No free workstation right now.'}
               </p>
             </div>
           </div>
@@ -294,7 +294,7 @@ export default function InternalBaysTab({
                   disabled={vacantLiftsCount === 0}
                   className="px-3 py-1.5 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold shadow-sm shadow-orange-500/25 transition cursor-pointer active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
                 >
-                  Assign bay
+                  Assign workstation
                 </button>
               </div>
             ))}
@@ -324,9 +324,9 @@ export default function InternalBaysTab({
                     <span className="w-8 h-8 rounded-xl bg-orange-500 text-white font-display font-bold flex items-center justify-center shadow-md shadow-orange-500/25">
                       {bay.bayNumber}
                     </span>
-                    Bay {bay.bayNumber}
+                    Workstation {bay.bayNumber}
                     {parseInt(bay.bayNumber, 10) > bayCount && (
-                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[11px] font-medium" title="This bay was removed; it closes when this motorcycle leaves">
+                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[11px] font-medium" title="This workstation was removed; it closes when this motorcycle leaves">
                         Closing
                       </span>
                     )}
@@ -415,7 +415,7 @@ export default function InternalBaysTab({
                     onClick={() => onOpenDispatch(ticket)}
                     className="px-3 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer shrink-0"
                   >
-                    {ticket.stage <= 1 ? 'Assign bay' : 'Update ticket'}
+                    {ticket.stage <= 1 ? 'Assign workstation' : 'Update ticket'}
                   </button>
                 </div>
               </div>
@@ -430,7 +430,7 @@ export default function InternalBaysTab({
                 className="relative rounded-2xl sm:rounded-[1.75rem] border border-slate-200 p-5 flex flex-col min-h-[16rem] bg-[repeating-linear-gradient(135deg,#f1f5f9_0,#f1f5f9_12px,#e9eef4_12px,#e9eef4_24px)]"
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-slate-500">Bay {bay.bayNumber}</span>
+                  <span className="text-sm font-semibold text-slate-500">Workstation {bay.bayNumber}</span>
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white text-slate-600 text-xs font-medium">
                     <ShieldAlert className="w-3.5 h-3.5" />
                     Maintenance
@@ -460,7 +460,7 @@ export default function InternalBaysTab({
             >
               <div className="h-full p-[1.125rem] flex flex-col">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-slate-500">Bay {bay.bayNumber}</span>
+                  <span className="text-sm font-semibold text-slate-500">Workstation {bay.bayNumber}</span>
                   <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                     Free
@@ -478,7 +478,7 @@ export default function InternalBaysTab({
                       onClick={() => toggleMaintenance(bay.id)}
                       className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition cursor-pointer"
                       title="Set to maintenance"
-                      aria-label={`Set Bay ${bay.bayNumber} to maintenance`}
+                      aria-label={`Set Workstation ${bay.bayNumber} to maintenance`}
                     >
                       <Power className="w-4 h-4" />
                     </button>
@@ -487,8 +487,8 @@ export default function InternalBaysTab({
                         type="button"
                         onClick={() => setConfirmRemove(true)}
                         className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                        title="Remove this bay"
-                        aria-label={`Remove Bay ${bay.bayNumber}`}
+                        title="Remove this workstation"
+                        aria-label={`Remove Workstation ${bay.bayNumber}`}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -518,9 +518,9 @@ export default function InternalBaysTab({
               <span className="w-11 h-11 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center">
                 <Trash2 className="w-5 h-5" />
               </span>
-              <h3 className="mt-4 font-display text-lg font-bold tracking-tight text-slate-900">Remove {bayLabel(bayCount)}?</h3>
+              <h3 className="mt-4 font-display text-lg font-bold tracking-tight text-slate-900">Remove {bayName(bayCount)}?</h3>
               <p className="mt-1 text-sm text-slate-500">
-                The workshop will have {bayCount - 1} {bayCount - 1 === 1 ? 'bay' : 'bays'}, and riders can book up to{' '}
+                The workshop will have {bayCount - 1} {bayCount - 1 === 1 ? 'workstation' : 'workstations'}, and riders can book up to{' '}
                 {bayCount - 1} a day. Bookings already made stay as they are.
               </p>
               <div className="mt-5 flex justify-end gap-2">
@@ -538,7 +538,7 @@ export default function InternalBaysTab({
                   className="px-4 py-2 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
                 >
                   {bayAction === 'removing' && <Loader2 className="w-4 h-4 animate-spin" />}
-                  Remove bay
+                  Remove workstation
                 </button>
               </div>
             </div>
@@ -554,7 +554,7 @@ export default function InternalBaysTab({
             <div className="bg-white rounded-[1.75rem] max-w-md w-full shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
               <div className="px-5 sm:px-6 pt-5 pb-4 border-b border-slate-200/80 flex items-start justify-between gap-3">
                 <div>
-                  <h3 className="font-display text-lg font-bold tracking-tight text-slate-900">Assign to {dispatchTargetBay}</h3>
+                  <h3 className="font-display text-lg font-bold tracking-tight text-slate-900">Assign to {bayDisplay(dispatchTargetBay)}</h3>
                   <p className="text-sm text-slate-500">Pick a motorcycle waiting at Check-in.</p>
                 </div>
                 <button
@@ -571,7 +571,7 @@ export default function InternalBaysTab({
                 {queueTickets.length === 0 ? (
                   <div className="px-4 py-8 text-center">
                     <Wrench className="w-6 h-6 text-slate-300 mx-auto" />
-                    <p className="mt-2 text-sm text-slate-500">No motorcycles waiting for a bay.</p>
+                    <p className="mt-2 text-sm text-slate-500">No motorcycles waiting for a workstation.</p>
                     <p className="text-xs text-slate-400">Check one in or create a walk-in from the Queue first.</p>
                   </div>
                 ) : (

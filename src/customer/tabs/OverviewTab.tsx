@@ -36,6 +36,7 @@ import {
 import { CARD } from '../ui';
 import { formatDayDate, formatArrivalWindow } from '../../utils/dates';
 import { RIDER_STAGES, riderStageName } from '../../utils/serviceStages';
+import { bayDisplay } from '../../utils/workshopBays';
 
 /** A missed drop-off stays on the dashboard this many days */
 const MISSED_NOTICE_DAYS = 14;

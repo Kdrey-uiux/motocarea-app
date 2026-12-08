@@ -4,6 +4,7 @@ import type { HardcopyRequest } from '../../lib/hardcopyService';
 import { parseTicketNotes } from '../../utils/ticketNotesParser';
 import { getTicketDisplayDate } from '../../utils/ticketDates';
 import { formatPrintDate } from '../../utils/printDocument';
+import { bayDisplay } from '../../utils/workshopBays';
 import {
   PrintDocument,
   PrintSection,
@@ -138,7 +139,7 @@ export function JobOrderDocument({ ticket }: { ticket: InternalTicket }) {
           fields={[
             { label: 'Service', value: ticket.service_type, wide: true },
             { label: 'Customer concern', value: concern || 'None reported', wide: true },
-            { label: 'Assigned bay', value: clean(ticket.assigned_bay) || 'To be assigned' },
+            { label: 'Workstation', value: bayDisplay(ticket.assigned_bay) || 'To be assigned' },
             { label: 'Mechanic', value: clean(ticket.assigned_mechanic) || 'To be assigned' },
             ...(arrival ? [{ label: 'Arrival window', value: arrival, wide: true }] : []),
           ]}
@@ -209,7 +210,7 @@ export function GatePassDocument({ ticket }: { ticket: InternalTicket }) {
         <PrintFields
           fields={[
             { label: 'Service', value: ticket.service_type, wide: true },
-            { label: 'Bay', value: clean(ticket.assigned_bay) },
+            { label: 'Workstation', value: bayDisplay(ticket.assigned_bay) || '' },
             { label: 'Mechanic', value: clean(ticket.assigned_mechanic) },
             { label: 'Date received', value: formatPrintDate(new Date(ticket.created_at)) },
             { label: 'Released by', value: clean(ticket.released_by) },
@@ -279,7 +280,7 @@ export function ServiceRecordDocument({ ticket, customer }: { ticket: PrintServi
         <PrintFields
           fields={[
             { label: 'Service', value: ticket.service_type, wide: true },
-            { label: 'Bay', value: clean(ticket.assigned_bay) },
+            { label: 'Workstation', value: bayDisplay(ticket.assigned_bay) || '' },
             { label: 'Mechanic', value: clean(ticket.assigned_mechanic) },
             { label: 'Date received', value: formatPrintDate(new Date(ticket.created_at), false) },
             { label: 'Date completed', value: formatPrintDate(doneAt, false) },

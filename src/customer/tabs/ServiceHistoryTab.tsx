@@ -31,6 +31,7 @@ import Pagination from '../../components/ui/Pagination';
 import { paginate } from '../../utils/pagination';
 import { CARD } from '../ui';
 import { formatShortDate, formatFullDayDate } from '../../utils/dates';
+import { bayDisplay } from '../../utils/workshopBays';
 
 const HISTORY_PAGE_SIZE = 10;
 
@@ -680,7 +681,7 @@ export default function ServiceHistoryTab({
               ];
               if (done) {
                 rows.push(
-                  { label: 'Bay', value: selectedTicket.assigned_bay || '—' },
+                  { label: 'Workstation', value: bayDisplay(selectedTicket.assigned_bay) || '—' },
                   {
                     label: 'Mechanic',
                     value: (

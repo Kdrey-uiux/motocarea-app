@@ -19,7 +19,7 @@ import {
 import VehicleHistoryModal from './VehicleHistoryModal';
 import { toast } from '../utils/toast';
 import { normalizeBayNumber, occupiesBay } from '../utils/bays';
-import { useBayCount, bayList } from '../../utils/workshopBays';
+import { useBayCount, bayList, bayDisplay } from '../../utils/workshopBays';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
 
 interface DispatchTicketModalProps {
@@ -213,7 +213,7 @@ export default function DispatchTicketModal({
     e.preventDefault();
 
     if (!assignedBay) {
-      setErrorMsg('Please pick a bay.');
+      setErrorMsg('Please pick a workstation.');
       return;
     }
 
@@ -274,7 +274,7 @@ export default function DispatchTicketModal({
           ticketCode: ticket.ticket_code,
           action: 'BAY_ASSIGNMENT',
           actor: currentStaffName,
-          details: `Motorcycle dispatched to ${assignedBay}${assignedMechanic ? ` (${assignedMechanic})` : ''}`,
+          details: `Motorcycle dispatched to ${bayDisplay(assignedBay)}${assignedMechanic ? ` (${assignedMechanic})` : ''}`,
           previousValue: ticket.assigned_bay || 'Unassigned',
           newValue: assignedBay,
         });
@@ -315,10 +315,10 @@ export default function DispatchTicketModal({
 
       toast.success(
         isAssignMode
-          ? `#${ticket.ticket_code} is now on ${assignedBay}.`
+          ? `#${ticket.ticket_code} is now on ${bayDisplay(assignedBay)}.`
           : isMarkingReady
           ? `#${ticket.ticket_code} marked ready for pickup.`
-          : `#${ticket.ticket_code} saved: ${assignedBay}, Stage ${stage}.`
+          : `#${ticket.ticket_code} saved: ${bayDisplay(assignedBay)}, Stage ${stage}.`
       );
       onSaved();
       onClose();
@@ -342,7 +342,7 @@ export default function DispatchTicketModal({
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h2 className="font-display text-lg font-bold tracking-tight text-slate-900">
-                {isAssignMode ? 'Assign a bay' : 'Update ticket'}
+                {isAssignMode ? 'Assign a workstation' : 'Update ticket'}
               </h2>
               <p className="text-sm text-slate-500 break-words">
                 {ticket.motorcycles?.model || 'Motorcycle'}
@@ -423,13 +423,13 @@ export default function DispatchTicketModal({
             </section>
           )}
 
-          {/* Bay and mechanic */}
+          {/* Workstation and mechanic */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <section className="space-y-1.5 min-w-0">
-              <span className={sectionLabel}>Bay</span>
+              <span className={sectionLabel}>Workstation</span>
               {isAssignMode && !hasFreeBay && (
                 <p className="px-3.5 py-2.5 rounded-2xl bg-amber-50 text-amber-800 text-sm">
-                  All bays are taken. Close this for now. The motorcycle stays in the Queue, waiting for a bay.
+                  All workstations are taken. Close this for now. The motorcycle stays in the Queue, waiting for a workstation.
                 </p>
               )}
               <div className="flex flex-wrap gap-1.5">
@@ -444,13 +444,13 @@ export default function DispatchTicketModal({
                       disabled={Boolean(occupant) || (inMaintenance && !isSelected)}
                       onClick={() => setAssignedBay(b.id)}
                       aria-pressed={isSelected}
-                      aria-label={`${b.id}: ${occupant ? 'taken' : inMaintenance ? 'under maintenance' : 'free'}`}
+                      aria-label={`${b.name}: ${occupant ? 'taken' : inMaintenance ? 'under maintenance' : 'free'}`}
                       title={
                         occupant
                           ? `Taken by #${occupant.ticketCode} (${occupant.bikeModel})`
                           : inMaintenance
-                          ? `${b.id} is under maintenance`
-                          : `${b.id} is free`
+                          ? `${b.name} is under maintenance`
+                          : `${b.name} is free`
                       }
                       className={`flex-1 min-w-[3.25rem] max-w-[6rem] h-11 rounded-2xl border leading-none transition ${
                         isSelected

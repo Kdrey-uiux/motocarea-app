@@ -35,9 +35,25 @@ export function bayLabel(num: number): string {
   return `Bay ${String(num).padStart(2, '0')}`;
 }
 
-/** The workshop's bays, numbered 1..count */
-export function bayList(count: number): { id: string; num: number }[] {
-  return Array.from({ length: count }, (_, i) => ({ id: bayLabel(i + 1), num: i + 1 }));
+/** What a bay is called on screen. Tickets still store "Bay 01" (bayLabel), so old data keeps working. */
+export const BAY_WORD = 'Workstation';
+
+/** "Workstation 01": the on-screen name of bay number num */
+export function bayName(num: number): string {
+  return `${BAY_WORD} ${String(num).padStart(2, '0')}`;
+}
+
+/** On-screen name of a ticket's stored bay ("Bay 01" → "Workstation 01"); null when none is set yet */
+export function bayDisplay(stored?: string | null): string | null {
+  const value = (stored || '').trim();
+  if (!value || value === 'Bay Assignment Pending') return null;
+  const match = value.match(/(\d+)/);
+  return match ? bayName(parseInt(match[1], 10)) : value;
+}
+
+/** The workshop's bays, numbered 1..count (id = stored label, name = on-screen name) */
+export function bayList(count: number): { id: string; num: number; name: string }[] {
+  return Array.from({ length: count }, (_, i) => ({ id: bayLabel(i + 1), num: i + 1, name: bayName(i + 1) }));
 }
 
 /**

@@ -10,6 +10,8 @@ import type { ThemePreference } from '../../utils/theme';
 
 interface SettingsTabProps {
   onOpenPasswordModal: () => void;
+  /** False for riders who only sign in with Google (they have no MotoCare password) */
+  canChangePassword?: boolean;
   onOpenHelpdesk: () => void;
   onNavigateTab: (tab: TabType) => void;
   themePreference?: ThemePreference;
@@ -67,6 +69,7 @@ function SectionCard({
 
 export default function SettingsTab({
   onOpenPasswordModal,
+  canChangePassword = true,
   onOpenHelpdesk,
   onNavigateTab,
   themePreference = 'system',
@@ -79,7 +82,7 @@ export default function SettingsTab({
 
   const quickLinks = [
     { label: 'My profile & motorcycles', onClick: () => onNavigateTab('profile') },
-    { label: 'Change password', onClick: onOpenPasswordModal },
+    ...(canChangePassword ? [{ label: 'Change password', onClick: onOpenPasswordModal }] : []),
     { label: 'Message the shop', onClick: onOpenHelpdesk },
     { label: 'Full terms & privacy policy', onClick: () => setLegalTab('terms') },
   ];
@@ -96,7 +99,8 @@ export default function SettingsTab({
             How bookings, the warranty, and your data work at MotoCare.
           </p>
         </div>
-        <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+        <div className={`${canChangePassword ? 'grid grid-cols-2' : 'flex'} sm:flex items-center gap-2 shrink-0`}>
+          {canChangePassword && (
           <button
             type="button"
             onClick={onOpenPasswordModal}
@@ -105,6 +109,7 @@ export default function SettingsTab({
             <span className="sm:hidden">Password</span>
             <span className="hidden sm:inline">Change password</span>
           </button>
+          )}
           <button
             type="button"
             onClick={onOpenHelpdesk}
@@ -309,19 +314,24 @@ export default function SettingsTab({
               <Rule title="Your password stays private">
                 Passwords are handled by our sign-in service (Supabase Auth). Not even the shop staff can see it.
               </Rule>
-              <Rule title="Use a strong password">
-                At least 8 characters with upper and lower case letters, a number, and a symbol.{' '}
-                <button
-                  type="button"
-                  onClick={onOpenPasswordModal}
-                  className="font-semibold text-orange-600 hover:text-orange-700 cursor-pointer"
-                >
-                  Change password
-                </button>
-              </Rule>
-              <Rule title="Signed up with Google?">
-                You can keep using &quot;Continue with Google&quot;. Google handles that sign-in.
-              </Rule>
+              {canChangePassword ? (
+                <Rule title="Use a strong password">
+                  At least 8 characters with upper and lower case letters, a number, and a symbol. You need your current
+                  password to change it, and we email you when it changes.{' '}
+                  <button
+                    type="button"
+                    onClick={onOpenPasswordModal}
+                    className="font-semibold text-orange-600 hover:text-orange-700 cursor-pointer"
+                  >
+                    Change password
+                  </button>
+                </Rule>
+              ) : (
+                <Rule title="You sign in with Google">
+                  Your password is managed by your Google account, so there is no MotoCare password to change here. To
+                  keep your account safe, turn on 2-Step Verification in Google.
+                </Rule>
+              )}
               <Rule title="Secure connection">Everything between your phone and our servers is encrypted (HTTPS).</Rule>
               <Rule title="On a shared phone or computer">Sign out when you&apos;re done.</Rule>
             </SectionCard>
