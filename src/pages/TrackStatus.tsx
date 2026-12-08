@@ -3,17 +3,14 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import {
   Search,
-  CheckCircle2,
   ArrowLeft,
   AlertCircle,
-  Bike,
   ShieldCheck,
-  Calendar,
-  Radio,
   Loader2,
   Store
 } from 'lucide-react';
 import MotoCareLogo from '../components/brand/MotoCareLogo';
+import { BTN_PRIMARY } from '../components/ui/buttonStyles';
 import { normalizeTicketCode } from '../utils/ticketCode';
 import { RIDER_STAGES } from '../utils/serviceStages';
 
@@ -104,6 +101,15 @@ async function lookupWalkInTicket(code: string, createdOn: string): Promise<Publ
 
 function isSearchableCode(code: string): boolean {
   return Boolean(code) && code !== 'MC-' && code !== 'MC-W-';
+}
+
+/** "Tue, Dec 8, 2026" from a "YYYY-MM-DD" day or a timestamp */
+function formatDay(value?: string | null): string {
+  if (!value) return '—';
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  const date = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 export default function TrackStatus() {
@@ -287,26 +293,29 @@ export default function TrackStatus() {
   const isClosedEarly = isCancelled || isMissed;
   const effectiveStage = isCompleted ? 5 : (ticket?.stage || 1);
 
-  const statusBadge = isCompleted
-    ? { label: 'Released', tone: 'emerald' }
+  // Still coming in or in the shop (details like bay and mechanic only matter then)
+  const isActive = !isCompleted && !isClosedEarly;
+
+  const statusTitle = isCompleted
+    ? 'Released'
     : isCancelled
-    ? { label: 'Cancelled', tone: 'slate' }
+    ? 'Cancelled'
     : isMissed
-    ? { label: 'Missed drop-off', tone: 'rose' }
+    ? 'Missed drop-off'
     : isReady
-    ? { label: 'Ready for pickup', tone: 'emerald' }
+    ? 'Ready for pickup'
     : isWaitingForIntake
-    ? { label: 'Waiting for drop-off', tone: 'amber' }
-    : { label: 'In the shop', tone: 'orange' };
+    ? 'Waiting for drop-off'
+    : stages[effectiveStage - 1]?.name || 'In the shop';
 
   const phaseText = isCompleted
     ? 'All done. The motorcycle was released to its owner.'
     : isCancelled
-    ? 'This booking was cancelled. Book again anytime from your MotoCare account.'
+    ? 'This booking was cancelled.'
     : isMissed
-    ? 'The drop-off window passed without check-in. Sign in to your MotoCare account to reschedule.'
+    ? 'The drop-off time passed without a check-in.'
     : isWaitingForIntake
-    ? `Booking received for ${ticket?.dropoff_date || 'your drop-off date'}. Bring your motorcycle to the shop during your arrival window; the repair starts once it is checked in.`
+    ? "Bring the motorcycle during your arrival time. The repair starts once it's checked in."
     : stages[effectiveStage - 1]?.guidance;
 
   return (
@@ -337,25 +346,19 @@ export default function TrackStatus() {
       <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-8 sm:py-12 space-y-6">
         {/* Search Header */}
         <div className="text-center space-y-3">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-orange-700 bg-orange-50 border border-orange-200/80 px-3 py-1 rounded-full inline-flex items-center gap-1.5 shadow-2xs">
-            <Radio className="w-3.5 h-3.5 text-orange-500" />
-            Live Workshop Dispatch Tracker
-          </span>
           <h1 className="text-2xl sm:text-4xl font-bold text-slate-900 tracking-tight">
-            Track Your Motorcycle Service
+            Track your service
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto leading-relaxed">
-            Enter your service ticket reference code to inspect real-time bay progress, assigned mechanic, and estimated pickup.
+            Type the ticket code from your booking or your slip from the counter.
           </p>
 
           <form onSubmit={handleSearch} className="max-w-md mx-auto pt-2">
             <div className="relative flex items-center bg-white border border-slate-200/90 rounded-full shadow-xs focus-within:border-orange-500 focus-within:ring-4 focus-within:ring-orange-500/10 transition p-1.5 pl-3 sm:pl-3.5">
               <Search className="w-4 h-4 text-slate-400 shrink-0 mr-2" />
               
-              {/* Permanent MC- Prefix Badge */}
-              <div className="px-2 py-0.5 rounded-md bg-orange-50 border border-orange-200 text-orange-700 font-bold font-mono text-xs select-none shrink-0 flex items-center mr-2">
-                MC-
-              </div>
+              {/* Every code starts with MC- (typed for the rider) */}
+              <span className="text-sm font-semibold text-slate-400 tracking-wider select-none shrink-0 mr-0.5">MC-</span>
 
               <input
                 type="text"
@@ -368,7 +371,7 @@ export default function TrackStatus() {
                   setTicketInput(val.slice(0, 10));
                 }}
                 placeholder="7KQ4P9 or W-7KQ4P9"
-                className="w-full bg-transparent text-slate-900 placeholder-slate-400 text-xs sm:text-sm font-mono font-bold tracking-wider focus:outline-none"
+                className="w-full bg-transparent text-slate-900 placeholder-slate-400 text-sm font-semibold tracking-wider focus:outline-none"
               />
               <button
                 type="submit"
@@ -450,143 +453,90 @@ export default function TrackStatus() {
         {/* Ticket Details Card */}
         {ticket && (
           <div className="bg-white border border-slate-200/80 rounded-2xl sm:rounded-[2rem] p-5 sm:p-8 shadow-xs space-y-6 animate-in fade-in">
-            {/* Header info */}
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-slate-100">
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-1 rounded-lg bg-orange-50 border border-orange-200/80 text-orange-600 text-xs font-bold font-mono">
-                    #{ticket.ticket_code}
-                  </span>
-                  <span
-                    className={`text-xs font-bold px-2.5 py-0.5 rounded-full inline-flex items-center gap-1.5 border ${
-                      {
-                        emerald: 'text-emerald-700 bg-emerald-50 border-emerald-200',
-                        slate: 'text-slate-600 bg-slate-100 border-slate-200',
-                        rose: 'text-rose-700 bg-rose-50 border-rose-200',
-                        amber: 'text-amber-800 bg-amber-50 border-amber-200',
-                        orange: 'text-orange-700 bg-orange-50 border-orange-200',
-                      }[statusBadge.tone]
-                    }`}
-                  >
-                    {statusBadge.tone === 'emerald' ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    ) : statusBadge.tone === 'orange' ? (
-                      <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse" />
-                    ) : null}
-                    {statusBadge.label}
-                  </span>
-                </div>
+            {/* Which motorcycle */}
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-slate-400 tracking-wider">{ticket.ticket_code}</p>
+              <h2 className="mt-1 text-lg sm:text-2xl font-bold text-slate-900 tracking-[-0.01em] break-words">
+                {ticket.motorcycles?.model || 'Motorcycle'}
+              </h2>
+              <p className="mt-0.5 text-sm text-slate-500 break-words">
+                {[ticket.motorcycles?.plate_number, ticket.service_type].filter(Boolean).join(' · ')}
+              </p>
+            </div>
 
-                <div className="pt-1 flex items-center gap-2">
-                  <Bike className="w-5 h-5 text-slate-400 shrink-0" />
-                  <h2 className="text-base sm:text-xl font-bold text-slate-900">
-                    {ticket.motorcycles?.model || 'Motorcycle Unit'}{' '}
-                    <span className="text-slate-500 font-mono text-sm font-semibold">
-                      ({ticket.motorcycles?.plate_number || 'N/A'})
-                    </span>
-                  </h2>
-                </div>
-                <p className="text-xs text-slate-500">{ticket.service_type}</p>
+            {/* Where it is now: the status once, the bars, then what it means */}
+            <div className="p-4 sm:p-5 rounded-2xl bg-orange-50/50 border border-orange-200/80 space-y-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="text-base sm:text-lg font-bold text-slate-900">{statusTitle}</p>
+                {isActive && !isWaitingForIntake && (
+                  <span className="text-xs sm:text-sm text-slate-500 whitespace-nowrap">Step {effectiveStage} of 5</span>
+                )}
               </div>
 
-              <div className="p-3.5 sm:p-0 rounded-2xl bg-slate-50 sm:bg-transparent border sm:border-0 border-slate-200 sm:text-right space-y-1">
-                <span className="text-[11px] text-slate-400 block uppercase font-medium tracking-wider">
-                  {isCompleted ? 'Status' : 'Estimated pickup'}
-                </span>
-                <span className="text-sm font-bold text-slate-900 block">
-                  {isCompleted
-                    ? 'Released'
-                    : isClosedEarly
-                    ? '—'
-                    : ticket.estimated_pickup || 'Set after inspection'}
-                </span>
-                <span className="text-[11px] text-slate-500 block">
-                  Mechanic:{' '}
-                  <strong className="text-orange-600 font-semibold">{ticket.assigned_mechanic || 'To be assigned'}</strong>
-                </span>
+              {/* Bars: only while the motorcycle is (or will be) in the shop, or once it's released */}
+              {!isClosedEarly && (
+                <ol className="grid grid-cols-5 gap-1.5 sm:gap-2" aria-label="Repair steps">
+                  {stages.map((st) => {
+                    const isDone = isCompleted || (!isWaitingForIntake && st.step < effectiveStage);
+                    const isCurrent = !isCompleted && !isWaitingForIntake && st.step === effectiveStage;
+                    return (
+                      <li key={st.step} className="space-y-1.5 text-center" aria-current={isCurrent ? 'step' : undefined}>
+                        <div
+                          className={`h-1.5 rounded-full ${
+                            isDone ? 'bg-orange-500' : isCurrent ? 'bg-orange-500 animate-pulse' : 'bg-slate-200'
+                          }`}
+                        />
+                        <div
+                          className={`text-[10px] sm:text-xs truncate ${
+                            isCurrent ? 'text-orange-600 font-bold' : isDone ? 'text-slate-600 font-medium' : 'text-slate-400 font-medium'
+                          }`}
+                        >
+                          {st.name}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
+                <p className="flex-1 text-sm text-slate-600 leading-relaxed">{phaseText}</p>
+                {(isMissed || isCancelled) && !isWalkIn && (
+                  <Link to="/login" className={`${BTN_PRIMARY} w-full sm:w-auto shrink-0`}>
+                    {isMissed ? 'Sign in to reschedule' : 'Sign in to book'}
+                  </Link>
+                )}
               </div>
             </div>
 
-            {/* Stepper */}
-            <div className="space-y-3 py-1">
-              <div className="flex justify-between items-center text-xs">
-                <span className="font-bold text-slate-800">
-                  Repair status
-                </span>
-                <span className={`font-semibold ${isCompleted ? 'text-emerald-600 font-bold' : isClosedEarly ? 'text-slate-500' : 'text-orange-600'}`}>
-                  {isCompleted
-                    ? 'Released'
-                    : isClosedEarly
-                    ? statusBadge.label
-                    : isWaitingForIntake
-                    ? 'Waiting for drop-off'
-                    : `Step ${effectiveStage} of 5: ${stages[effectiveStage - 1]?.name}`}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
-                {stages.map((st) => {
-                  const isDone = isCompleted || (!isClosedEarly && !isWaitingForIntake && st.step < effectiveStage);
-                  const isCurrent = !isCompleted && !isClosedEarly && st.step === effectiveStage;
-
-                  return (
-                    <div key={st.step} className="space-y-1.5 text-center">
-                      <div
-                        className={`h-2.5 rounded-full transition-all flex items-center justify-center ${
-                          isDone
-                            ? 'bg-emerald-500'
-                            : isCurrent
-                            ? 'bg-orange-500 animate-pulse'
-                            : 'bg-slate-200'
-                        }`}
-                      />
-                      <div
-                        className={`text-[10px] sm:text-[11px] font-semibold truncate ${
-                          isDone
-                            ? 'text-emerald-700'
-                            : isCurrent
-                            ? 'text-orange-600'
-                            : 'text-slate-400'
-                        }`}
-                      >
-                        {st.name}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* What's happening now (one place), then the details that are not shown above */}
-            <div className="p-4 bg-orange-50/60 border border-orange-200/70 rounded-2xl text-xs space-y-1.5">
-              <span className="text-[10px] font-bold text-orange-800 uppercase tracking-wider">What's happening now</span>
-              <p className="text-slate-700 font-medium leading-relaxed">{phaseText}</p>
-            </div>
-
-            <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 text-xs">
+            {/* Details not said above */}
+            <dl className={`grid grid-cols-2 gap-x-4 gap-y-4 text-sm ${isActive ? 'sm:grid-cols-4' : ''}`}>
               <div>
-                <dt className="text-slate-400">Drop-off date</dt>
-                <dd className="font-semibold text-slate-800 flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                  {ticket.dropoff_date || new Date(ticket.created_at).toLocaleDateString()}
-                </dd>
+                <dt className="text-xs text-slate-400">{isWalkIn ? 'Checked in' : 'Drop-off'}</dt>
+                <dd className="mt-0.5 font-semibold text-slate-800">{formatDay(ticket.dropoff_date || ticket.created_at)}</dd>
               </div>
-              <div>
-                <dt className="text-slate-400">Bay</dt>
-                <dd className="font-semibold text-slate-800">
-                  {isCompleted ? 'Released' : isClosedEarly ? '—' : ticket.assigned_bay || 'To be assigned'}
-                </dd>
-              </div>
-              <div className="col-span-2 sm:col-span-1">
-                <dt className="text-slate-400">Payment</dt>
-                {/* No payments go through the system: the final amount is settled in cash at pickup */}
-                <dd className="font-semibold text-slate-800">Pay at the counter on pickup</dd>
-              </div>
+              {isActive && (
+                <>
+                  <div>
+                    <dt className="text-xs text-slate-400">Estimated pickup</dt>
+                    <dd className="mt-0.5 font-semibold text-slate-800">{ticket.estimated_pickup || 'After inspection'}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-slate-400">Mechanic</dt>
+                    <dd className="mt-0.5 font-semibold text-slate-800">{ticket.assigned_mechanic || 'Not yet assigned'}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-slate-400">Bay</dt>
+                    <dd className="mt-0.5 font-semibold text-slate-800">{ticket.assigned_bay || 'Not yet assigned'}</dd>
+                  </div>
+                </>
+              )}
             </dl>
 
-            <p className="pt-3 border-t border-slate-100 flex items-center gap-2 text-[11px] text-slate-500">
-              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-              Privacy: the customer's name, number and private notes are hidden on this page.
+            {/* No payments go through the system: the final amount is settled in cash at pickup */}
+            <p className="pt-4 border-t border-slate-100 text-xs text-slate-400 leading-relaxed">
+              {isActive && 'Pay at the counter when you pick it up. '}
+              The owner's name, number and private notes are hidden on this page.
             </p>
           </div>
         )}

@@ -7,7 +7,6 @@ import RequestHardcopyModal from '../modals/RequestHardcopyModal';
 import { HardcopyRequest } from '../../lib/hardcopyService';
 import {
   Inbox,
-  CheckCircle2,
   Printer,
   Search,
   FileText,
@@ -16,10 +15,10 @@ import {
   Calendar,
   ShieldCheck,
   Stamp,
-  MapPin,
   Star,
   Loader2
 } from '../../components/icons';
+import { BTN_SECONDARY } from '../../components/ui/buttonStyles';
 import { getTicketDisplayDate } from '../../utils/ticketDates';
 import { printDocument } from '../../utils/printDocument';
 import { PrintPortal } from '../../components/print/PrintTemplate';
@@ -45,19 +44,21 @@ function historyStatusOf(item: ServiceTicket): { key: HistoryStatusKey; text: st
   const byShop =
     item.status === 'CANCELLED_BY_ADMIN' ||
     Boolean(item.cancelled_by) ||
-    Boolean(item.cancellation_reason && item.cancellation_reason !== 'Cancelled by customer');
-  if (byShop) return { key: 'cancelled', text: 'Not accepted / cancelled by shop', tone: 'text-slate-500' };
+    Boolean(item.cancellation_reason && !item.cancellation_reason.startsWith('Cancelled by customer'));
+  if (byShop) return { key: 'cancelled', text: 'Cancelled by the shop', tone: 'text-slate-500' };
   return { key: 'cancelled', text: 'Cancelled by you', tone: 'text-slate-500' };
 }
 
 const formatHistoryDate = (item: ServiceTicket) => formatShortDate(getTicketDisplayDate(item));
 
-const filterLabel = 'block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1 px-1';
 const filterField =
-  'w-full h-9 bg-white border border-slate-200/80 rounded-full px-3 text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 transition cursor-pointer';
-
-/** "2026-12-07" in the rider's own calendar, for the date filter */
-const dateKeyOf = (item: ServiceTicket) => getTicketDisplayDate(item).toLocaleDateString('en-CA');
+  'h-9 bg-white border border-slate-200 rounded-full px-3.5 text-sm text-slate-700 hover:border-slate-300 focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 transition cursor-pointer';
+const STATUS_CHIPS: { key: 'all' | HistoryStatusKey; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'released', label: 'Released' },
+  { key: 'missed', label: 'Missed' },
+  { key: 'cancelled', label: 'Cancelled' },
+];
 
 interface ServiceHistoryTabProps {
   serviceHistory: ServiceTicket[];
@@ -88,8 +89,6 @@ export default function ServiceHistoryTab({
   const mechanicPhotos = useMyMechanicPhotos(mechanicPhotoKey(serviceHistory));
   const [selectedBikePlate, setSelectedBikePlate] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | HistoryStatusKey>('all');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
 
@@ -173,11 +172,6 @@ export default function ServiceHistoryTab({
 
       if (!matchesBike) return false;
       if (statusFilter !== 'all' && historyStatusOf(item).key !== statusFilter) return false;
-      if (dateFrom || dateTo) {
-        const day = dateKeyOf(item);
-        if (dateFrom && day < dateFrom) return false;
-        if (dateTo && day > dateTo) return false;
-      }
 
       if (!searchQuery.trim()) return true;
 
@@ -190,18 +184,25 @@ export default function ServiceHistoryTab({
         (item.assigned_mechanic && item.assigned_mechanic.toLowerCase().includes(q))
       );
     });
-  }, [serviceHistory, selectedBikePlate, searchQuery, statusFilter, dateFrom, dateTo]);
+  }, [serviceHistory, selectedBikePlate, searchQuery, statusFilter]);
 
-  const hasFilters = selectedBikePlate !== 'all' || statusFilter !== 'all' || Boolean(dateFrom || dateTo || searchQuery.trim());
+  // Status buttons with counts (always all four, so the filter is always there)
+  const statusChips = STATUS_CHIPS.map((chip) => ({
+    ...chip,
+    count:
+      chip.key === 'all' ? serviceHistory.length : serviceHistory.filter((t) => historyStatusOf(t).key === chip.key).length,
+  }));
+
+  const hasFilters = selectedBikePlate !== 'all' || statusFilter !== 'all' || Boolean(searchQuery.trim());
   const clearFilters = () => {
     setSelectedBikePlate('all');
     setStatusFilter('all');
-    setDateFrom('');
-    setDateTo('');
     setSearchQuery('');
     setPage(1);
   };
   const { pageItems, currentPage, totalPages, firstIndex } = paginate(filteredHistory, page, HISTORY_PAGE_SIZE);
+  // The Mechanic column only when a service on this page has one (otherwise it is all dashes)
+  const showMechanic = pageItems.some((t) => Boolean(t.assigned_mechanic));
 
   // Buttons for one row: Reschedule a missed booking, Rate a released service, View
   const renderActions = (item: ServiceTicket, stretch: boolean) => {
@@ -214,7 +215,7 @@ export default function ServiceHistoryTab({
           <button
             type="button"
             onClick={() => (onRescheduleTicket ? onRescheduleTicket(item) : onNavigateTab?.('book'))}
-            className={`${grow} px-4 py-2 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold whitespace-nowrap transition cursor-pointer`}
+            className={`${grow} h-9 px-4 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold whitespace-nowrap transition cursor-pointer`}
           >
             Reschedule
           </button>
@@ -232,7 +233,7 @@ export default function ServiceHistoryTab({
                 setReviewRating(5);
                 setReviewComment('');
               }}
-              className={`${grow} px-4 py-2 rounded-full border border-orange-200 text-orange-700 hover:bg-orange-50 text-xs font-semibold whitespace-nowrap transition cursor-pointer`}
+              className={`${grow} h-9 px-4 rounded-full bg-white border border-slate-300 text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.12)] hover:border-slate-400 hover:shadow-[0_2px_4px_rgba(15,23,42,0.08),0_6px_14px_-4px_rgba(15,23,42,0.18)] text-sm font-semibold whitespace-nowrap transition cursor-pointer`}
             >
               Rate
             </button>
@@ -240,7 +241,7 @@ export default function ServiceHistoryTab({
         <button
           type="button"
           onClick={() => setSelectedTicket(item)}
-          className={`${grow} px-4 py-2 rounded-full border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold whitespace-nowrap transition cursor-pointer`}
+          className={`${grow} h-9 px-4 rounded-full bg-white border border-slate-300 text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.12)] hover:border-slate-400 hover:shadow-[0_2px_4px_rgba(15,23,42,0.08),0_6px_14px_-4px_rgba(15,23,42,0.18)] text-sm font-semibold whitespace-nowrap transition cursor-pointer`}
         >
           {status.key === 'released' ? 'View slip' : 'View details'}
         </button>
@@ -258,16 +259,13 @@ export default function ServiceHistoryTab({
          ========================================================================= */}
       <div className="print:hidden space-y-3.5 sm:space-y-5 pb-24 sm:pb-8">
         {/* 1. Header Hero Card */}
-        <div id="tour-records-header" className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4 px-1.5 sm:px-1">
+        <div id="tour-records-header" className="flex flex-col lg:flex-row lg:items-end justify-between gap-3 lg:gap-4 px-1.5 sm:px-1">
           <div className="min-w-0">
-            <span className="inline-flex items-center px-3 py-1 rounded-full text-[11px] sm:text-xs font-medium bg-orange-100/70 text-orange-700">
-              Your motorcycles
-            </span>
-            <h2 className="mt-2 text-3xl sm:text-4xl lg:text-5xl font-extrabold text-slate-900 tracking-[-0.035em] leading-[1.05]">
+            <h2 className="mt-1 text-3xl sm:text-4xl lg:text-5xl font-extrabold text-slate-900 tracking-[-0.035em] leading-[1.05]">
               Service <span className="text-orange-500">history</span>
             </h2>
             <p className="mt-2 text-sm text-slate-500">
-              Every visit the workshop has completed for your motorcycles, ready to view or print.
+              All your past visits to the shop.
             </p>
           </div>
 
@@ -276,221 +274,129 @@ export default function ServiceHistoryTab({
               <button
                 type="button"
                 onClick={() => setIsRequestModalOpen(true)}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold shadow-2xs transition cursor-pointer active:scale-95"
-                title="Request official certified hardcopy with workshop dry seal and Lead Tech sign-off"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 h-10 px-3 sm:px-4 rounded-full bg-white border border-slate-300 text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.12)] hover:border-slate-400 hover:shadow-[0_2px_4px_rgba(15,23,42,0.08),0_6px_14px_-4px_rgba(15,23,42,0.18)] text-sm font-semibold whitespace-nowrap transition cursor-pointer active:scale-95"
+                title="Ask the shop for a stamped and signed copy"
               >
-                <Stamp className="w-3.5 h-3.5 text-orange-500 shrink-0" />
-                <span className="sm:hidden">Request Copy</span>
-                <span className="hidden sm:inline">Request Certified Hardcopy</span>
+                <Stamp className="hidden sm:block w-4 h-4 text-orange-500 shrink-0" />
+                Request signed copy
               </button>
 
               <button
                 type="button"
                 onClick={handlePrint}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold shadow-sm shadow-orange-500/20 transition cursor-pointer active:scale-95"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 h-10 px-4 whitespace-nowrap rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold shadow-sm shadow-orange-500/20 transition cursor-pointer active:scale-95"
                 title={
                   activeSelectedBike
-                    ? `Print official history for ${activeSelectedBike.model}`
-                    : 'Print complete fleet service history'
+                    ? `Print the list for ${activeSelectedBike.model}`
+                    : 'Print this list'
                 }
               >
-                <Printer className="w-3.5 h-3.5 shrink-0" />
+                <Printer className="w-4 h-4 shrink-0" />
                 <span>
                   {activeSelectedBike
                     ? `Print (${activeSelectedBike.plate_number})`
-                    : 'Print / PDF'}
+                    : 'Print'}
                 </span>
               </button>
             </div>
           )}
         </div>
 
-        {/* Live Hardcopy Request Status Banner (Matches MotoCare White & Neutral Design System) */}
+        {/* Signed copy request: same look as the other notices (light orange card, title, one line, white button) */}
         {latestActiveHardcopy && (
-          <div className={`${CARD} p-3.5 sm:p-4 space-y-2.5`}>
-            {/* Top Header: Title & ID on Left, Status Badge Pinned on Right */}
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div
-                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                    latestActiveHardcopy.status === 'READY_FOR_PICKUP'
-                      ? 'bg-emerald-50 text-emerald-600 border border-emerald-200'
-                      : 'bg-orange-50 text-orange-600 border border-orange-200/80'
-                  }`}
-                >
-                  {latestActiveHardcopy.status === 'READY_FOR_PICKUP' ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  ) : (
-                    <FileText className="w-4 h-4 text-orange-600" />
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <h4 className="text-xs font-bold text-slate-900 truncate">Certified Hardcopy</h4>
-                  <span className="font-mono text-[10px] font-bold text-orange-600 bg-orange-50 px-1.5 py-0.5 rounded border border-orange-200/80 inline-block mt-0.5">
-                    #{latestActiveHardcopy.id}
-                  </span>
-                </div>
-              </div>
-
-              <span
-                className={`inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] font-semibold px-2.5 py-1 rounded-full shrink-0 ${
-                  latestActiveHardcopy.status === 'READY_FOR_PICKUP'
-                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                    : 'bg-slate-100 text-slate-700 border border-slate-200/80'
-                }`}
-              >
-                {latestActiveHardcopy.status === 'READY_FOR_PICKUP' ? (
-                  <>
-                    <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                    <span>Ready for Pickup</span>
-                  </>
-                ) : (
-                  <>
-                    <span className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse" />
-                    <span>Preparing Copy</span>
-                  </>
-                )}
-              </span>
+          <div className="p-3.5 sm:p-4 bg-orange-50/50 border border-orange-200/80 rounded-2xl flex flex-col sm:flex-row sm:items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-slate-900">
+                {latestActiveHardcopy.status === 'READY_FOR_PICKUP' ? 'Your signed copy is ready' : 'Signed copy being prepared'}
+              </p>
+              <p className="text-xs text-slate-500 mt-0.5 break-words">
+                {[latestActiveHardcopy.bikeModel, latestActiveHardcopy.plateNumber].filter(Boolean).join(' · ')}
+                {latestActiveHardcopy.purpose ? ` · For ${latestActiveHardcopy.purpose}` : ''}
+                {' · '}
+                {latestActiveHardcopy.status === 'READY_FOR_PICKUP'
+                  ? 'Pick it up at the shop counter.'
+                  : "We'll let you know when it's ready."}
+              </p>
             </div>
-
-            {/* Structured 2-Column Unit & Purpose Box */}
-            <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-slate-50/70 border border-slate-100">
-              <div className="min-w-0">
-                <span className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Motorcycle Unit
-                </span>
-                <div className="text-xs font-bold text-slate-900 truncate mt-0.5">
-                  {latestActiveHardcopy.bikeModel}
-                </div>
-                <span className="text-[10px] font-mono font-medium text-slate-500 block truncate">
-                  {latestActiveHardcopy.plateNumber}
-                </span>
-              </div>
-
-              <div className="min-w-0 border-l border-slate-200/70 pl-2.5">
-                <span className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Request Purpose
-                </span>
-                <div className="text-[11px] font-semibold text-slate-800 leading-tight line-clamp-2 mt-0.5">
-                  {latestActiveHardcopy.purpose}
-                </div>
-              </div>
-            </div>
-
-            {/* Bottom Status / Claim Notice */}
-            {latestActiveHardcopy.status === 'READY_FOR_PICKUP' ? (
-              <div className="pt-0.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-[11px] text-emerald-700 font-medium">
-                  <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>Stamped & signed. Available at Santa Maria Front Desk.</span>
-                </div>
-                {onOpenHelpdesk && (
-                  <button
-                    type="button"
-                    onClick={onOpenHelpdesk}
-                    className="w-full sm:w-auto px-3.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-full text-xs font-semibold flex items-center justify-center gap-1 transition cursor-pointer"
-                  >
-                    <span>Contact Desk</span>
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="flex items-center gap-1.5 text-[11px] text-slate-500 pt-0.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                <span>Lead Technician is certifying your document. You will be notified once ready.</span>
-              </div>
+            {latestActiveHardcopy.status === 'READY_FOR_PICKUP' && onOpenHelpdesk && (
+              <button type="button" onClick={onOpenHelpdesk} className={`${BTN_SECONDARY} w-full sm:w-auto`}>
+                Message the shop
+              </button>
             )}
           </div>
         )}
 
-        {/* 2. Filters: motorcycle, status, dates and search, with one button to clear them */}
+        {/* 2. Filters: one light row (no card). Motorcycle only with 2+ motorcycles. */}
         {serviceHistory.length > 0 && (
-          <div className={`${CARD} p-3 sm:p-4 space-y-2.5`}>
-            <div className="grid grid-cols-2 lg:grid-cols-[1.3fr_1fr_1fr_1fr] gap-2">
-              <label className="col-span-2 lg:col-span-1 min-w-0">
-                <span className={filterLabel}>Motorcycle</span>
+          <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
+            {(
+              <div className="flex gap-1.5 overflow-x-auto no-scrollbar" role="group" aria-label="Status">
+                {statusChips.map((chip) => {
+                  const isOn = statusFilter === chip.key;
+                  return (
+                    <button
+                      key={chip.key}
+                      type="button"
+                      onClick={() => {
+                        setStatusFilter(chip.key);
+                        setPage(1);
+                      }}
+                      aria-pressed={isOn}
+                      className={`shrink-0 h-9 px-4 rounded-full text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
+                        isOn
+                          ? 'bg-orange-500 text-white'
+                          : chip.count === 0
+                          ? 'bg-white/60 border border-slate-200/70 text-slate-400 hover:text-slate-600'
+                          : 'bg-white border border-slate-200 text-slate-600 hover:border-orange-200 hover:text-orange-700'
+                      }`}
+                    >
+                      {chip.label} <span className={isOn ? 'text-white/70' : chip.count === 0 ? 'text-slate-300' : 'text-slate-400'}>{chip.count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <div className="flex items-center gap-2 lg:ml-auto">
+              {uniqueBikes.length > 1 && (
                 <select
                   value={selectedBikePlate}
                   onChange={(e) => {
                     setSelectedBikePlate(e.target.value);
                     setPage(1);
                   }}
-                  className={filterField}
+                  aria-label="Motorcycle"
+                  className={`${filterField} min-w-0 flex-1 lg:flex-none lg:w-52`}
                 >
-                  <option value="all">All motorcycles ({serviceHistory.length})</option>
+                  <option value="all">All motorcycles</option>
                   {uniqueBikes.map((bike) => (
                     <option key={bike.plate_number} value={bike.plate_number}>
                       {bike.model} · {bike.plate_number}
                     </option>
                   ))}
                 </select>
-              </label>
-              <label className="col-span-2 sm:col-span-1 min-w-0">
-                <span className={filterLabel}>Status</span>
-                <select
-                  value={statusFilter}
-                  onChange={(e) => {
-                    setStatusFilter(e.target.value as 'all' | HistoryStatusKey);
-                    setPage(1);
-                  }}
-                  className={filterField}
-                >
-                  <option value="all">All statuses</option>
-                  <option value="released">Released</option>
-                  <option value="missed">Missed drop-off</option>
-                  <option value="cancelled">Cancelled</option>
-                </select>
-              </label>
-              <label className="min-w-0">
-                <span className={filterLabel}>From</span>
+              )}
+              <div className="relative flex-1 lg:flex-none lg:w-72 min-w-0">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
-                  type="date"
-                  value={dateFrom}
-                  max={dateTo || undefined}
-                  onChange={(e) => {
-                    setDateFrom(e.target.value);
-                    setPage(1);
-                  }}
-                  className={filterField}
-                />
-              </label>
-              <label className="min-w-0">
-                <span className={filterLabel}>To</span>
-                <input
-                  type="date"
-                  value={dateTo}
-                  min={dateFrom || undefined}
-                  onChange={(e) => {
-                    setDateTo(e.target.value);
-                    setPage(1);
-                  }}
-                  className={filterField}
-                />
-              </label>
-            </div>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <div className="relative flex-1">
-                <input
-                  type="text"
+                  type="search"
                   value={searchQuery}
                   onChange={(e) => {
                     setSearchQuery(e.target.value);
                     setPage(1);
                   }}
-                  placeholder="Search ticket code, plate, service or mechanic"
-                  aria-label="Search service history"
-                  className="w-full bg-white border border-slate-200/80 rounded-full pl-9 sm:pl-10 pr-4 py-2 sm:py-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 transition"
+                  placeholder="Search"
+                  title="Ticket code, plate, service or mechanic"
+                  aria-label="Search by ticket code, plate, service or mechanic"
+                  className="w-full h-9 bg-white border border-slate-200 rounded-full pl-10 pr-4 text-base sm:text-sm not-italic placeholder:not-italic text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 transition"
                 />
-                <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-400 absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
               {hasFilters && (
                 <button
                   type="button"
                   onClick={clearFilters}
-                  className="px-4 py-2 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer inline-flex items-center justify-center gap-1.5"
+                  className="shrink-0 text-sm font-semibold text-orange-600 hover:text-orange-700 cursor-pointer"
                 >
-                  <X className="w-3.5 h-3.5" />
-                  Clear filters
+                  Clear
                 </button>
               )}
             </div>
@@ -597,92 +503,102 @@ export default function ServiceHistoryTab({
                 </div>
                 <h4 className="text-xs font-bold text-slate-900">Need help?</h4>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Questions about a record? Chat with the shop from your dashboard.
+                  Questions about a record? Open Messages.
                 </p>
               </div>
             </div>
           </div>
         ) : filteredHistory.length === 0 ? (
-          <div className={`${CARD} p-6 sm:p-8 text-center text-xs text-slate-500`}>
-            No services match your search or motorcycle filter.
+          <div className={`${CARD} p-6 sm:p-8 text-center text-sm text-slate-500`}>
+            Nothing matches your filters.
           </div>
         ) : (
           <>
-            {/* Phones: one card per service (no sideways scrolling) */}
-            <ul className="sm:hidden bg-white border border-slate-200/80 rounded-2xl card-elevated divide-y divide-slate-100 overflow-hidden">
+            {/* Phones and tablets: one card per service (2 per row on tablets), no sideways scrolling */}
+            <ul className="xl:hidden grid sm:grid-cols-2 gap-3">
               {pageItems.map((item) => {
                 const status = historyStatusOf(item);
                 return (
-                  <li key={item.id} className="p-4 space-y-2">
+                  <li key={item.id} className={`${CARD} p-4 flex flex-col gap-3`}>
                     <div className="flex items-start justify-between gap-3">
-                      <h4 className="font-semibold text-sm text-slate-900 leading-snug break-words">{item.service_type}</h4>
-                      <span className={`text-xs font-semibold shrink-0 ${status.tone}`}>{status.text}</span>
+                      <div className="min-w-0">
+                        <p className="text-[15px] font-bold text-slate-900 leading-snug break-words">
+                          {item.motorcycles?.model || 'Motorcycle'}
+                        </p>
+                        {item.motorcycles?.plate_number && (
+                          <p className="text-xs text-slate-500">{item.motorcycles.plate_number}</p>
+                        )}
+                      </div>
+                      <span className={`text-xs font-semibold text-right shrink-0 max-w-[45%] ${status.tone}`}>{status.text}</span>
                     </div>
-                    <p className="text-xs text-slate-500 break-words">
-                      {item.motorcycles?.model || 'Motorcycle'}
-                      {item.motorcycles?.plate_number ? (
-                        <span className="font-semibold text-slate-700"> · {item.motorcycles.plate_number}</span>
-                      ) : null}
-                    </p>
-                    <p className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span>{formatHistoryDate(item)}</span>
-                      <span aria-hidden="true" className="text-slate-300">·</span>
-                      <CopyTicketCode code={item.ticket_code} />
-                      {item.assigned_mechanic && (
-                        <>
-                          <span aria-hidden="true" className="text-slate-300">·</span>
-                          <span>{item.assigned_mechanic}</span>
-                        </>
-                      )}
-                    </p>
-                    <div className="flex items-center gap-2 pt-1">{renderActions(item, true)}</div>
+                    <div className="space-y-1">
+                      <p className="text-sm text-slate-800 break-words">{item.service_type}</p>
+                      <p className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span>{formatHistoryDate(item)}</span>
+                        <span aria-hidden="true" className="text-slate-300">·</span>
+                        <CopyTicketCode code={item.ticket_code} />
+                        {item.assigned_mechanic && (
+                          <>
+                            <span aria-hidden="true" className="text-slate-300">·</span>
+                            <span>{item.assigned_mechanic}</span>
+                          </>
+                        )}
+                      </p>
+                    </div>
+                    <div className="mt-auto flex items-center gap-2">{renderActions(item, true)}</div>
                   </li>
                 );
               })}
             </ul>
 
+            {/* Wide screens: a table */}
             {/* Tablets and computers: a table */}
-            <div className="hidden sm:block bg-white border border-slate-200/80 rounded-[1.75rem] card-elevated overflow-hidden">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
+            <div className="hidden xl:block bg-white border border-slate-200/80 rounded-[1.75rem] card-elevated overflow-hidden">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-slate-100 text-xs text-slate-500">
                   <tr>
-                    <th scope="col" className="px-5 py-3 font-semibold">Date</th>
-                    <th scope="col" className="px-3 py-3 font-semibold">Ticket code</th>
-                    <th scope="col" className="px-3 py-3 font-semibold">Motorcycle</th>
-                    <th scope="col" className="px-3 py-3 font-semibold">Services</th>
-                    <th scope="col" className="px-3 py-3 font-semibold hidden lg:table-cell">Mechanic</th>
-                    <th scope="col" className="px-3 py-3 font-semibold">Status</th>
-                    <th scope="col" className="px-5 py-3 font-semibold text-right">Actions</th>
+                    <th scope="col" className="px-5 py-3.5 font-medium">Date</th>
+                    <th scope="col" className="px-3 py-3.5 font-medium">Motorcycle</th>
+                    <th scope="col" className="px-3 py-3.5 font-medium">Service</th>
+                    {showMechanic && <th scope="col" className="px-3 py-3.5 font-medium hidden lg:table-cell">Mechanic</th>}
+                    <th scope="col" className="px-3 py-3.5 font-medium">Status</th>
+                    <th scope="col" className="px-5 py-3.5"><span className="sr-only">Actions</span></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {pageItems.map((item) => {
                     const status = historyStatusOf(item);
                     return (
-                      <tr key={item.id} className="align-top hover:bg-slate-50/60">
-                        <td className="px-5 py-3.5 whitespace-nowrap text-slate-700">{formatHistoryDate(item)}</td>
-                        <td className="px-3 py-3.5 whitespace-nowrap">
-                          <CopyTicketCode code={item.ticket_code} />
-                        </td>
-                        <td className="px-3 py-3.5 min-w-[8rem]">
-                          <span className="block font-semibold text-slate-800">{item.motorcycles?.plate_number || '—'}</span>
-                          <span className="block text-slate-500">{item.motorcycles?.model || 'Motorcycle'}</span>
-                        </td>
-                        <td className="px-3 py-3.5 text-slate-800 min-w-[9rem] break-words">{item.service_type}</td>
-                        <td className="px-3 py-3.5 hidden lg:table-cell text-slate-700">
-                          {item.assigned_mechanic ? (
-                            <span className="inline-flex items-center gap-1.5">
-                              {mechanicPhotos.get(item.id) && (
-                                <MechanicAvatar name={item.assigned_mechanic} photoUrl={mechanicPhotos.get(item.id)} size={20} />
-                              )}
-                              {item.assigned_mechanic}
-                            </span>
-                          ) : (
-                            '—'
+                      <tr key={item.id} className="hover:bg-slate-50/60 transition-colors">
+                        <td className="px-5 py-4 whitespace-nowrap text-slate-700">{formatHistoryDate(item)}</td>
+                        <td className="px-3 py-4 min-w-[9rem]">
+                          <span className="block font-semibold text-slate-900">{item.motorcycles?.model || 'Motorcycle'}</span>
+                          {item.motorcycles?.plate_number && (
+                            <span className="block text-xs text-slate-500">{item.motorcycles.plate_number}</span>
                           )}
                         </td>
-                        <td className={`px-3 py-3.5 whitespace-nowrap font-semibold ${status.tone}`}>{status.text}</td>
-                        <td className="px-5 py-3">
+                        <td className="px-3 py-4 min-w-[10rem]">
+                          <span className="block text-slate-800 break-words">{item.service_type}</span>
+                          <span className="block text-xs text-slate-500 mt-0.5">
+                            <CopyTicketCode code={item.ticket_code} />
+                          </span>
+                        </td>
+                        {showMechanic && (
+                          <td className="px-3 py-4 hidden lg:table-cell text-slate-700">
+                            {item.assigned_mechanic ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                {mechanicPhotos.get(item.id) && (
+                                  <MechanicAvatar name={item.assigned_mechanic} photoUrl={mechanicPhotos.get(item.id)} size={20} />
+                                )}
+                                {item.assigned_mechanic}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </td>
+                        )}
+                        <td className={`px-3 py-4 whitespace-nowrap font-semibold ${status.tone}`}>{status.text}</td>
+                        <td className="px-5 py-4">
                           <div className="flex items-center justify-end gap-2">{renderActions(item, false)}</div>
                         </td>
                       </tr>
@@ -692,6 +608,8 @@ export default function ServiceHistoryTab({
               </table>
             </div>
 
+            {/* Only with 2+ pages: "All 1" above already says how many there are */}
+            {totalPages > 1 && (
             <Pagination
               className="px-1"
               firstIndex={firstIndex}
@@ -702,6 +620,7 @@ export default function ServiceHistoryTab({
               onPage={setPage}
               noun="services"
             />
+            )}
           </>
         )}
       </div>
@@ -827,7 +746,8 @@ export default function ServiceHistoryTab({
                         : `Finished on ${when}.`}
                       {cancelled && selectedTicket.cancellation_reason && (
                         <span className="block mt-1">
-                          <span className="font-semibold text-slate-800">Reason:</span> {selectedTicket.cancellation_reason}
+                          <span className="font-semibold text-slate-800">Reason:</span>{' '}
+                          {selectedTicket.cancellation_reason.replace(/^Cancelled by customer:\s*/, '')}
                         </span>
                       )}
                     </p>
@@ -944,8 +864,8 @@ export default function ServiceHistoryTab({
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Rate Workshop Service</h3>
-                  <p className="text-[10px] text-slate-400 font-mono">
-                    #{ratingTargetTicket.ticket_code} • {ratingTargetTicket.motorcycles?.model || 'Motorcycle'}
+                  <p className="text-xs text-slate-500">
+                    {ratingTargetTicket.motorcycles?.model || 'Motorcycle'} · {ratingTargetTicket.ticket_code}
                   </p>
                 </div>
               </div>

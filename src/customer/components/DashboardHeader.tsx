@@ -1,7 +1,10 @@
 import { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Menu,
   Bell,
+  ChevronRight,
   Wrench,
   ShieldCheck,
   CheckCircle2,
@@ -9,27 +12,37 @@ import {
   Stamp,
   FileText,
   BookOpen,
-  CheckCheck,
   Moon,
   Sun,
-  CalendarClock
+  CalendarClock,
+  X,
 } from '../../components/icons';
 import type { ThemePreference } from '../../utils/theme';
 import { TabType, ServiceTicket } from '../../types/dashboard';
 import { HardcopyRequest } from '../../lib/hardcopyService';
 import MotoCareLogo from '../../components/brand/MotoCareLogo';
-import { buildRiderNotifications, RiderNotificationKind } from '../riderNotifications';
+import { buildRiderNotifications, RiderNotification, RiderNotificationKind } from '../riderNotifications';
 
-/** Icon and color per kind of update; "highlight" marks the ones the rider should act on */
-const NOTIFICATION_LOOK: Record<RiderNotificationKind, { icon: typeof Bell; color: string; highlight: boolean }> = {
-  waiting: { icon: Clock, color: 'text-amber-700 bg-amber-100', highlight: false },
-  booked: { icon: CalendarClock, color: 'text-orange-600 bg-orange-50', highlight: false },
-  in_shop: { icon: Wrench, color: 'text-orange-600 bg-orange-50', highlight: false },
-  ready: { icon: CheckCircle2, color: 'text-emerald-700 bg-emerald-100', highlight: true },
-  hardcopy: { icon: FileText, color: 'text-amber-700 bg-amber-100', highlight: false },
-  hardcopy_ready: { icon: Stamp, color: 'text-emerald-700 bg-emerald-100', highlight: true },
-  done: { icon: ShieldCheck, color: 'text-blue-600 bg-blue-50', highlight: false },
+/** Icon and color per kind of update */
+const NOTIFICATION_LOOK: Record<RiderNotificationKind, { icon: typeof Bell; color: string }> = {
+  // Orange = something for the rider to do or see now; grey = for the record
+  waiting: { icon: Clock, color: 'text-slate-500 bg-slate-100' },
+  booked: { icon: CalendarClock, color: 'text-orange-600 bg-orange-100' },
+  in_shop: { icon: Wrench, color: 'text-orange-600 bg-orange-100' },
+  ready: { icon: CheckCircle2, color: 'text-orange-600 bg-orange-100' },
+  hardcopy: { icon: FileText, color: 'text-slate-500 bg-slate-100' },
+  hardcopy_ready: { icon: Stamp, color: 'text-orange-600 bg-orange-100' },
+  done: { icon: ShieldCheck, color: 'text-slate-500 bg-slate-100' },
 };
+
+/**
+ * Which updates pop up at the top of the screen.
+ * On sign-in only the most important unread one shows (in this order); a booking the rider
+ * just sent ("waiting") never pops up, since they already saw it go through.
+ */
+const POPUP_ON_SIGN_IN: RiderNotificationKind[] = ['ready', 'hardcopy_ready', 'booked', 'in_shop'];
+const POPUP_WHEN_NEW: RiderNotificationKind[] = ['ready', 'hardcopy_ready', 'booked', 'in_shop', 'hardcopy', 'done'];
+const POPUP_SECONDS = 7;
 
 interface DashboardHeaderProps {
   userId?: string | null;
@@ -61,6 +74,8 @@ export default function DashboardHeader({
   isSidebarCollapsed = false,
 }: DashboardHeaderProps) {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  // Phones: where the bell is, so the list drops down right under it (with a small pointer to the bell)
+  const [bellSpot, setBellSpot] = useState<{ top: number; pointerRight: number } | null>(null);
 
   // Persistent read tracking keyed by authenticated user ID
   const storageKey = userId ? `motocare_read_notifs_${userId}` : 'motocare_read_notifs_guest';
@@ -86,11 +101,26 @@ export default function DashboardHeader({
   }
 
   const notifRef = useRef<HTMLDivElement>(null);
+  // Phones: the list is a bottom sheet outside the header, so taps inside it count as inside too
+  const sheetRef = useRef<HTMLDivElement>(null);
+
+  // Updates already shown as a popup in this browser tab (so a refresh does not repeat them)
+  const popupKey = `motocare_popup_seen_${userId ?? 'guest'}`;
+  const [popupSeen, setPopupSeen] = useState<string[] | null>(() => {
+    try {
+      const saved = sessionStorage.getItem(popupKey);
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [popup, setPopup] = useState<{ id: string; more: number } | null>(null);
 
   // Close dropdowns on outside click
   useEffect(() => {
     function handleClickOutside(event: MouseEvent | TouchEvent) {
-      if (notifRef.current && !notifRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (notifRef.current && !notifRef.current.contains(target) && !sheetRef.current?.contains(target)) {
         setIsNotificationsOpen(false);
       }
     }
@@ -108,6 +138,39 @@ export default function DashboardHeader({
   // Calculate unread count strictly based on persistent read notification IDs
   const unreadCount = notificationsList.filter((notif) => !readNotifIds.includes(notif.id)).length;
   const hasUnreadNotifications = unreadCount > 0;
+  const newList = notificationsList.filter((n) => !readNotifIds.includes(n.id));
+  const earlierList = notificationsList.filter((n) => readNotifIds.includes(n.id));
+
+  // Pop up new updates at the top of the screen (worked out while rendering, like the read state above)
+  const unseen = notificationsList.filter((n) => !popupSeen?.includes(n.id));
+  if (unseen.length > 0) {
+    const firstBatch = popupSeen === null; // the rider just signed in or opened the app
+    const candidates = unseen
+      .filter((n) => !readNotifIds.includes(n.id))
+      .filter((n) => (firstBatch ? POPUP_ON_SIGN_IN : POPUP_WHEN_NEW).includes(n.kind));
+    if (firstBatch) {
+      candidates.sort((x, y) => POPUP_ON_SIGN_IN.indexOf(x.kind) - POPUP_ON_SIGN_IN.indexOf(y.kind));
+    }
+    setPopupSeen([...(popupSeen ?? []), ...unseen.map((n) => n.id)]);
+    if (candidates.length > 0) setPopup({ id: candidates[0].id, more: firstBatch ? 0 : candidates.length - 1 });
+  }
+  const popupNotif = popup ? notificationsList.find((n) => n.id === popup.id) ?? null : null;
+
+  useEffect(() => {
+    if (!popupSeen) return;
+    try {
+      sessionStorage.setItem(popupKey, JSON.stringify(popupSeen.slice(-100)));
+    } catch {
+      // ignore
+    }
+  }, [popupKey, popupSeen]);
+
+  // The popup closes by itself after a few seconds
+  useEffect(() => {
+    if (!popup) return;
+    const timer = setTimeout(() => setPopup(null), POPUP_SECONDS * 1000);
+    return () => clearTimeout(timer);
+  }, [popup]);
 
   const handleMarkAllAsRead = () => {
     const allIds = notificationsList.map((n) => n.id);
@@ -120,7 +183,8 @@ export default function DashboardHeader({
     }
   };
 
-  const handleNotificationClick = (notif: typeof notificationsList[0]) => {
+  const handleNotificationClick = (notif: RiderNotification) => {
+    setPopup(null);
     if (!readNotifIds.includes(notif.id)) {
       const merged = Array.from(new Set([...readNotifIds, notif.id]));
       setReadNotifIds(merged);
@@ -135,6 +199,41 @@ export default function DashboardHeader({
       setIsNotificationsOpen(false);
     }
   };
+
+  // Title, Mark all as read, and the list (shared by the phone sheet and the desktop dropdown)
+  const notificationsPanel = (
+    <>
+      <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-3 border-b border-slate-100 shrink-0">
+        <div className="flex items-center gap-1 min-w-0">
+          <h4 className="text-base font-bold text-slate-900">Notifications</h4>
+        </div>
+        <div className="flex items-center gap-1">
+          {hasUnreadNotifications && (
+            <button
+              type="button"
+              onClick={handleMarkAllAsRead}
+              className="text-sm font-semibold text-orange-600 hover:text-orange-700 px-2 py-1 rounded-lg cursor-pointer"
+            >
+              Mark all as read
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-2">
+        {notificationsList.length === 0 && (
+          <div className="py-10 text-center space-y-1">
+            <p className="text-sm font-semibold text-slate-700">No updates yet</p>
+            <p className="text-sm text-slate-500">Updates about your bookings will show here.</p>
+          </div>
+        )}
+        {newList.length > 0 && <NotificationGroup label="New" items={newList} unread onPick={handleNotificationClick} />}
+        {earlierList.length > 0 && (
+          <NotificationGroup label="Earlier" items={earlierList} unread={false} onPick={handleNotificationClick} />
+        )}
+      </div>
+    </>
+  );
 
   return (
     <header
@@ -221,105 +320,216 @@ export default function DashboardHeader({
             </button>
           )}
 
-          {/* Functional Notification Dropdown */}
+          {/* Notifications: the bell and its list */}
           <div className="relative" ref={notifRef}>
             <button
               type="button"
-              onClick={() => setIsNotificationsOpen((prev) => !prev)}
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                setBellSpot({ top: rect.bottom + 10, pointerRight: window.innerWidth - rect.right + rect.width / 2 - 7 });
+                setIsNotificationsOpen((prev) => !prev);
+              }}
               className="w-9 h-9 rounded-full bg-slate-50 hover:bg-slate-100 border border-slate-200/80 text-slate-600 hover:text-slate-900 flex items-center justify-center transition cursor-pointer relative"
               title="Notifications"
+              aria-label={hasUnreadNotifications ? `Notifications, ${unreadCount} new` : 'Notifications'}
             >
               <Bell className="w-4 h-4" />
               {hasUnreadNotifications && (
-                <span className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full bg-orange-500 border-2 border-white animate-pulse" />
+                <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 inline-flex items-center justify-center rounded-full bg-orange-500 text-white text-[10px] font-bold leading-none tabular-nums ring-2 ring-white pointer-events-none">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
               )}
             </button>
 
-            {/* Notification Popover Dropdown */}
             {isNotificationsOpen && (
               <>
-                {/* Mobile Backdrop (Transparent click-catcher, does not darken top header) */}
-                <div
-                  className="fixed inset-0 z-40 sm:hidden"
-                  onClick={() => setIsNotificationsOpen(false)}
-                />
-                <div className="fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 w-auto sm:w-96 max-h-[82vh] flex flex-col bg-white border border-slate-200/90 rounded-2xl sm:rounded-[1.75rem] shadow-2xl sm:shadow-xl z-50 p-4 space-y-3 animate-in fade-in zoom-in-95 duration-150">
-                  <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                    <div className="flex items-center gap-1.5">
-                      <h4 className="text-xs font-bold text-slate-900">Notifications</h4>
-                      {hasUnreadNotifications ? (
-                        <span className="px-1.5 py-0.5 rounded-full bg-orange-100 text-orange-700 text-[10px] font-bold">
-                          {unreadCount} New
-                        </span>
-                      ) : (
-                        <span className="text-[10px] text-slate-400 font-medium flex items-center gap-1">
-                          <CheckCheck className="w-3 h-3 text-emerald-500" /> All caught up
-                        </span>
-                      )}
-                    </div>
-                    {hasUnreadNotifications && (
-                      <button
-                        type="button"
-                        onClick={handleMarkAllAsRead}
-                        className="text-xs font-semibold text-orange-600 hover:text-orange-700 cursor-pointer transition active:scale-95 py-1.5"
+                {/* Bigger screens: a dropdown under the bell */}
+                <div className="hidden sm:flex absolute right-0 top-full mt-2 w-[400px] max-h-[85dvh] flex-col bg-white border border-slate-200/90 rounded-3xl shadow-2xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
+                  {notificationsPanel}
+                </div>
+                {/* Phones: drops down from the bell; the page behind is blurred. Tap outside to close. */}
+                {createPortal(
+                  // The whole layer counts as "inside", so a tap on the blurred page closes it once
+                  // (and doesn't fall through to the bell and open it again)
+                  <div ref={sheetRef} className="sm:hidden fixed inset-0 z-50">
+                    <div
+                      className="absolute inset-0 bg-black/15 backdrop-blur-[1.5px] animate-in fade-in duration-150"
+                      onClick={() => setIsNotificationsOpen(false)}
+                      aria-hidden="true"
+                    />
+                    <div
+                      style={{ top: bellSpot?.top ?? 72 }}
+                      className="absolute inset-x-3 origin-top-right animate-in fade-in zoom-in-95 slide-in-from-top-2 duration-150"
+                      role="dialog"
+                      aria-label="Notifications"
+                    >
+                      {/* Small pointer up to the bell */}
+                      <span
+                        aria-hidden="true"
+                        style={{ right: Math.max(12, (bellSpot?.pointerRight ?? 24) - 12) }}
+                        className="absolute -top-1.5 w-3.5 h-3.5 rotate-45 bg-white border-l border-t border-slate-200/90"
+                      />
+                      <div
+                        style={{ maxHeight: `calc(100dvh - ${(bellSpot?.top ?? 72) + 16}px)` }}
+                        className="relative flex flex-col bg-white border border-slate-200/90 rounded-3xl shadow-[0_12px_40px_-8px_rgba(0,0,0,0.25)] overflow-hidden"
                       >
-                        Mark all as read
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                    {notificationsList.length === 0 && (
-                      <p className="py-6 text-center text-xs text-slate-500">No updates yet. Book a service to see it here.</p>
-                    )}
-                    {notificationsList.map((notif) => {
-                      const { icon: Icon, color, highlight } = NOTIFICATION_LOOK[notif.kind];
-                      const isUnread = !readNotifIds.includes(notif.id);
-                      return (
-                        <div
-                          key={notif.id}
-                          onClick={() => handleNotificationClick(notif)}
-                          className={`p-3 rounded-2xl border transition text-xs space-y-1 cursor-pointer ${
-                            isUnread
-                              ? highlight
-                                ? 'bg-emerald-50/70 border-emerald-300 shadow-2xs'
-                                : 'bg-white border-orange-200 shadow-2xs hover:border-orange-300'
-                              : 'bg-slate-50/50 border-slate-100/90 text-slate-500 opacity-75 hover:opacity-100 hover:bg-slate-50'
-                          }`}
-                        >
-                          <div className="flex items-start gap-2.5">
-                            <div className={`p-1.5 rounded-xl ${color} shrink-0 mt-0.5`}>
-                              <Icon className="w-4 h-4" />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className={`block truncate ${isUnread ? 'font-bold text-slate-900' : 'font-semibold text-slate-700'}`}>
-                                  {notif.title}
-                                </span>
-                                {isUnread && (
-                                  <span className="w-2 h-2 rounded-full bg-orange-500 shrink-0" title="Unread" />
-                                )}
-                              </div>
-                              <p className="text-xs text-slate-600 leading-snug mt-0.5">
-                                {notif.desc}
-                              </p>
-                              <span className="text-[11px] text-slate-400 block mt-1">
-                                {notif.meta}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-              </div>
-            </>
-          )}
-        </div>
+                        {notificationsPanel}
+                      </div>
+                    </div>
+                  </div>,
+                  document.body
+                )}
+              </>
+            )}
+          </div>
 
         </div>
       </div>
       </div>
+
+      {createPortal(
+        <NotificationPopup
+          notif={popupNotif}
+          more={popup?.more ?? 0}
+          onOpen={handleNotificationClick}
+          onShowAll={() => {
+            setPopup(null);
+            setIsNotificationsOpen(true);
+          }}
+          onClose={() => setPopup(null)}
+        />,
+        document.body
+      )}
     </header>
+  );
+}
+
+/** One section of the list ("New" or "Earlier") */
+function NotificationGroup({
+  label,
+  items,
+  unread,
+  onPick,
+}: {
+  label: string;
+  items: RiderNotification[];
+  unread: boolean;
+  onPick: (notif: RiderNotification) => void;
+}) {
+  return (
+    <div className="pb-1">
+      <p className="px-2.5 pt-2 pb-1.5 text-base sm:text-sm font-bold text-slate-900">{label}</p>
+      <ul className="space-y-0.5">
+        {items.map((notif) => {
+          const { icon: Icon, color } = NOTIFICATION_LOOK[notif.kind];
+          return (
+            <li key={notif.id}>
+              <button
+                type="button"
+                onClick={() => onPick(notif)}
+                className={`w-full text-left flex items-center gap-3 px-2.5 py-2.5 rounded-xl transition cursor-pointer ${
+                  unread ? 'bg-orange-50/70 hover:bg-orange-50' : 'hover:bg-slate-50'
+                }`}
+              >
+                <span className={`w-12 h-12 rounded-full ${color} flex items-center justify-center shrink-0`}>
+                  <Icon className="w-5 h-5" />
+                </span>
+                <span className="flex-1 min-w-0">
+                  <span className="block text-[15px] sm:text-sm leading-snug text-slate-700">
+                    <span className={unread ? 'font-bold text-slate-900' : 'font-semibold text-slate-900'}>{notif.title}</span>
+                    {' · '}
+                    {notif.desc}
+                  </span>
+                  <span className={`block text-xs mt-1 ${unread ? 'text-orange-600 font-semibold' : 'text-slate-400'}`}>
+                    {notif.meta}
+                  </span>
+                </span>
+                {unread && <span className="w-3 h-3 rounded-full bg-orange-500 shrink-0" aria-label="New" />}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** A new update slides down from the top, like a phone notification. Swipe it up or tap X to close. */
+function NotificationPopup({
+  notif,
+  more,
+  onOpen,
+  onShowAll,
+  onClose,
+}: {
+  notif: RiderNotification | null;
+  more: number;
+  onOpen: (notif: RiderNotification) => void;
+  onShowAll: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <AnimatePresence>
+      {notif && (
+        <motion.div
+          key={notif.id}
+          role="status"
+          aria-live="polite"
+          initial={{ y: -120, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          exit={{ y: -120, opacity: 0 }}
+          transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+          drag="y"
+          dragConstraints={{ top: 0, bottom: 0 }}
+          dragElastic={{ top: 0.6, bottom: 0.1 }}
+          onDragEnd={(_, info) => {
+            if (info.offset.y < -40 || info.velocity.y < -400) onClose();
+          }}
+          className="fixed z-[60] top-3 inset-x-3 sm:inset-x-auto sm:right-6 sm:top-5 sm:w-[380px] print:hidden"
+        >
+          <div className="bg-white border border-slate-200/90 rounded-2xl shadow-2xl p-3.5 flex items-start gap-3">
+            <button
+              type="button"
+              onClick={() => onOpen(notif)}
+              className="flex-1 min-w-0 flex items-start gap-3 text-left cursor-pointer"
+            >
+              <span className={`w-10 h-10 rounded-xl ${NOTIFICATION_LOOK[notif.kind].color} flex items-center justify-center shrink-0`}>
+                {(() => {
+                  const Icon = NOTIFICATION_LOOK[notif.kind].icon;
+                  return <Icon className="w-5 h-5" />;
+                })()}
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-bold text-slate-900 leading-snug">{notif.title}</span>
+                <span className="block text-[13px] text-slate-600 leading-snug mt-0.5 line-clamp-2">{notif.desc}</span>
+                <span className="mt-2 inline-flex items-center gap-0.5 text-xs font-semibold text-orange-600 hover:text-orange-700">
+                  {notif.targetTab === 'history' ? 'Open Service History' : 'Open Dashboard'}
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </span>
+              </span>
+            </button>
+            <div className="flex flex-col items-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-7 h-7 -mt-1 -mr-1 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+              {more > 0 && (
+                <button
+                  type="button"
+                  onClick={onShowAll}
+                  className="text-xs font-semibold text-slate-500 hover:text-orange-600 cursor-pointer whitespace-nowrap"
+                >
+                  +{more} more
+                </button>
+              )}
+            </div>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

@@ -8,16 +8,15 @@ import {
   Plus,
   Clock,
   Bike,
-  XCircle,
   X,
   Star,
   Loader2,
   MapPin,
   Navigation,
   Phone,
-  Info,
+  ChevronRight,
 } from '../../components/icons';
-import BookingRulesModal from '../modals/BookingRulesModal';
+import { BTN_SECONDARY } from '../../components/ui/buttonStyles';
 import { useShopInfo } from '../../utils/shopInfo';
 import MechanicAvatar from '../../components/MechanicAvatar';
 import CopyTicketCode from '../../components/CopyTicketCode';
@@ -25,18 +24,17 @@ import { mechanicPhotoKey, useMyMechanicPhotos } from '../../lib/mechanicPhotos'
 import { getTicketDisplayDate } from '../../utils/ticketDates';
 import { parseTicketNotes } from '../../utils/ticketNotesParser';
 import { bikeStateOf, todayKey } from '../../utils/riderBookingState';
-import { formatPauseDate, MISSED_POLICY, MISSED_POLICY_TEXT, MissedSummary } from '../../lib/missedPolicy';
+import { formatPauseDate, MISSED_POLICY, MissedSummary } from '../../lib/missedPolicy';
 import {
   getNextService,
   formatServiceDate,
   describeDaysLeft,
   nextServiceShort,
-  NEXT_SERVICE_BADGE,
   PMS_INTERVAL_MONTHS,
   suggestBikeToBook,
 } from '../../utils/serviceSchedule';
 import { CARD } from '../ui';
-import { formatDayDate, formatShortDate, formatArrivalWindow } from '../../utils/dates';
+import { formatDayDate, formatArrivalWindow } from '../../utils/dates';
 import { RIDER_STAGES, riderStageName } from '../../utils/serviceStages';
 
 /** A missed drop-off stays on the dashboard this many days */
@@ -95,11 +93,11 @@ export default function OverviewTab({
   const activeMechanicPhoto = activeTicket ? mechanicPhotos.get(activeTicket.id) ?? null : null;
 
   // The motorcycle suggested after login: not in the shop, maintenance due soonest
-  const { primaryBike, otherBikeToBook } = useMemo(() => {
+  const { primaryBike } = useMemo(() => {
     const busy = new Set(activeTickets.map((t) => t.motorcycle_id).filter((id): id is string => Boolean(id)));
     const suggested = suggestBikeToBook(motorcycles, serviceHistory, busy);
     // While one motorcycle is in the shop, another one that is free can still be booked
-    return { primaryBike: suggested, otherBikeToBook: suggested && !busy.has(suggested.id) ? suggested : null };
+    return { primaryBike: suggested };
   }, [motorcycles, serviceHistory, activeTickets]);
 
   // Exact booked motorcycle details
@@ -111,36 +109,8 @@ export default function OverviewTab({
     (activeTicket?.motorcycle_id && motorcycles.find((b) => b.id === activeTicket.motorcycle_id)) || primaryBike;
   const primaryNextService = primaryBike ? getNextService(primaryBike, serviceHistory) : null;
 
-  // "Your motorcycle" card: one plain line about where the motorcycle is
+  // Where the motorcycle is: waiting, booked, in the shop, or ready
   const bikeState = bikeStateOf(activeTicket);
-  const bikeStatus = (() => {
-    const arrival = activeTicket ? parseTicketNotes(activeTicket.notes).arrivalWindow : '';
-    const day = formatDropoffDay(activeTicket?.dropoff_date);
-    const dropoff = [day ? day.charAt(0).toUpperCase() + day.slice(1) : '', arrival ? formatArrivalWindow(arrival) : '']
-      .filter(Boolean)
-      .join(', ');
-    const service = activeTicket?.service_type || '—';
-    switch (bikeState) {
-      case 'waiting':
-        return { label: 'Waiting for approval', tone: 'text-slate-700', secondLabel: 'Drop-off', secondValue: dropoff || '—' };
-      case 'booked':
-        return { label: 'Booked', tone: 'text-orange-600', secondLabel: 'Drop-off', secondValue: dropoff || '—' };
-      case 'in_shop':
-        return { label: 'Being repaired', tone: 'text-orange-600', secondLabel: 'Service', secondValue: service };
-      case 'ready':
-        return { label: 'Ready for pickup', tone: 'text-emerald-600', secondLabel: 'Service', secondValue: service };
-      default:
-        return { label: 'Not in the shop', tone: 'text-slate-700', secondLabel: '', secondValue: '' };
-    }
-  })();
-
-  // Most recent finished job, for the "Last service" line
-  const lastServiceLabel = (() => {
-    const done = (serviceHistory || []).filter((t) => t.status === 'COMPLETED');
-    if (done.length === 0) return 'None yet';
-    const latest = done.reduce((a, b) => (getTicketDisplayDate(b) > getTicketDisplayDate(a) ? b : a));
-    return formatShortDate(getTicketDisplayDate(latest));
-  })();
 
   const isReady = activeTicket?.status === 'READY_FOR_PICKUP';
   const isPending =
@@ -165,8 +135,11 @@ export default function OverviewTab({
     : 0;
   const inspectKey = `${activeTicketId ?? ''}:${activeStageForInspect}`;
   const [lastInspectKey, setLastInspectKey] = useState(inspectKey);
+  // Whether the rider tapped a step (before that, a motorcycle not in the shop shows a hint instead)
+  const [stepTapped, setStepTapped] = useState(false);
   if (inspectKey !== lastInspectKey) {
     setLastInspectKey(inspectKey);
+    setStepTapped(false);
     if (activeTicketId) setInspectedStageStep(activeStageForInspect > 0 ? activeStageForInspect : 1);
   }
 
@@ -207,7 +180,6 @@ export default function OverviewTab({
     );
   }, [serviceHistory, activeTickets, dismissedMissed, missedCutoff]);
 
-  const [showRules, setShowRules] = useState(false);
   const [reviewRating, setReviewRating] = useState<number>(5);
   const [hoverRating, setHoverRating] = useState<number>(0);
   const [reviewComment, setReviewComment] = useState<string>('');
@@ -257,109 +229,98 @@ export default function OverviewTab({
 
   const inspectedStage = stages.find((s) => s.step === inspectedStageStep) || stages[0];
 
-  // "What's next": one plain sentence about what the rider should do or expect now
-  // (The Book Service button for the suggested motorcycle is in the "Your motorcycle" card below.)
-  const whatsNext: { title: string; detail: string; tone: string } = (() => {
+  // "What's next": the status, a short title, and one short line (details are in the cards below)
+  // Shown only when there is something to tell (no card for "no booking": the menu has Book Service)
+  const whatsNext: { status: string; statusTone: string; title: string; detail: string } | null = (() => {
     if (activeTicket) {
-      const plate = activeBikePlate !== '—' ? activeBikePlate : activeBikeModel;
+      const day = formatDropoffDay(activeTicket.dropoff_date);
+      const arrival = parseTicketNotes(activeTicket.notes).arrivalWindow;
+      const when = [day, arrival ? formatArrivalWindow(arrival) : ''].filter(Boolean).join(', ');
       switch (bikeState) {
         case 'waiting':
           return {
-            title: 'Wait for the shop to accept your booking',
-            detail: `${plate} · drop-off ${bikeStatus.secondValue}. We'll email you once it's accepted.`,
-            tone: 'text-slate-900',
+            status: 'Waiting for approval',
+            statusTone: 'bg-slate-100 text-slate-700',
+            title: when ? `Drop-off ${when.startsWith('today') ? '' : 'on '}${when}` : '',
+            detail: "We'll email you once it's accepted.",
           };
         case 'booked':
           return {
-            title: `Bring your motorcycle on ${bikeStatus.secondValue}`,
-            detail: `${plate} · show your ticket code ${activeTicket.ticket_code} at the counter.`,
-            tone: 'text-orange-600',
+            status: 'Accepted',
+            statusTone: 'bg-orange-100 text-orange-800',
+            title: when ? `Bring it in ${when.startsWith('today') ? '' : 'on '}${when}` : 'Bring it in',
+            detail: 'Show your ticket code at the counter.',
           };
         case 'ready':
           return {
-            title: 'Your motorcycle is ready for pickup',
-            detail: `${plate} · pay at the counter when you pick it up.`,
-            tone: 'text-emerald-600',
+            status: 'Ready for pickup',
+            statusTone: 'bg-orange-100 text-orange-800',
+            title: 'Come pick it up',
+            detail: 'Pay cash at the counter.',
           };
         default: {
           const stage = stages.find((st) => st.step === activeTicket.stage);
           return {
-            title: stage ? `Step ${stage.step} of 5: ${stage.name}` : 'Your motorcycle is in the shop',
-            detail: `${plate} · ${stage ? stage.summary + '. ' : ''}We'll tell you when it's ready for pickup.`,
-            tone: 'text-orange-600',
+            status: 'In the shop',
+            statusTone: 'bg-orange-100 text-orange-800',
+            title: stage ? `${stage.name} · step ${stage.step} of 5` : '',
+            detail: "We'll tell you when it's ready.",
           };
         }
       }
     }
     if (primaryBike && primaryNextService && (primaryNextService.status === 'OVERDUE' || primaryNextService.status === 'DUE_SOON')) {
+      const overdue = primaryNextService.status === 'OVERDUE';
+      const left = primaryNextService.daysLeft ?? 0;
       return {
-        title: `Maintenance due for ${primaryBike.plate_number}`,
-        detail: `${primaryBike.model} · due ${describeDaysLeft(primaryNextService.daysLeft ?? 0)}. Book a check-up to keep it running well.`,
-        tone: primaryNextService.status === 'OVERDUE' ? 'text-rose-600' : 'text-amber-700',
+        status: overdue ? 'Check-up overdue' : 'Check-up soon',
+        statusTone: 'bg-orange-100 text-orange-800',
+        title: primaryBike.model,
+        detail: overdue
+          ? `${Math.abs(left)} day${Math.abs(left) === 1 ? '' : 's'} late.`
+          : left === 0
+          ? 'Today.'
+          : `In ${left} day${left === 1 ? '' : 's'}.`,
       };
     }
-    return {
-      title: 'No booking right now',
-      detail: primaryBike
-        ? `Book a service anytime. ${primaryBike.plate_number} is due for maintenance ${primaryNextService?.dueDate ? 'on ' + formatServiceDate(primaryNextService.dueDate) : 'after its first service'}.`
-        : 'Add your motorcycle, then book your first service.',
-      tone: 'text-slate-900',
-    };
+    return null;
   })();
 
   return (
     <div className="space-y-6 pb-8">
-      {/* 1. Header Greeting & Action Row */}
-      <div className="flex flex-row items-center sm:items-end justify-between gap-3 px-1 pt-1 sm:pt-2">
-        <div className="min-w-0">
-          {/* Phones: the name drops to its own line, so nothing gets cut off beside the button */}
-          <h2 className="text-[1.6rem] sm:text-4xl lg:text-5xl font-extrabold text-slate-900 tracking-[-0.035em] leading-[1.05] break-words">
-            Welcome back,{' '}
-            <span className="block sm:inline text-orange-500 truncate">{userProfile?.full_name?.split(' ')[0] || 'Rider'}</span>
-          </h2>
-        </div>
-      </div>
+      {/* 1. Greeting: one line on most phones; grows smoothly with the screen; long names wrap */}
+      <h2 className="px-1 pt-1 sm:pt-2 text-[clamp(1.5rem,5.5vw,2.5rem)] font-extrabold text-slate-900 tracking-[-0.03em] leading-tight break-words">
+        Welcome back, <span className="text-orange-500">{userProfile?.full_name?.trim().split(/\s+/)[0] || 'Rider'}</span>
+      </h2>
 
-      {/* 1.2 What's next */}
-      <div className={`${CARD} p-4 sm:p-5`}>
-        <div className="min-w-0">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">What's next</span>
-          <p className={`text-base sm:text-lg font-bold leading-snug break-words ${whatsNext.tone}`}>{whatsNext.title}</p>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5 break-words">{whatsNext.detail}</p>
-          <button
-            type="button"
-            onClick={() => setShowRules(true)}
-            className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-orange-600 hover:text-orange-700 underline underline-offset-2 cursor-pointer"
-          >
-            <Info className="w-3.5 h-3.5" />
-            Booking rules
-          </button>
-        </div>
-      </div>
-      <BookingRulesModal isOpen={showRules} onClose={() => setShowRules(false)} />
-
-      {/* 1.5 Active Service Units Quick-Switcher (When customer has multiple concurrent bookings) */}
-      {activeTickets.length > 1 && (
-        <div className={`${CARD} p-3 sm:p-4 space-y-2.5`}>
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
-                <Bike className="w-4 h-4" />
-              </div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-xs sm:text-sm font-bold text-slate-900">
-                  Ongoing Service Units
-                </h3>
-                <span className="px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 text-[10px] sm:text-xs font-bold border border-orange-200/60">
-                  {activeTickets.length} Active
-                </span>
-              </div>
-            </div>
-
-            <span className="text-[11px] text-slate-400 font-medium hidden md:inline">
-              Select a vehicle to inspect live workshop stage
+      {/* 1.2 What's next: status, short title, one short line. Phones: stacked; bigger screens: one line.
+          Same height with or without the Cancel button, so switching bookings doesn't make it jump. */}
+      {whatsNext && (
+        <div className={`${CARD} px-4 py-3.5 sm:px-5 sm:min-h-[4.5rem] flex flex-col sm:flex-row sm:items-center gap-3`}>
+          <div className="min-w-0 flex-1 flex flex-col items-start gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2.5">
+            <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap ${whatsNext.statusTone}`}>
+              {whatsNext.status}
             </span>
+            {whatsNext.title && (
+              <span className="text-[15px] font-bold text-slate-900 leading-snug break-words">{whatsNext.title}</span>
+            )}
+            <span className="text-sm text-slate-500 leading-snug">{whatsNext.detail}</span>
           </div>
+          {/* Cancel sits with the booking it cancels; only before work starts */}
+          {activeTicket && onRequestCancelTicket && (activeTicket.stage === 1 || isPending) && (
+            <button type="button" onClick={() => onRequestCancelTicket(activeTicket)} className={`${BTN_SECONDARY} self-start sm:self-auto`}>
+              Cancel booking
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* 1.5 More than one booking: pick which one the cards below show */}
+      {activeTickets.length > 1 && (
+        <div className={`${CARD} p-4 sm:p-5 space-y-3`}>
+          <h3 className="text-sm font-bold text-slate-900">
+            Your bookings <span className="font-normal text-slate-400">({activeTickets.length})</span>
+          </h3>
 
           <div
             className={`flex gap-2.5 overflow-x-auto pb-1 scrollbar-none snap-x sm:grid sm:overflow-visible sm:pb-0 ${
@@ -374,57 +335,27 @@ export default function OverviewTab({
               const isSelected = t.id === activeTicket?.id;
               const isTicketReady = t.status === 'READY_FOR_PICKUP';
               const bikeLabel = t.motorcycles?.model || `Motorcycle ${idx + 1}`;
-              const plateLabel = t.motorcycles?.plate_number || 'No Plate';
+              const plateLabel = t.motorcycles?.plate_number || 'No plate';
 
               return (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => setSelectedTicketId(t.id)}
-                  className={`flex items-center gap-3 p-2.5 sm:p-3 rounded-xl sm:rounded-2xl transition-colors duration-150 cursor-pointer text-left w-[80%] max-w-[280px] sm:w-auto sm:max-w-none min-w-0 snap-start shrink-0 sm:shrink bg-white border-2 card-elevated ${
+                  aria-pressed={isSelected}
+                  className={`px-4 py-3 rounded-2xl transition cursor-pointer text-left w-[75%] max-w-[260px] sm:w-auto sm:max-w-none min-w-0 snap-start shrink-0 sm:shrink border ${
                     isSelected
-                      ? 'border-orange-500'
-                      : 'border-slate-200/90 hover:border-slate-300 hover:bg-slate-50/50 text-slate-700'
+                      ? 'border-orange-500 ring-1 ring-orange-500 bg-white'
+                      : 'border-slate-200 bg-white hover:border-orange-300'
                   }`}
                 >
-                  <div
-                    className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors duration-150 ${
-                      isSelected
-                        ? 'bg-orange-500 text-white shadow-xs'
-                        : 'bg-slate-100 text-slate-500 border border-slate-200/60 shadow-2xs'
-                    }`}
-                  >
-                    <Bike className="w-4 h-4 sm:w-5 sm:h-5" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <span
-                      className={`text-xs sm:text-sm font-bold line-clamp-2 leading-snug ${
-                        isSelected ? 'text-slate-900' : 'text-slate-700'
-                      }`}
-                    >
-                      {bikeLabel}
+                  <span className="block text-sm font-bold text-slate-900 truncate">{bikeLabel}</span>
+                  <span className="mt-0.5 block text-xs truncate">
+                    <span className={`font-semibold ${isSelected ? 'text-orange-600' : 'text-slate-600'}`}>
+                      {isTicketReady ? 'Ready' : riderStageName(t.stage)}
                     </span>
-                    <div className="flex items-center gap-1.5 mt-1 min-w-0">
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase shrink-0 transition-colors duration-150 ${
-                          isTicketReady
-                            ? 'bg-emerald-500 text-white shadow-xs'
-                            : isSelected
-                            ? 'bg-orange-500 text-white font-extrabold shadow-xs'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {isTicketReady ? 'Ready' : riderStageName(t.stage)}
-                      </span>
-                      <span
-                        className={`text-[11px] font-mono truncate ${
-                          isSelected ? 'text-slate-500 font-medium' : 'text-slate-400'
-                        }`}
-                      >
-                        {plateLabel} • #{t.ticket_code}
-                      </span>
-                    </div>
-                  </div>
+                    <span className="text-slate-400"> · {plateLabel}</span>
+                  </span>
                 </button>
               );
             })}
@@ -432,8 +363,8 @@ export default function OverviewTab({
         </div>
       )}
 
-      {/* 1.8 Updates: missed drop-off and waiting-for-approval, in one card */}
-      {(missedNotice || missedSummary?.pausedUntil || (isPending && activeTicket)) && (
+      {/* 1.8 Updates: missed drop-off and booking pause ("waiting for the shop" is already in What's next) */}
+      {(missedNotice || missedSummary?.pausedUntil) && (
         <ul className={`${CARD} divide-y divide-slate-100 overflow-hidden`}>
           {missedSummary?.pausedUntil && (
             <li className="px-4 py-4 sm:px-5">
@@ -448,26 +379,23 @@ export default function OverviewTab({
           )}
 
           {missedNotice && !missedSummary?.pausedUntil && (
-            <li className="relative pl-4 pr-12 py-4 sm:pl-5 sm:pr-14">
+            <li className="relative px-4 py-3.5 sm:px-5 pr-12 sm:pr-14">
               <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-slate-900 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className="text-rose-600">You missed your drop-off</span>
-                    <CopyTicketCode code={missedNotice.ticket_code} className="text-xs font-normal text-slate-500" />
-                  </p>
-                  <p className="text-sm text-slate-600 mt-0.5 leading-relaxed">
-                    Your {missedNotice.motorcycles?.model || 'motorcycle'} was not brought in on{' '}
-                    {getTicketDisplayDate(missedNotice).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}. You
-                    can pick a new date anytime.
-                  </p>
-                  {/* Strike count: a warning from the 2nd missed booking */}
-                  {missedSummary && missedSummary.missedCount >= MISSED_POLICY.strikes - 1 ? (
-                    <p className="text-sm font-semibold text-rose-600 mt-1">
-                      You have missed {missedSummary.missedCount} bookings within {MISSED_POLICY.windowDays} days. One more
-                      and online booking is paused for {MISSED_POLICY.pauseDays} days.
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                    <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-700 whitespace-nowrap">
+                      Missed
+                    </span>
+                    <span className="text-[15px] font-bold text-slate-900">
+                      {missedNotice.motorcycles?.model || 'Drop-off'} ·{' '}
+                      {getTicketDisplayDate(missedNotice).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                    </span>
+                  </div>
+                  {/* Warning only from the 2nd miss */}
+                  {missedSummary && missedSummary.missedCount >= MISSED_POLICY.strikes - 1 && (
+                    <p className="text-[13px] font-semibold text-rose-600">
+                      One more miss and online booking stops for {MISSED_POLICY.pauseDays} days.
                     </p>
-                  ) : (
-                    <p className="text-xs text-slate-500 mt-1">{MISSED_POLICY_TEXT}</p>
                   )}
                 </div>
                 <button
@@ -482,7 +410,7 @@ export default function OverviewTab({
               <button
                 type="button"
                 onClick={() => dismissMissed(missedNotice.id)}
-                className="absolute top-3 right-3 w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                className="absolute top-3 right-3 sm:top-1/2 sm:-translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
                 aria-label="Hide this notice"
                 title="Hide"
               >
@@ -491,35 +419,6 @@ export default function OverviewTab({
             </li>
           )}
 
-          {isPending && activeTicket && (
-            <li className="px-4 py-4 sm:px-5">
-              <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-slate-900 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className="text-orange-600">Waiting for the shop to accept</span>
-                    <CopyTicketCode code={activeTicket.ticket_code} className="text-xs font-normal text-slate-500" />
-                  </p>
-                  <p className="text-sm text-slate-600 mt-0.5 leading-relaxed">
-                    {(() => {
-                      const day = formatDropoffDay(activeTicket.dropoff_date);
-                      return day
-                        ? `We got your booking for ${day}. You will see an update here once it is accepted.`
-                        : 'We got your booking. You will see an update here once it is accepted.';
-                    })()}
-                  </p>
-                </div>
-                {onRequestCancelTicket && (
-                  <button
-                    type="button"
-                    onClick={() => onRequestCancelTicket(activeTicket)}
-                    className="w-full sm:w-auto shrink-0 h-10 px-5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition cursor-pointer"
-                  >
-                    Cancel booking
-                  </button>
-                )}
-              </div>
-            </li>
-          )}
         </ul>
       )}
 
@@ -605,10 +504,7 @@ export default function OverviewTab({
       >
         {/* Card 1: the rider's motorcycle and where it is right now */}
         <div className="lg:col-span-5 bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] p-4 sm:p-5 card-elevated flex flex-col justify-between space-y-3.5">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">Your motorcycle</h3>
-            <p className="text-xs text-slate-400">{activeTicket ? 'Booked for service' : 'Saved in your account'}</p>
-          </div>
+          <h3 className="text-sm font-bold text-slate-900">Your motorcycle</h3>
 
           {!activeTicket && !primaryBike ? (
             <p className="flex-1 flex items-center justify-center text-center p-6 rounded-2xl border border-dashed border-slate-200 bg-slate-50 text-sm text-slate-500">
@@ -625,7 +521,7 @@ export default function OverviewTab({
             />
 
             <div className="flex items-center justify-between gap-2 relative z-10">
-              <span className="text-xs font-bold tracking-wider uppercase text-white flex items-center gap-1.5 whitespace-nowrap">
+              <span className="text-xs font-bold tracking-wider uppercase text-white/90 flex items-center gap-1.5 whitespace-nowrap">
                 <Bike className="w-4 h-4" />
                 MotoCare
               </span>
@@ -637,67 +533,56 @@ export default function OverviewTab({
             </div>
 
             <div className="relative z-10 space-y-0.5 min-w-0">
-              <div className="text-[11px] text-white/90 font-semibold uppercase tracking-wide break-words">
-                {activeBikeModel}
-              </div>
-              <div className="text-2xl sm:text-3xl font-bold tracking-tight text-white font-mono break-all">
+              <div className="text-sm text-white font-semibold break-words">{activeBikeModel}</div>
+              <div className="text-3xl sm:text-4xl font-extrabold tracking-wide text-white break-all">
                 {activeBikePlate}
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 text-[11px] text-white pt-2.5 border-t border-white/25 relative z-10">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 text-white pt-3 border-t border-white/25 relative z-10">
               <div className="min-w-0">
-                <span className="text-white/75 text-[10px] block uppercase tracking-wider">
+                <span className="text-white/85 text-xs block mb-0.5">
                   {activeTicket ? 'Ticket code' : 'Odometer'}
                 </span>
                 {activeTicket ? (
-                  <CopyTicketCode code={activeTicket.ticket_code} tone="onColor" className="font-mono font-bold" />
+                  <CopyTicketCode code={activeTicket.ticket_code} tone="onColor" />
                 ) : (
-                  <span className="font-mono font-bold truncate block">{primaryBike?.odometer || '—'}</span>
+                  <span className="text-base font-bold truncate block">{primaryBike?.odometer || '—'}</span>
                 )}
               </div>
-              <div className="text-right min-w-0">
-                <span className="text-white/75 text-[10px] block uppercase tracking-wider">
-                  {activeTicket ? 'Bay' : 'Next check-up'}
-                </span>
-                <span className="font-bold truncate block">
-                  {activeTicket
-                    ? activeTicket.assigned_bay || 'Not yet'
-                    : primaryNextService
-                    ? nextServiceShort(primaryNextService)
-                    : '—'}
-                </span>
-              </div>
+              {activeTicket && (
+                <div className="text-right min-w-0">
+                  <span className="text-white/85 text-xs block mb-0.5">Bay</span>
+                  <span className="text-base sm:text-lg font-bold truncate block">{activeTicket.assigned_bay || 'Not yet'}</span>
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Summary below the card */}
-          <div className="p-3 sm:p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2 text-xs">
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-slate-500 font-medium shrink-0">Status</span>
-              {/* Plain coloured text, no badge */}
-              <span className={`font-bold text-right ${bikeStatus.tone}`}>{bikeStatus.label}</span>
-            </div>
-
-            <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-200/60">
-              <span className="text-slate-400 shrink-0">{activeTicket ? 'Mechanic' : 'Last service'}</span>
-              <span className="font-bold text-slate-800 flex items-center gap-2 min-w-0">
-                {activeTicket?.assigned_mechanic && activeMechanicPhoto && (
-                  <MechanicAvatar name={activeTicket.assigned_mechanic} photoUrl={activeMechanicPhoto} size={28} />
-                )}
-                <span className="truncate">
-                  {activeTicket ? activeTicket.assigned_mechanic || 'Not assigned yet' : lastServiceLabel}
-                </span>
-              </span>
-            </div>
-
-            {activeTicket && (
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-slate-400 shrink-0">{bikeStatus.secondLabel}</span>
-                <span className="font-bold text-slate-800 text-right break-words min-w-0">{bikeStatus.secondValue}</span>
+          {/* Service and mechanic (the status itself is in What's next) */}
+          {activeTicket && (
+            <dl className="divide-y divide-slate-100 text-sm">
+              <div className="flex items-center justify-between gap-3 py-2.5 first:pt-0">
+                <dt className="text-slate-500 shrink-0">Service</dt>
+                <dd className="font-semibold text-slate-900 text-right break-words min-w-0">{activeTicket.service_type || '—'}</dd>
               </div>
-            )}
-          </div>
+              <div className="flex items-center justify-between gap-3 py-2.5 last:pb-0">
+                <dt className="text-slate-500 shrink-0">Mechanic</dt>
+                <dd className="flex items-center justify-end gap-2 min-w-0">
+                  {activeTicket.assigned_mechanic && activeMechanicPhoto && (
+                    <MechanicAvatar name={activeTicket.assigned_mechanic} photoUrl={activeMechanicPhoto} size={24} />
+                  )}
+                  {activeTicket.assigned_mechanic ? (
+                    <span className="font-semibold text-slate-900 truncate">{activeTicket.assigned_mechanic}</span>
+                  ) : (
+                    <span className="text-slate-400 truncate">
+                      {bikeState === 'waiting' || bikeState === 'booked' ? 'Assigned when it arrives' : 'Not assigned yet'}
+                    </span>
+                  )}
+                </dd>
+              </div>
+            </dl>
+          )}
           </>
           )}
 
@@ -711,100 +596,55 @@ export default function OverviewTab({
               {primaryBike ? <Wrench className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
               {primaryBike ? 'Book Service for this motorcycle' : onAddMotorcycle ? 'Add your motorcycle' : 'Book Service'}
             </button>
-          ) : (
-            otherBikeToBook && (
-              <button
-                type="button"
-                onClick={() => onBookClick(otherBikeToBook.id)}
-                className="w-full inline-flex flex-col items-center justify-center px-4 py-2 rounded-2xl border border-orange-200 bg-orange-50 hover:bg-orange-100 text-orange-700 transition active:scale-95 cursor-pointer"
-              >
-                <span className="inline-flex items-center gap-2 text-sm font-semibold">
-                  <Wrench className="w-4 h-4" />
-                  Book Service for your other motorcycle
-                </span>
-                <span className="text-[11px] text-orange-600/90 truncate max-w-full">
-                  {otherBikeToBook.model} · {otherBikeToBook.plate_number}
-                </span>
-              </button>
-            )
-          )}
+          ) : null}
         </div>
 
         {/* Card 2: Interactive Workshop Progress (Clickable Stages & Booked Motorcycle Display) */}
         <div id="tour-active-tracker" className="lg:col-span-7 bg-white border border-slate-200/80 rounded-2xl sm:rounded-[1.75rem] p-3.5 sm:p-5 card-elevated flex flex-col justify-between space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-full bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
-                <Wrench className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold text-slate-900 leading-tight whitespace-nowrap">
-                  Repair status
-                </h3>
-                <p className="text-xs text-slate-400 truncate">
-                  {activeTicket
-                    ? `What's happening now · ${activeBikePlate}`
-                    : 'Nothing in the shop. Tap a step to see what happens.'}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              <div className="flex items-center bg-slate-100 p-0.5 rounded-full text-[11px] font-medium text-slate-600">
-                <span className="px-2.5 py-0.5 rounded-full bg-orange-500 text-white font-semibold shadow-xs whitespace-nowrap">
-                  {!activeTicket
-                    ? 'How it works'
-                    : bikeState === 'waiting'
-                    ? 'Waiting for approval'
-                    : bikeState === 'booked'
-                    ? 'Not dropped off yet'
-                    : isReady
-                    ? 'Ready for pickup'
-                    : `Step ${currentStage} of 5`}
-                </span>
-              </div>
-            </div>
+          <div className="min-w-0">
+            <h3 className="text-sm font-bold text-slate-900">Repair status</h3>
+            {!activeTicket && <p className="text-xs text-slate-400">How a repair goes, step by step</p>}
           </div>
 
           {/* Interactive Milestone Pillars (Clickable!) */}
           <div className="pt-2 sm:pt-3">
-            <div className="flex items-end justify-between gap-1.5 sm:gap-2.5 h-28 sm:h-40 px-0.5 sm:px-2 pb-2">
+            <div className="flex items-end justify-between gap-1.5 sm:gap-2.5 h-28 sm:h-36 px-0.5 sm:px-2 pb-2">
               {stages.map((st) => {
                 // Only a real job gets the orange "current stage" pillar
                 const isActivePillar = Boolean(activeTicket) && st.step === currentStage;
                 const isPassedPillar = activeTicket ? st.step < currentStage : false;
-                const isInspected = st.step === inspectedStageStep;
+                // Nothing is highlighted until a step is picked (or the motorcycle is at a step)
+                const isInspected = st.step === inspectedStageStep && (currentStage > 0 || stepTapped);
 
                 return (
                   <button
                     key={st.step}
                     type="button"
-                    onClick={() => setInspectedStageStep(st.step)}
-                    className="flex-1 flex flex-col items-center justify-end h-full relative group cursor-pointer focus:outline-none min-w-0"
-                    title={`See step ${st.step}: ${st.name}`}
+                    onClick={() => {
+                      // Tapping the open step again closes it (back to the hint / the current step)
+                      if (stepTapped && st.step === inspectedStageStep) {
+                        setStepTapped(false);
+                        setInspectedStageStep(currentStage > 0 ? currentStage : 1);
+                        return;
+                      }
+                      setInspectedStageStep(st.step);
+                      setStepTapped(true);
+                    }}
+                    className="flex-1 flex flex-col items-center justify-end h-full relative group cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 rounded-2xl min-w-0 transition-transform hover:-translate-y-0.5"
+                    title={`What happens at ${st.name}`}
                   >
-                    {/* Active Floating Badge (Centered perfectly via Flexbox wrapper) */}
-                    {isActivePillar && (
-                      <div className="absolute -top-4 left-0 right-0 flex justify-center pointer-events-none z-10">
-                        <div className="px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200 text-[10px] font-bold flex items-center gap-1 whitespace-nowrap">
-                          <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
-                          <span>{isReady && st.step === 5 ? 'Ready' : 'Now'}</span>
-                        </div>
-                      </div>
-                    )}
-
                     {/* Milestone Pillar Container */}
                     <div
                       className={`w-full rounded-2xl transition-all duration-300 relative flex flex-col justify-between items-center py-2 ${
                         isActivePillar
-                          ? 'bg-gradient-to-b from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/25 h-20 sm:h-32 ring-2 ring-orange-500 ring-offset-2'
+                          ? 'bg-orange-500 text-white shadow-md shadow-orange-500/25 h-20 sm:h-28 ring-2 ring-orange-500 ring-offset-2'
                           : isPassedPillar
                           ? isInspected
-                            ? 'bg-orange-500 text-white shadow-xs h-16 sm:h-28 ring-2 ring-orange-400 ring-offset-1'
-                            : 'bg-orange-500 text-white shadow-xs h-16 sm:h-28'
+                            ? 'bg-orange-500 text-white shadow-xs h-14 sm:h-20 ring-2 ring-orange-400 ring-offset-1'
+                            : 'bg-orange-500 text-white shadow-xs h-14 sm:h-20'
                           : isInspected
-                          ? 'bg-orange-50 text-orange-700 h-16 sm:h-28 ring-2 ring-orange-300 ring-offset-1'
-                          : 'bg-slate-100 hover:bg-slate-200/80 text-slate-400 border border-slate-200/70 h-16 sm:h-28'
+                          ? 'bg-orange-50 text-orange-700 h-14 sm:h-20 ring-2 ring-orange-300 ring-offset-1'
+                          : 'bg-slate-100 group-hover:bg-orange-50 group-hover:border-orange-200 text-slate-400 border border-slate-200/70 h-14 sm:h-20'
                       }`}
                     >
                       {/* Top Stage Step Indicator */}
@@ -832,78 +672,52 @@ export default function OverviewTab({
             </div>
           </div>
 
-          {/* Interactive Inspection Detail Box (Explains What is Done at this Stage) */}
-          <div className="p-3 sm:p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2 text-xs">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
-              <strong className="text-slate-900 font-bold text-xs leading-snug min-w-0">
-                Step {inspectedStage.step}: {inspectedStage.summary}
-              </strong>
-              {activeTicket && currentStage > 0 && (
-                <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full shrink-0 w-fit self-start sm:self-auto ${
-                  inspectedStage.step < currentStage
-                    ? 'bg-orange-100 text-orange-800 border border-orange-200/60'
-                    : inspectedStage.step === currentStage
-                    ? 'bg-orange-500 text-white shadow-xs'
-                    : 'bg-slate-200 text-slate-600'
-                }`}>
-                  {inspectedStage.step < currentStage ? 'Done' : inspectedStage.step === currentStage ? 'Now' : 'Next'}
-                </span>
-              )}
-            </div>
-            <p className="text-[11px] text-slate-600 leading-relaxed">
-              {inspectedStage.desc}
+          {/* What happens at the step: plain text, no box */}
+          {currentStage === 0 && !stepTapped ? (
+            <p className="text-sm text-slate-500 text-center">
+              <span className="font-medium text-slate-700">Tap a step</span> to see what happens there.
             </p>
-          </div>
-
-          {/* Booked Motorcycle Information Footer */}
-          {activeTicket ? (
-            <div className="pt-2 border-t border-slate-100">
-              {/* Drop-off and cancel (motorcycle, bay and mechanic are in the card beside this one) */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                <div className="text-[11px] text-slate-500 font-medium">
-                  {activeTicket.dropoff_date ? (
-                    <span>
-                      Drop-off:{' '}
-                      <strong className="text-slate-700">
-                        {(() => {
-                          const day = formatDropoffDay(activeTicket.dropoff_date);
-                          return day ? day.charAt(0).toUpperCase() + day.slice(1) : activeTicket.dropoff_date;
-                        })()}
-                      </strong>
-                    </span>
-                  ) : (
-                    <span>
-                      Ticket code: <CopyTicketCode code={activeTicket.ticket_code} className="font-semibold text-slate-700" />
-                    </span>
-                  )}
-                </div>
-
-                {(activeTicket.stage === 1 || isPending) ? (
-                  onRequestCancelTicket && (
-                    <button
-                      type="button"
-                      onClick={() => onRequestCancelTicket(activeTicket)}
-                      className="px-3 py-1 rounded-full border border-rose-200 text-rose-700 hover:bg-rose-50 text-[11px] font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 self-start sm:self-auto"
-                      title="Cancel this booking"
-                    >
-                      <XCircle className="w-3.5 h-3.5 text-rose-500" />
-                      <span>Cancel booking</span>
-                    </button>
-                  )
-                ) : (
-                  <span className="text-[10px] font-medium text-slate-400 bg-slate-100 px-2.5 py-0.5 rounded-full border border-slate-200/50 self-start sm:self-auto">
-                    Already in the shop. Message us to make changes.
+          ) : (
+            <div className="space-y-0.5">
+              <div className="flex items-start justify-between gap-3">
+              <p className="text-sm font-semibold text-slate-900">
+                {inspectedStage.name}
+                {activeTicket && currentStage > 0 && (
+                  <span
+                    className={`font-semibold ${
+                      inspectedStage.step < currentStage
+                        ? 'text-slate-500'
+                        : inspectedStage.step === currentStage
+                        ? 'text-orange-600'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    {' · '}
+                    {inspectedStage.step < currentStage ? 'Done' : inspectedStage.step === currentStage ? 'Now' : 'Next'}
                   </span>
                 )}
+              </p>
+              {stepTapped && (currentStage === 0 || inspectedStage.step !== currentStage) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStepTapped(false);
+                    setInspectedStageStep(currentStage > 0 ? currentStage : 1);
+                  }}
+                  className="text-xs font-semibold text-orange-600 hover:text-orange-700 cursor-pointer shrink-0"
+                >
+                  {currentStage > 0 ? 'Back to now' : 'Close'}
+                </button>
+              )}
               </div>
+              <p className="text-sm text-slate-600 leading-relaxed">{inspectedStage.desc}</p>
             </div>
-          ) : (
-            <p className="pt-2 border-t border-slate-100 text-xs text-slate-500">No booking right now.</p>
           )}
+
         </div>
       </motion.div>
 
-      {/* 3. Maintenance schedule: when each motorcycle is due next (separate from the repair status above) */}
+      {/* 3. Maintenance schedule: when each motorcycle is due next */}
       <motion.div
         id="tour-maintenance"
         className={`${CARD} p-4 sm:p-6 space-y-4`}
@@ -912,66 +726,50 @@ export default function OverviewTab({
         viewport={{ once: true, margin: '0px 0px -10% 0px' }}
         transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 shrink-0">
-              <Clock className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-bold text-slate-900">Maintenance schedule</h3>
-              <p className="text-xs text-slate-400">
-                Preventive maintenance every {PMS_INTERVAL_MONTHS} months. We email you 7 days before and on the due date.
-              </p>
-            </div>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-base font-bold text-slate-900">Maintenance schedule</h3>
+            <p className="text-sm text-slate-500">Every {PMS_INTERVAL_MONTHS} months. We email you before it's due.</p>
           </div>
           {onViewHistoryClick && serviceHistory.length > 0 && (
             <button
               type="button"
               onClick={onViewHistoryClick}
-              className="text-xs font-semibold text-orange-600 hover:text-orange-700 cursor-pointer whitespace-nowrap self-start sm:self-auto"
+              className={BTN_SECONDARY}
             >
-              View service history →
+              View history <ChevronRight className="w-4 h-4" />
             </button>
           )}
         </div>
 
         {motorcycles.length === 0 ? (
-          <p className="text-xs text-slate-500">
-            Add your motorcycle to see it here. Its next maintenance date is set after its first service with us.
-          </p>
+          <p className="text-sm text-slate-500">Add your motorcycle to see its schedule here.</p>
         ) : (
-          <ul className="divide-y divide-slate-100">
+          <ul className="divide-y divide-slate-100 border-t border-slate-100">
             {motorcycles.map((bike) => {
               const info = getNextService(bike, serviceHistory);
-              const inShop = activeTickets.some((t) => t.motorcycle_id === bike.id);
+              const tone =
+                info.status === 'OVERDUE' ? 'text-rose-600' : info.status === 'DUE_SOON' ? 'text-amber-700' : 'text-emerald-600';
               return (
-                <li key={bike.id} className="py-3 first:pt-0 last:pb-0 grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-4 sm:items-center text-xs">
-                  <div className="sm:col-span-4 flex items-start gap-2 min-w-0">
-                    <Bike className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                    <div className="min-w-0">
-                      <span className="font-bold text-slate-800 block break-words">{bike.model}</span>
-                      <span className="text-[11px] font-medium text-slate-500 block">{bike.plate_number}</span>
+                <li key={bike.id} className="py-3 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-4">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900 break-words">{bike.model}</p>
+                    <p className="text-[13px] text-slate-500">{bike.plate_number}</p>
+                  </div>
+                  {info.status === 'NO_RECORD' ? (
+                    <p className="text-sm text-slate-500 sm:text-right">Starts after its first service with us</p>
+                  ) : (
+                    <div className="text-sm sm:text-right">
+                      <p className="text-slate-900">
+                        <span className="text-slate-500">Next</span>{' '}
+                        <span className="font-semibold">{nextServiceShort(info)}</span>
+                        {info.daysLeft !== null && <span className={`font-semibold ${tone}`}> · {describeDaysLeft(info.daysLeft)}</span>}
+                      </p>
+                      <p className="text-[13px] text-slate-500">
+                        Last service {info.lastServiceDate ? formatServiceDate(info.lastServiceDate) : '—'}
+                      </p>
                     </div>
-                  </div>
-                  <div className="sm:col-span-3 pl-6 sm:pl-0">
-                    <span className="text-[10px] text-slate-400 block uppercase tracking-wider">Last service</span>
-                    <span className="font-semibold text-slate-700">
-                      {info.lastServiceDate ? formatServiceDate(info.lastServiceDate) : 'None yet'}
-                    </span>
-                  </div>
-                  <div className="sm:col-span-3 pl-6 sm:pl-0">
-                    <span className="text-[10px] text-slate-400 block uppercase tracking-wider">Next maintenance</span>
-                    <span className="font-semibold text-slate-900">{nextServiceShort(info)}</span>
-                    {info.daysLeft !== null && <span className="text-slate-500"> · {describeDaysLeft(info.daysLeft)}</span>}
-                  </div>
-                  <div className="sm:col-span-2 pl-6 sm:pl-0 flex sm:flex-col sm:items-end items-center gap-2">
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${NEXT_SERVICE_BADGE[info.status].className}`}
-                    >
-                      {NEXT_SERVICE_BADGE[info.status].label}
-                    </span>
-                    {inShop && <span className="text-[11px] text-slate-400 whitespace-nowrap">In the shop now</span>}
-                  </div>
+                  )}
                 </li>
               );
             })}
@@ -998,9 +796,6 @@ export default function OverviewTab({
         </div>
         <div className="lg:col-span-5 p-5 sm:p-7 flex flex-col justify-between gap-5">
           <div className="space-y-3">
-            <span className="inline-flex items-center px-3 py-1 rounded-full text-[11px] sm:text-xs font-medium bg-orange-100/70 text-orange-700">
-              Visit the shop
-            </span>
             <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
               Find <span className="text-orange-500">MotoCare</span>
             </h3>
@@ -1033,7 +828,7 @@ export default function OverviewTab({
               href={shop.mapsUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold transition"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-white border border-slate-300 text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.12)] hover:border-slate-400 hover:shadow-[0_2px_4px_rgba(15,23,42,0.08),0_6px_14px_-4px_rgba(15,23,42,0.18)] text-slate-800 text-sm font-semibold transition"
             >
               <MapPin className="w-4 h-4 text-orange-500" />
               Open in Google Maps

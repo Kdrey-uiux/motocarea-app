@@ -1,16 +1,31 @@
+import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Loader2, AlertTriangle, Calendar, Bike, Wrench } from '../../components/icons';
+import { Loader2, Bike, Calendar } from '../../components/icons';
 import { ServiceTicket } from '../../types/dashboard';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
+import { BTN_SECONDARY } from '../../components/ui/buttonStyles';
 
 interface CancelBookingModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onConfirm: () => Promise<void> | void;
+  /** Gets the rider's reason (required) */
+  onConfirm: (reason: string) => Promise<void> | void;
   ticket: ServiceTicket | null;
   loading?: boolean;
 }
 
+/** "Tue, Dec 22" from "2026-12-22" (read as a calendar day, not a time) */
+function formatDropoff(dateStr?: string | null): string | null {
+  if (!dateStr) return null;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  if (!y || !m || !d) return dateStr;
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+const REASONS = ['My schedule changed', 'No longer needed', 'Wrong date or service', 'Going to another shop', 'Other'];
+const OTHER_MAX = 200;
+
+/** Asks once before cancelling: which booking, why (required), what happens, two buttons. */
 export default function CancelBookingModal({
   isOpen,
   onClose,
@@ -18,106 +33,116 @@ export default function CancelBookingModal({
   ticket,
   loading = false,
 }: CancelBookingModalProps) {
+  const [reason, setReason] = useState<string | null>(null);
+  const [otherText, setOtherText] = useState('');
+  // A fresh choice each time the popup opens for a booking
+  const [shownFor, setShownFor] = useState<string | null>(null);
+  const ticketId = isOpen && ticket ? ticket.id : null;
+  if (ticketId !== shownFor) {
+    setShownFor(ticketId);
+    setReason(null);
+    setOtherText('');
+  }
+
   if (!isOpen || !ticket) return null;
 
-  const bikeModel = ticket.motorcycles?.model || 'Motorcycle Unit';
-  const bikePlate = ticket.motorcycles?.plate_number || 'No Plate';
+  const finalReason = reason === 'Other' ? otherText.trim() : reason;
 
-  // Rendered at the end of <body> so the dark overlay always covers the whole screen
+  const bike = [ticket.motorcycles?.model, ticket.motorcycles?.plate_number].filter(Boolean).join(' · ') || 'Your motorcycle';
+  const dropoff = formatDropoff(ticket.dropoff_date);
+
+  // Rendered at the end of <body> so the dark overlay always covers the whole screen.
+  // Phones: a sheet from the bottom; bigger screens: a small box in the middle.
   return createPortal(
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+    <div
+      className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center sm:p-4"
+      onClick={() => !loading && onClose()}
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="cancel-booking-title"
+    >
       <ScrollLock />
-      <div className="bg-white border border-slate-200/90 rounded-[2rem] max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-xl relative animate-in fade-in zoom-in-95 duration-200">
-        
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-          <div className="flex items-center gap-2 text-rose-700">
-            <div className="w-8 h-8 rounded-full bg-rose-50 flex items-center justify-center shrink-0">
-              <AlertTriangle className="w-4 h-4 text-rose-600" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900 leading-tight">
-                Cancel Service Booking
-              </h3>
-              <p className="text-[11px] text-slate-500 font-medium">
-                Ref #{ticket.ticket_code}
-              </p>
-            </div>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white w-full sm:max-w-sm rounded-t-[2rem] sm:rounded-[2rem] px-5 pt-3 sm:p-7 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl text-left animate-in fade-in slide-in-from-bottom-4 sm:zoom-in-95 duration-200"
+      >
+        {/* Phones: grab handle, like other bottom sheets */}
+        <div className="sm:hidden mx-auto mb-4 h-1.5 w-10 rounded-full bg-slate-200" aria-hidden="true" />
+
+        <h3 id="cancel-booking-title" className="text-lg sm:text-xl font-bold text-slate-900 tracking-[-0.01em]">
+          Cancel this booking?
+        </h3>
+        {/* Which booking */}
+        <div className="mt-4 rounded-2xl border border-slate-200 divide-y divide-slate-100">
+          <div className="flex items-center gap-3 px-4 py-3">
+            <Bike className="w-4 h-4 text-slate-400 shrink-0" />
+            <span className="text-sm font-semibold text-slate-900 break-words">{bike}</span>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={loading}
-            className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer disabled:opacity-50"
-            title="Close"
-          >
-            <X className="w-4 h-4" />
+          {dropoff && (
+            <div className="flex items-center gap-3 px-4 py-3">
+              <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
+              <span className="text-sm text-slate-700">Drop-off {dropoff}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Why (required, so the shop knows) */}
+        <fieldset className="mt-4">
+          <legend className="text-sm font-semibold text-slate-800">Why are you cancelling?</legend>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {REASONS.map((r) => {
+              const isOn = reason === r;
+              return (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setReason(r)}
+                  aria-pressed={isOn}
+                  className={`h-9 px-3.5 rounded-full text-sm font-medium transition cursor-pointer ${
+                    isOn
+                      ? 'bg-orange-500 text-white'
+                      : 'bg-white border border-slate-200 text-slate-700 hover:border-orange-300'
+                  }`}
+                >
+                  {r}
+                </button>
+              );
+            })}
+          </div>
+          {reason === 'Other' && (
+            <textarea
+              autoFocus
+              rows={2}
+              maxLength={OTHER_MAX}
+              value={otherText}
+              onChange={(e) => setOtherText(e.target.value)}
+              placeholder="Tell the shop why"
+              aria-label="Your reason"
+              className="mt-2 w-full min-h-[64px] [field-sizing:content] max-h-32 resize-none rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/15"
+            />
+          )}
+        </fieldset>
+
+        <p className="mt-4 text-sm text-slate-500 leading-relaxed">
+          Your slot goes to other riders. You can book again anytime.
+        </p>
+
+        <div className="mt-5 grid grid-cols-2 gap-2.5">
+          <button type="button" disabled={loading} onClick={onClose} className={`${BTN_SECONDARY} w-full h-11`}>
+            Keep it
           </button>
-        </div>
-
-        {/* Booking Details Card */}
-        <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-2xl space-y-2.5 text-xs text-slate-700">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Bike className="w-4 h-4 text-slate-500 shrink-0" />
-              <span className="font-bold text-slate-900">{bikeModel}</span>
-            </div>
-            <span className="font-semibold text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200 text-[11px]">
-              {bikePlate}
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between pt-1 border-t border-slate-200/60 text-[11px]">
-            <div className="flex items-center gap-1.5 text-slate-600">
-              <Wrench className="w-3.5 h-3.5 text-orange-500" />
-              <span>{ticket.service_type}</span>
-            </div>
-            {ticket.dropoff_date && (
-              <div className="flex items-center gap-1.5 text-slate-500 font-medium whitespace-nowrap">
-                <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                <span>{ticket.dropoff_date}</span>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Warning text */}
-        <div className="py-1">
-          <p className="text-xs text-slate-600 leading-relaxed">
-            Are you sure you want to cancel this booking? Your reserved slot, arrival window, and workshop bay queue will be released immediately. Your vehicle will be available for new bookings.
-          </p>
-        </div>
-
-        {/* Action Buttons */}
-        <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
           <button
             type="button"
-            disabled={loading}
-            onClick={onClose}
-            className="flex-1 sm:flex-none whitespace-nowrap py-2.5 px-5 rounded-full border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer disabled:opacity-50"
+            disabled={loading || !finalReason}
+            onClick={() => finalReason && onConfirm(finalReason)}
+            className="inline-flex items-center justify-center gap-1.5 h-11 px-4 w-full rounded-full bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold whitespace-nowrap shadow-md shadow-rose-600/20 transition active:scale-95 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100"
           >
-            Keep Booking
-          </button>
-
-          <button
-            type="button"
-            disabled={loading}
-            onClick={onConfirm}
-            className="flex-1 sm:flex-none whitespace-nowrap py-2.5 px-5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Cancelling booking...</span>
-              </>
-            ) : (
-              <span>Yes, Cancel Booking</span>
-            )}
+            {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+            {loading ? 'Cancelling…' : 'Cancel booking'}
           </button>
         </div>
       </div>
-    </div>
-    ,
+    </div>,
     document.body
   );
 }

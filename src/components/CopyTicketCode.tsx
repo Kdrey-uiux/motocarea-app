@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Copy } from './icons';
 
 /** Copies text; falls back to a hidden text box for older phones and non-HTTPS pages */
 async function copyText(text: string): Promise<boolean> {
@@ -82,22 +83,41 @@ export default function CopyTicketCode({ code, size = 'inline', tone = 'default'
     );
   }
 
+  // On the orange card: bigger code and a light "Copy" button that reads well on orange
+  if (tone === 'onColor') {
+    return (
+      <span className={`inline-flex flex-wrap items-center gap-x-2 gap-y-1 ${className}`}>
+        {/* The code never breaks in the middle; the Copy button moves under it if there is no room */}
+        <span className="text-base sm:text-lg font-bold tracking-wide tabular-nums select-all whitespace-nowrap">{code}</span>
+        <button
+          type="button"
+          onClick={handleCopy}
+          className="h-7 px-3 rounded-full bg-white/20 hover:bg-white/30 text-white text-xs font-semibold transition cursor-pointer"
+          aria-label={`Copy ticket code ${code}`}
+          aria-live="polite"
+        >
+          {label}
+        </button>
+      </span>
+    );
+  }
+
+  // Lists: the code, then a small Copy button that looks like a button
   return (
-    <span className={`inline-flex items-center gap-1.5 ${className}`}>
-      <span className="tabular-nums select-all">#{code}</span>
+    <span className={`inline-flex items-center gap-2 ${className}`}>
+      <span className="font-medium text-slate-600 tracking-wide tabular-nums select-all whitespace-nowrap">{code}</span>
       <button
         type="button"
         onClick={handleCopy}
-        className={`font-semibold cursor-pointer py-1 -my-1 ${
-          tone === 'onColor'
-            ? 'text-white underline underline-offset-2 decoration-white/60'
-            : state === 'copied'
-            ? 'text-emerald-600'
-            : 'text-orange-600 hover:text-orange-700'
+        className={`inline-flex items-center gap-1 h-6 px-2 rounded-md border text-[11px] font-semibold transition cursor-pointer ${
+          state === 'copied'
+            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+            : 'border-slate-200 bg-white text-slate-600 hover:border-orange-300 hover:text-orange-700'
         }`}
         aria-label={`Copy ticket code ${code}`}
         aria-live="polite"
       >
+        {state === 'idle' && <Copy className="w-3 h-3" />}
         {label}
       </button>
     </span>

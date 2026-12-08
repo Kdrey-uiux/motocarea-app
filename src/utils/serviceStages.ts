@@ -33,31 +33,31 @@ export const RIDER_STAGES = [
     step: 1,
     name: STAGE_NAMES[0],
     summary: 'We receive your motorcycle',
-    desc: "We note your motorcycle's details and odometer, then bring it to a bay.",
+    desc: 'We take your motorcycle, write down its details and mileage, and give it a spot in the shop.',
   },
   {
     step: 2,
     name: STAGE_NAMES[1],
     summary: 'We check what needs fixing',
-    desc: 'The mechanic checks your motorcycle and the problem you told us about. If extra parts are needed, we ask you first.',
+    desc: 'A mechanic looks at the problem you told us about. If it needs extra parts, we ask you before buying them.',
   },
   {
     step: 3,
     name: STAGE_NAMES[2],
     summary: 'We do the work',
-    desc: 'The mechanic does the service you booked and any repairs you approved.',
+    desc: 'The mechanic does the service you booked, plus any repairs you said yes to.',
   },
   {
     step: 4,
     name: STAGE_NAMES[3],
     summary: 'We test it',
-    desc: 'We start it up and test it to make sure everything works.',
+    desc: 'We start it and take it for a short test ride to make sure everything works.',
   },
   {
     step: 5,
     name: STAGE_NAMES[4],
     summary: 'Ready for pickup',
-    desc: 'Your motorcycle is ready. Pick it up at the counter and pay in cash there.',
+    desc: 'All done. Pick it up at the counter and pay in cash there.',
   },
 ] as const;
 

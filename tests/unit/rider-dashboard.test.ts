@@ -36,7 +36,8 @@ describe('rider notifications', () => {
       []
     );
     expect(list.map((n) => n.kind)).toEqual(['waiting', 'in_shop', 'ready']);
-    expect(list[1].title).toBe('Honda Click 125: Repair');
+    expect(list[1].title).toBe('In the shop: Repair');
+    expect(list[1].desc).toContain('Honda Click 125');
     expect(list.some((n) => /warranty|deposit|Santa Maria/i.test(n.title + n.desc))).toBe(false);
   });
 

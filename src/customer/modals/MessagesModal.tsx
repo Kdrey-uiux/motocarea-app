@@ -8,21 +8,21 @@ import {
   MessageSquare,
   Loader2,
   X,
-  Wrench,
-  ShieldCheck,
-  Stamp,
-  CheckCircle2,
-  AlertTriangle,
-  Calendar,
-  CalendarSync
+  ChevronDown,
 } from '../../components/icons';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
-import { autoReplyText } from '../../utils/systemMessages';
+import { autoReplyText, isSystemMessage } from '../../utils/systemMessages';
 import { Skeleton, SkeletonGroup } from '../../components/ui/Skeleton';
 
 interface MessagesModalProps {
-  isOpen: boolean;
-  onClose: () => void;
+  /**
+   * 'page' = the Messages page (inside the dashboard, always open)
+   * 'dock' = a small chat window at the bottom right (like Facebook): the page behind stays usable
+   * 'modal' = popup with a dark overlay
+   */
+  variant?: 'modal' | 'page' | 'dock';
+  isOpen?: boolean;
+  onClose?: () => void;
   userId: string | null;
   userProfile: UserProfile | null;
   onRescheduleTicket?: (ticketCode: string) => void;
@@ -50,7 +50,7 @@ const QUICK_MESSAGES: Record<RiderChatState, { label: string; text: string }[]> 
     { label: 'Shop hours & location', text: Q.hours },
   ],
   missed: [
-    { label: 'Pick a new date', text: Q.change },
+    { label: 'Help with my booking', text: Q.change },
     { label: 'How to book', text: Q.book },
   ],
   idle: [
@@ -77,39 +77,16 @@ const QUICK_MESSAGES: Record<RiderChatState, { label: string; text: string }[]> 
   ],
 };
 
-function formatMessageTimestamp(dateStr: string): string {
-  const date = new Date(dateStr);
-  const now = new Date();
+/** Time only: the date divider above already says which day */
+function formatMessageTime(dateStr: string): string {
+  return new Date(dateStr).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
 
-  const timeStr = date.toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-
-  const isToday =
-    date.getDate() === now.getDate() &&
-    date.getMonth() === now.getMonth() &&
-    date.getFullYear() === now.getFullYear();
-
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  const isYesterday =
-    date.getDate() === yesterday.getDate() &&
-    date.getMonth() === yesterday.getMonth() &&
-    date.getFullYear() === yesterday.getFullYear();
-
-  if (isToday) {
-    return `Today, ${timeStr}`;
-  }
-  if (isYesterday) {
-    return `Yesterday, ${timeStr}`;
-  }
-  if (date.getFullYear() === now.getFullYear()) {
-    const monthDay = date.toLocaleDateString([], { month: 'short', day: 'numeric' });
-    return `${monthDay}, ${timeStr}`;
-  }
-  const fullDate = date.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
-  return `${fullDate}, ${timeStr}`;
+/** Who wrote a message, as shown above it */
+function senderLabel(msg: ChatMessage): string {
+  if (msg.sender_role === 'customer') return 'You';
+  if (autoReplyText(msg.message) !== null) return 'Automatic reply';
+  return isSystemMessage(msg.message) ? 'MotoCare' : 'Shop';
 }
 
 function getDateDividerLabel(dateStr: string): string {
@@ -137,7 +114,8 @@ function getDateDividerLabel(dateStr: string): string {
 }
 
 export default function MessagesModal({
-  isOpen,
+  variant = 'modal',
+  isOpen: isOpenProp = false,
   onClose,
   userId,
   userProfile,
@@ -145,6 +123,18 @@ export default function MessagesModal({
   activeTickets = [],
   serviceHistory = [],
 }: MessagesModalProps) {
+  const isPage = variant === 'page';
+  const isDock = variant === 'dock';
+  const isOpen = isPage || isOpenProp;
+  // Dock only: folded down to its title bar
+  const [minimized, setMinimized] = useState(false);
+  const showBody = !(isDock && minimized);
+  // Opens unfolded every time
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (wasOpen !== isOpen) {
+    setWasOpen(isOpen);
+    if (isOpen) setMinimized(false);
+  }
   const quickMessages = QUICK_MESSAGES[riderChatState(activeTickets, serviceHistory)];
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
@@ -159,7 +149,8 @@ export default function MessagesModal({
   const [visibleArea, setVisibleArea] = useState<{ top: number; height: number } | null>(null);
   useEffect(() => {
     const vv = window.visualViewport;
-    if (!isOpen || !vv) return;
+    // The page version sits in the normal page, so the browser handles the keyboard there
+    if (!isOpen || isPage || !vv) return;
     const update = () => setVisibleArea({ top: vv.offsetTop, height: vv.height });
     update();
     vv.addEventListener('resize', update);
@@ -168,7 +159,7 @@ export default function MessagesModal({
       vv.removeEventListener('resize', update);
       vv.removeEventListener('scroll', update);
     };
-  }, [isOpen]);
+  }, [isOpen, isPage]);
 
   // Scroll only the message list (never the page), so the newest message stays in view
   const scrollToBottom = () => {
@@ -180,7 +171,7 @@ export default function MessagesModal({
     if (isOpen) {
       scrollToBottom();
     }
-  }, [messages, isOpen, visibleArea?.height]);
+  }, [messages, isOpen, visibleArea?.height, minimized]);
 
   useEffect(() => {
     if (!userId || !isOpen) return;
@@ -270,181 +261,124 @@ export default function MessagesModal({
       return <span className="whitespace-pre-line">{autoText}</span>;
     }
 
-    if (text.startsWith('[HARDCOPY_REQUEST]')) {
-      try {
-        const data = JSON.parse(text.replace('[HARDCOPY_REQUEST]', '').trim());
-        return (
-          <div className="space-y-1 text-left">
-            <div className="flex items-center gap-1.5 font-bold text-xs">
-              <Stamp className="w-3.5 h-3.5 shrink-0" />
-              <span>Official Hardcopy Requested</span>
-            </div>
-            <div className="text-[11px] opacity-95">
-              Unit: <span className="font-semibold">{data.bikeModel}</span> ({data.plateNumber})
-            </div>
-            <div className="text-[10px] opacity-80 pt-0.5">
-              Purpose: {data.purpose} • Ref #{data.id}
-            </div>
-          </div>
-        );
-      } catch {
-        return text;
-      }
+    // Automatic notices are saved as "[TAG] {json}". Show them short, built from their
+    // details, so the motorcycle, time or ticket is said once.
+    const tag = text.match(/^\[([A-Z_]+)\]/)?.[1];
+    if (!tag) return text;
+    let data: Record<string, string | undefined>;
+    try {
+      data = JSON.parse(text.slice(tag.length + 2).trim());
+    } catch {
+      return text;
     }
+    const bike = [data.bikeModel, data.plateNumber && data.plateNumber !== 'N/A' ? `(${data.plateNumber})` : '']
+      .filter(Boolean)
+      .join(' ');
 
-    if (text.startsWith('[HARDCOPY_STATUS_UPDATE]')) {
-      try {
-        const data = JSON.parse(text.replace('[HARDCOPY_STATUS_UPDATE]', '').trim());
-        const isReady = data.status === 'READY_FOR_PICKUP';
-        return (
-          <div className="space-y-1 text-left">
-            <div className="flex items-center gap-1.5 font-bold text-xs">
-              <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${isReady ? 'text-emerald-300' : ''}`} />
-              <span>{isReady ? 'Hardcopy Ready for Pickup!' : 'Hardcopy Status Update'}</span>
-            </div>
-            <div className="text-[11px] opacity-95">
-              {data.message || `Official stamped copy for ${data.bikeModel} is ready at Santa Maria Front Desk.`}
-            </div>
-            <div className="text-[10px] opacity-80 font-mono">
-              Claim Ref: #{data.requestId}
-            </div>
-          </div>
+    const notice = (title: string, titleColor: string, lines: (string | undefined | false)[], action?: React.ReactNode) => (
+      <div className="space-y-1">
+        <p className={`text-[13px] font-bold ${titleColor}`}>{title}</p>
+        {lines.filter(Boolean).map((line, i) => (
+          <p key={i} className={i === 0 ? '' : 'text-xs opacity-70'}>{line}</p>
+        ))}
+        {action}
+      </div>
+    );
+
+    switch (tag) {
+      case 'HARDCOPY_REQUEST':
+        return notice('Hardcopy requested', 'text-white', [bike, data.purpose && `For: ${data.purpose}`]);
+      case 'HARDCOPY_STATUS_UPDATE':
+        return data.status === 'READY_FOR_PICKUP'
+          ? notice('Hardcopy ready', 'text-emerald-700', [data.message || 'Your stamped copy is ready at the front desk.'])
+          : notice('Hardcopy update', 'text-slate-900', [data.message || bike]);
+      case 'BOOKING_REMINDER':
+        return notice('Drop-off today', 'text-amber-700', [
+          `Bring your ${bike || 'motorcycle'} in the ${data.timeWindow || 'time you picked'}.`,
+          data.ticketCode && `Ticket ${data.ticketCode}`,
+        ]);
+      case 'RESCHEDULE_CONFIRMED':
+        return notice('Booking moved', 'text-emerald-700', [
+          [data.newDropoffDate, data.newTimeWindow].filter(Boolean).join(' · '),
+          data.ticketCode && `Ticket ${data.ticketCode}`,
+        ]);
+      case 'MISSED_BOOKING_NOTICE':
+        return notice(
+          'Missed drop-off',
+          'text-rose-700',
+          [`Your ${bike || 'motorcycle'} wasn't brought in. Your booking details are saved.`, data.ticketCode && `Ticket ${data.ticketCode}`],
+          onRescheduleTicket && data.ticketCode ? (
+            <button
+              type="button"
+              onClick={() => {
+                onClose?.();
+                onRescheduleTicket(data.ticketCode!);
+              }}
+              className="mt-2 h-9 px-4 bg-orange-500 hover:bg-orange-600 text-white rounded-full text-xs font-semibold transition cursor-pointer active:scale-95"
+            >
+              Pick a new date
+            </button>
+          ) : undefined
         );
-      } catch {
+      default:
         return text;
-      }
     }
-
-    if (text.startsWith('[MISSED_BOOKING_NOTICE]')) {
-      try {
-        const data = JSON.parse(text.replace('[MISSED_BOOKING_NOTICE]', '').trim());
-        return (
-          <div className="space-y-2 text-left p-1">
-            <div className="flex items-center gap-1.5 font-bold text-xs text-rose-700">
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-              <span>Missed Drop-off Window</span>
-            </div>
-            <p className="text-[11px] text-slate-700 leading-snug">
-              {data.message}
-            </p>
-            <div className="bg-rose-50/80 border border-rose-200/80 rounded-xl p-2 text-[10px] space-y-0.5 font-mono text-slate-600">
-              <div>Ref Ticket: <span className="font-bold text-rose-800">#{data.ticketCode}</span></div>
-              <div>Unit: <span className="font-semibold text-slate-800">{data.bikeModel}</span> ({data.plateNumber})</div>
-            </div>
-            {onRescheduleTicket && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onRescheduleTicket(data.ticketCode);
-                }}
-                className="w-full py-2 px-3 bg-orange-500 hover:bg-orange-600 text-white rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer active:scale-95"
-              >
-                <CalendarSync className="w-3.5 h-3.5" />
-                <span>Reschedule Booking Now</span>
-              </button>
-            )}
-          </div>
-        );
-      } catch {
-        return text;
-      }
-    }
-
-    if (text.startsWith('[BOOKING_REMINDER]')) {
-      try {
-        const data = JSON.parse(text.replace('[BOOKING_REMINDER]', '').trim());
-        return (
-          <div className="space-y-2 text-left p-1">
-            <div className="flex items-center gap-1.5 font-bold text-xs text-amber-800">
-              <Calendar className="w-4 h-4 text-amber-600 shrink-0" />
-              <span>MotoCare Appointment Reminder</span>
-            </div>
-            <p className="text-[11px] text-slate-700 leading-snug">
-              {data.message}
-            </p>
-            <div className="bg-amber-50/80 border border-amber-200/80 rounded-xl p-2 text-[10px] space-y-0.5 text-slate-600">
-              <div>Ref: <span className="font-mono font-bold text-slate-800">#{data.ticketCode}</span></div>
-              <div>Unit: <span className="font-semibold text-slate-800">{data.bikeModel}</span> ({data.plateNumber})</div>
-              <div>Window: <span className="font-semibold text-amber-900">{data.timeWindow}</span></div>
-            </div>
-          </div>
-        );
-      } catch {
-        return text;
-      }
-    }
-
-    if (text.startsWith('[RESCHEDULE_CONFIRMED]')) {
-      try {
-        const data = JSON.parse(text.replace('[RESCHEDULE_CONFIRMED]', '').trim());
-        return (
-          <div className="space-y-2 text-left p-1">
-            <div className="flex items-center gap-1.5 font-bold text-xs text-emerald-800">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>Appointment Rescheduled</span>
-            </div>
-            <p className="text-[11px] text-slate-700 leading-snug">
-              {data.message}
-            </p>
-            <div className="bg-emerald-50/80 border border-emerald-200/80 rounded-xl p-2 text-[10px] space-y-0.5 text-slate-600">
-              <div>Ref: <span className="font-mono font-bold text-slate-800">#{data.ticketCode}</span></div>
-              <div>New Date: <span className="font-semibold text-slate-800">{data.newDropoffDate}</span></div>
-              <div>Window: <span className="font-semibold text-emerald-900">{data.newTimeWindow}</span></div>
-            </div>
-          </div>
-        );
-      } catch {
-        return text;
-      }
-    }
-
-    return text;
   };
 
   if (!isOpen) return null;
 
-  // Rendered at the end of <body> so the dark overlay always covers the whole screen
-  return createPortal(
-    <div
-      className="fixed inset-x-0 top-0 h-[100dvh] z-50 bg-black/40 flex items-end sm:items-center justify-end sm:justify-end sm:p-6"
-      style={visibleArea ? { top: visibleArea.top, height: visibleArea.height } : undefined}
-    >
-      <ScrollLock />
-      {/* Phones: as tall as 580px or the space above the keyboard, whichever is smaller */}
-      <div className="bg-white w-full sm:w-[420px] h-[min(580px,100%)] sm:h-[580px] sm:max-h-[90vh] rounded-t-[2rem] sm:rounded-[2rem] shadow-2xl border border-slate-200/90 flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-5 duration-200">
-        
-        {/* Header Bar (Light Green Theme, Clean & Harmonious) */}
-        <div className="px-5 py-3.5 border-b border-emerald-100 bg-emerald-50/80 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-2xl bg-emerald-100 text-emerald-700 border border-emerald-200/80 flex items-center justify-center shadow-2xs">
-              <Wrench className="w-4 h-4" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-slate-900 leading-tight tracking-tight">
-                  MotoCare Workshop Helpdesk
-                </span>
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              </div>
-              <span className="text-[11px] text-slate-500 font-medium block">
-                Staff reply during shop hours
-              </span>
-            </div>
+  const panel = (
+      <div
+        className={
+          isDock
+            ? `bg-white w-full sm:w-[380px] ${showBody ? 'h-[min(560px,85dvh)]' : ''} rounded-t-[1.5rem] border border-b-0 border-slate-200 shadow-[0_-8px_40px_-8px_rgba(15,23,42,0.3)] flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-5 duration-200`
+            : isPage
+            ? // Fills the screen below the top bar, so only the messages scroll
+              'bg-white w-full max-w-4xl mx-auto h-[calc(100dvh-6rem)] sm:h-[calc(100dvh-7.5rem)] lg:h-[calc(100dvh-8.5rem)] min-h-[420px] rounded-[1.75rem] border border-slate-200/90 card-elevated flex flex-col overflow-hidden'
+            : // Phones: as tall as 580px or the space above the keyboard, whichever is smaller
+              'bg-white w-full sm:w-[420px] h-[min(580px,100%)] sm:h-[580px] sm:max-h-[90vh] rounded-t-[2rem] sm:rounded-[2rem] shadow-2xl border border-slate-200/90 flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-5 duration-200'
+        }
+      >
+
+        <div
+          className={`px-5 py-3.5 border-b border-slate-100 bg-white flex items-center justify-between gap-2 shrink-0 ${isDock ? 'sm:cursor-pointer sm:select-none' : ''}`}
+          // Tablets/computers only: phones just close it (no folding down)
+          onClick={isDock ? () => window.matchMedia('(min-width: 640px)').matches && setMinimized((m) => !m) : undefined}
+        >
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold text-slate-900">Chat with the shop</h2>
+            <p className="text-xs text-slate-500">We reply during shop hours</p>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-emerald-100/70 transition cursor-pointer"
-            title="Close Helpdesk Chat"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+          {isDock && (
+            <button
+              type="button"
+              onClick={() => setMinimized((m) => !m)}
+              className="hidden sm:inline-flex p-2.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              title={minimized ? 'Open' : 'Minimize'}
+              aria-label={minimized ? 'Open chat' : 'Minimize chat'}
+            >
+              <ChevronDown className={`w-4 h-4 transition-transform ${minimized ? 'rotate-180' : ''}`} />
+            </button>
+          )}
+          {!isPage && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              title="Close"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+          </div>
         </div>
 
+        {showBody && (
+        <>
         {/* Message Feed Area */}
-        <div ref={feedRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-2 bg-slate-50">
+        <div ref={feedRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 py-4 sm:px-5 bg-slate-50">
           {loading ? (
             <SkeletonGroup label="Loading your messages" className="space-y-4 pt-1">
               {/* Chat bubbles, shop on the left and rider on the right */}
@@ -465,52 +399,55 @@ export default function MessagesModal({
             </SkeletonGroup>
           ) : messages.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center p-6 space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-orange-50 text-orange-600 flex items-center justify-center border border-orange-100 shadow-xs">
+              <div className="w-12 h-12 rounded-2xl bg-orange-50 text-orange-600 flex items-center justify-center">
                 <MessageSquare className="w-6 h-6" />
               </div>
               <div className="space-y-1">
-                <div className="text-sm font-bold text-slate-800">
-                  Welcome, {userProfile?.full_name?.split(' ')[0] || 'Rider'}!
-                </div>
+                <p className="text-sm font-bold text-slate-800">Hi, {userProfile?.full_name?.split(' ')[0] || 'Rider'}!</p>
                 <p className="text-xs text-slate-500 max-w-xs leading-relaxed">
-                  Have a question about your motorcycle service, bay queue, or parts quotation? Send a message directly to our workshop desk.
+                  No messages yet. Ask about your booking or repair: tap a question below or type your own.
                 </p>
-              </div>
-              <div className="pt-2 flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Tap a quick question below</span>
               </div>
             </div>
           ) : (
             messages.map((msg, idx) => {
               const isMe = msg.sender_role === 'customer';
-              const timeFormatted = formatMessageTimestamp(msg.created_at);
+              const timeFormatted = formatMessageTime(msg.created_at);
 
               const prevMsg = idx > 0 ? messages[idx - 1] : null;
               const isNewDay =
                 !prevMsg ||
                 new Date(msg.created_at).toDateString() !== new Date(prevMsg.created_at).toDateString();
               const dividerLabel = getDateDividerLabel(msg.created_at);
+              const sender = senderLabel(msg);
+              // Same sender again within 10 minutes: no second name/time line, bubbles sit close
+              const sameRun =
+                !!prevMsg &&
+                !isNewDay &&
+                senderLabel(prevMsg) === sender &&
+                new Date(msg.created_at).getTime() - new Date(prevMsg.created_at).getTime() < 10 * 60 * 1000;
 
               return (
-                <div key={msg.id} className="space-y-1">
+                <div key={msg.id} className={sameRun ? 'pt-0.5' : 'pt-2.5 first:pt-0'}>
                   {isNewDay && (
-                    <div className="flex items-center justify-center my-2.5">
-                      <span className="text-[10px] font-semibold bg-slate-200/80 text-slate-600 px-3 py-0.5 rounded-full shadow-2xs">
+                    <div className="flex items-center justify-center mb-2">
+                      <span className="text-[11px] font-semibold text-slate-400">
                         {dividerLabel}
                       </span>
                     </div>
                   )}
 
                   <div className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
-                    <div className="text-[11px] text-slate-400 mb-0.5 px-1.5 font-medium">
-                      {isMe ? 'You' : autoReplyText(msg.message) !== null ? 'MotoCare · Automatic reply' : 'Advisor'} • {timeFormatted}
-                    </div>
+                    {!sameRun && (
+                      <div className="text-[11px] text-slate-400 mb-1 px-1 font-medium">
+                        {isMe ? timeFormatted : `${sender} · ${timeFormatted}`}
+                      </div>
+                    )}
                     <div
-                      className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-xs leading-relaxed ${
+                      className={`max-w-[85%] ${isPage ? 'sm:max-w-[70%]' : ''} px-3.5 py-2.5 rounded-2xl text-sm leading-relaxed break-words ${
                         isMe
-                          ? 'bg-orange-500 text-white rounded-br-xs card-elevated font-medium'
-                          : 'bg-white border border-slate-200/80 text-slate-800 rounded-bl-xs card-elevated font-normal'
+                          ? 'bg-orange-500 text-white rounded-br-md'
+                          : 'bg-white border border-slate-200/80 text-slate-800 rounded-bl-md shadow-2xs'
                       }`}
                     >
                       {renderMessageContent(msg.message)}
@@ -530,14 +467,14 @@ export default function MessagesModal({
         )}
 
         {/* Quick messages */}
-        <div className="px-3.5 pt-3 bg-white border-t border-slate-100 flex gap-1.5 overflow-x-auto no-scrollbar shrink-0" role="group" aria-label="Quick messages">
+        <div className="px-3.5 sm:px-5 pt-3 bg-white border-t border-slate-100 flex gap-2 overflow-x-auto no-scrollbar shrink-0" role="group" aria-label="Quick messages">
           {quickMessages.map((quick) => (
             <button
               key={quick.label}
               type="button"
               disabled={sending || loading}
               onClick={() => setInputText(quick.text)}
-              className="shrink-0 px-3 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-orange-50 hover:border-orange-200 hover:text-orange-700 text-xs text-slate-600 whitespace-nowrap transition cursor-pointer disabled:opacity-50"
+              className="shrink-0 h-8 px-3.5 rounded-full border border-orange-200 bg-orange-50/60 hover:bg-orange-100 text-xs font-semibold text-orange-700 whitespace-nowrap transition cursor-pointer disabled:opacity-50"
               title="Put this in the message box"
             >
               {quick.label}
@@ -548,7 +485,7 @@ export default function MessagesModal({
         {/* Input Footer Bar */}
         <form
           onSubmit={handleSendMessage}
-          className="px-3.5 pt-2.5 pb-3.5 bg-white flex items-center gap-2 shrink-0"
+          className="px-3.5 sm:px-5 pt-2.5 pb-3.5 bg-white flex items-center gap-2 shrink-0"
         >
           <input
             type="text"
@@ -556,27 +493,49 @@ export default function MessagesModal({
             onChange={(e) => setInputText(e.target.value)}
             onFocus={() => window.setTimeout(scrollToBottom, 300)}
             maxLength={2000}
-            placeholder="Type your message to workshop..."
-            className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-base sm:text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:bg-white focus:ring-4 focus:ring-orange-500/10 transition"
+            placeholder="Write a message"
+            className="flex-1 min-w-0 h-11 bg-slate-50 border border-slate-200 rounded-full px-4 text-base sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-500 focus:bg-white focus:ring-4 focus:ring-orange-500/10 transition"
             disabled={sending || loading}
           />
           <button
             type="submit"
             disabled={sending || !inputText.trim()}
-            className="bg-orange-500 hover:bg-orange-600 disabled:opacity-40 text-white px-4 py-2.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition shrink-0 shadow-sm shadow-orange-500/20 cursor-pointer active:scale-95"
-            title="Send Message"
+            className="h-11 w-11 sm:w-auto sm:px-5 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold flex items-center justify-center gap-1.5 transition shrink-0 cursor-pointer active:scale-95 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-default disabled:active:scale-100"
+            title="Send"
+            aria-label="Send"
           >
-            {sending ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Send className="w-3.5 h-3.5" />
-            )}
+            {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
             <span className="hidden sm:inline">Send</span>
           </button>
         </form>
+        </>
+        )}
       </div>
-    </div>
-    ,
+  );
+
+  if (isPage) return panel;
+
+  // Dock: bottom right, no dark overlay, so the rest of the page can still be used.
+  // On phones it sits right above the keyboard.
+  if (isDock) {
+    const keyboard = visibleArea ? Math.max(0, window.innerHeight - visibleArea.top - visibleArea.height) : 0;
+    return createPortal(
+      <div className="fixed z-50 right-0 sm:right-6 left-0 sm:left-auto print:hidden" style={{ bottom: keyboard }}>
+        {panel}
+      </div>,
+      document.body
+    );
+  }
+
+  // Rendered at the end of <body> so the dark overlay always covers the whole screen
+  return createPortal(
+    <div
+      className="fixed inset-x-0 top-0 h-[100dvh] z-50 bg-black/40 flex items-end sm:items-center justify-end sm:justify-end sm:p-6"
+      style={visibleArea ? { top: visibleArea.top, height: visibleArea.height } : undefined}
+    >
+      <ScrollLock />
+      {panel}
+    </div>,
     document.body
   );
 }

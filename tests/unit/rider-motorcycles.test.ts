@@ -1,7 +1,7 @@
 // New rider's motorcycle: the form check, the one-tap models, and the overhaul price by engine size
 import { describe, expect, it } from 'vitest';
-import { cleanPlate, motorcycleInputError, POPULAR_MODELS } from '../../src/lib/riderMotorcycles';
-import { BASE_MOTORCYCLE_MODELS, ccFromName } from '../../src/utils/motorcycleCatalog';
+import { cleanPlate, motorcycleInputError } from '../../src/lib/riderMotorcycles';
+import { ccFromName } from '../../src/utils/motorcycleCatalog';
 import { BASE_MOTORCYCLE_SERVICES, formatServicePrice, formatEstimateTotal, priceForBike } from '../../src/utils/serviceCatalog';
 import type { Motorcycle } from '../../src/types/dashboard';
 
@@ -28,11 +28,6 @@ describe('motorcycle form', () => {
     expect(motorcycleInputError({ model: 'Yamaha NMAX', plate: 'ND45821', year: '' }, own, 'a')).toBeNull();
     expect(motorcycleInputError({ model: 'Yamaha NMAX', plate: 'temp', year: '' }, own)).toBeNull();
     expect(cleanPlate(' nd 4582-1 ')).toBe('ND45821');
-  });
-
-  it('one-tap models are all in the motorcycle list', () => {
-    const names = BASE_MOTORCYCLE_MODELS.map((m) => m.name);
-    for (const name of POPULAR_MODELS) expect(names).toContain(name);
   });
 });
 

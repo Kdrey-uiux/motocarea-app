@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Motorcycle, UserProfile } from '../../types/dashboard';
-import { Key, Shield, User, Mail, Phone, MessageSquare, Clock, Loader2, Plus, Edit3 } from '../../components/icons';
+import { Key, Shield, User, Mail, Phone, Clock, Loader2, Plus, Edit3 } from '../../components/icons';
+import { BTN_SECONDARY } from '../../components/ui/buttonStyles';
 import MotorcycleModal from '../modals/MotorcycleModal';
 import RiderAvatar from '../components/RiderAvatar';
 import { riderName } from '../navigation';
@@ -98,7 +99,7 @@ export default function ProfileTab({
         {/* Header with Integrated Identity */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-5 border-b border-slate-100 gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
-            <RiderAvatar profile={userProfile} size="xl" rounded="2xl" className="shadow-md shadow-orange-500/20" />
+            <RiderAvatar profile={userProfile} size="xl" rounded="2xl" />
             <div className="min-w-0">
               <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-[-0.02em] leading-snug break-words">
                 {riderName(userProfile)}
@@ -230,9 +231,9 @@ export default function ProfileTab({
         <button
           type="button"
           onClick={onOpenPasswordModal}
-          className="inline-flex items-center justify-center gap-2 bg-orange-50 hover:bg-orange-100 text-orange-600 border border-orange-200/80 text-xs font-semibold px-5 py-2.5 rounded-full transition shadow-xs shrink-0 cursor-pointer"
+          className={BTN_SECONDARY}
         >
-          <Key className="w-3.5 h-3.5 text-orange-500" />
+          <Key className="w-4 h-4 text-slate-500" />
           <span>Change Password</span>
         </button>
       </div>
@@ -304,23 +305,6 @@ export default function ProfileTab({
           }}
         />
       )}
-
-      {/* 3. Workshop Helpdesk Card */}
-      <div className={`${CARD} p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
-        <div className="flex items-start gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 mt-0.5">
-            <MessageSquare className="w-5 h-5" />
-          </div>
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">
-              Workshop Helpdesk & Mechanic Support
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Have questions regarding your repair progress or motorcycle parts? Reach our on-duty technicians anytime via the floating chat button.
-            </p>
-          </div>
-        </div>
-      </div>
 
       {/* Mounted only while open, so every visit starts with an empty form */}
       {userId && isPhoneModalOpen && (

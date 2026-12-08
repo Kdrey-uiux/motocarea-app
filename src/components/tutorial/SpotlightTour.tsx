@@ -20,8 +20,8 @@ const TOUR_STEPS: TourStep[] = [
     tab: 'overview',
     title: { en: 'Getting around', tl: 'Paglipat ng page' },
     body: {
-      en: 'Switch between your Dashboard, Book Service and Service History here.',
-      tl: 'Dito ka lilipat sa Dashboard, Book Service at Service History.',
+      en: 'Switch between your Dashboard, Book Service, Service History and Messages here.',
+      tl: 'Dito ka lilipat sa Dashboard, Book Service, Service History at Messages.',
     },
   },
   {
@@ -65,8 +65,8 @@ const TOUR_STEPS: TourStep[] = [
     tab: 'overview',
     title: { en: 'Message the shop', tl: 'Mag-message sa shop' },
     body: {
-      en: 'Questions about your booking or repair? Chat with us here. You can open this guide again from the Guide button at the top.',
-      tl: 'May tanong sa booking o sa gawa? I-chat mo kami rito. Mabubuksan mo ulit ang guide na ito sa Guide button sa itaas.',
+      en: 'Questions about your booking or repair? Tap here or open Messages in the menu. You can open this guide again from the Guide button at the top.',
+      tl: 'May tanong sa booking o sa gawa? Pindutin ito o buksan ang Messages sa menu. Mabubuksan mo ulit ang guide na ito sa Guide button sa itaas.',
     },
   },
 ];

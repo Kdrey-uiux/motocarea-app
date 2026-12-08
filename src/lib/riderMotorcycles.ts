@@ -4,18 +4,6 @@ import { Motorcycle } from '../types/dashboard';
 /** Plate without spaces or dashes, upper case: "nd 4582-1" -> "ND45821" (for comparing) */
 export const cleanPlate = (str: string) => str.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
 
-/** Common motorcycles at the shop: one tap fills the model (names as in the catalog) */
-export const POPULAR_MODELS = [
-  'Honda Click 125',
-  'Honda BeAT',
-  'Yamaha Mio i 125',
-  'Yamaha NMAX',
-  'Yamaha Aerox',
-  'Honda TMX125 Alpha',
-  'Honda XRM125 DS',
-  'Suzuki Raider R150 Fi',
-];
-
 export interface MotorcycleInput {
   model: string;
   plate: string;

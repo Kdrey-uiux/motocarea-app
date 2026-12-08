@@ -1,4 +1,4 @@
-export type TabType = 'overview' | 'book' | 'history' | 'profile' | 'settings';
+export type TabType = 'overview' | 'book' | 'history' | 'messages' | 'profile' | 'settings';
 
 export interface BikeModel {
   id?: string;
@@ -75,6 +75,7 @@ export const CUSTOMER_TAB_SLUGS: Record<TabType, string> = {
   overview: '',
   book: 'book',
   history: 'service-records',
+  messages: 'messages',
   profile: 'profile',
   settings: 'settings',
 };

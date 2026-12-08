@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { X, Info } from '../../components/icons';
+import { X } from '../../components/icons';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
 import { MISSED_POLICY } from '../../lib/missedPolicy';
 import { TIME_SLOTS } from '../../utils/bookingLifecycle';
@@ -14,45 +14,41 @@ const GRACE_MINUTES = TIME_SLOTS[0]?.graceMinutes ?? 30;
 /** Plain-language booking rules for riders. Keep in step with the code these come from. */
 const RULES: { title: string; items: string[] }[] = [
   {
-    title: 'Booking',
+    title: 'How booking works',
     items: [
-      'Pick your motorcycle, the service, a day and an arrival time.',
-      'The shop checks your booking first. You will see "Waiting for the shop to accept" until they do.',
-      'One booking per motorcycle at a time. Finish or cancel the current one before booking it again.',
-      'The shop is closed on Sundays. Each day has a limited number of online bookings.',
-      'Prices shown are estimates only. You pay at the counter.',
+      'Choose your motorcycle, the service, the day, and the time you will arrive.',
+      'The shop looks at your booking and accepts it. We email you when it is accepted.',
+      'Each motorcycle can have one booking at a time. Finish or cancel it before booking that motorcycle again.',
+      'We are closed on Sundays, and only a few slots are open each day.',
+      'Prices are estimates. You pay in cash at the shop.',
     ],
   },
   {
-    title: 'Arriving',
+    title: 'On the day',
     items: [
-      `Come within your arrival time. You get ${GRACE_MINUTES} minutes extra after it ends.`,
-      'If you do not arrive by then, the booking is marked as missed.',
-      'Running late? Message the shop before your time ends.',
+      `Arrive within the time you picked. We wait ${GRACE_MINUTES} minutes more after it ends.`,
+      'If you do not come by then, it counts as a missed booking.',
+      'Running late? Send us a message before your time ends.',
     ],
   },
   {
     title: 'Changing or cancelling',
     items: [
-      'To change the day or time, use Messages › "Change my booking". The shop will update it for you.',
-      'You can cancel while the shop has not accepted yet, or before the repair starts (Check-in).',
-      'After a missed booking, you can pick a new day yourself with Reschedule.',
+      'Need a different day or time? Send us a message and we will change it for you.',
+      'You can cancel anytime before we start working on your motorcycle.',
+      'Missed your day? You can pick a new one yourself.',
     ],
   },
   {
-    title: 'Missed bookings',
+    title: 'If you miss bookings',
     items: [
-      `Missing ${MISSED_POLICY.strikes} bookings within ${MISSED_POLICY.windowDays} days pauses online booking for ${MISSED_POLICY.pauseDays} days.`,
-      'You can still walk in while online booking is paused.',
-      'Had a good reason? Tell the shop in Messages. They can excuse a missed booking.',
+      `Miss ${MISSED_POLICY.strikes} bookings within ${MISSED_POLICY.windowDays} days and you cannot book online for ${MISSED_POLICY.pauseDays} days. You can still walk in.`,
+      'Had a good reason? Tell us, and we will not count it.',
     ],
   },
   {
-    title: 'If the shop cannot accept',
-    items: [
-      'The shop will tell you why in Messages, and it shows in Service History.',
-      'You can book another day anytime.',
-    ],
+    title: 'If we cannot accept your booking',
+    items: ['We send you a message with the reason. You can book another day anytime.'],
   },
 ];
 
@@ -61,7 +57,7 @@ export default function BookingRulesModal({ isOpen, onClose }: BookingRulesModal
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center sm:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -69,46 +65,58 @@ export default function BookingRulesModal({ isOpen, onClose }: BookingRulesModal
     >
       <ScrollLock />
       <div
-        className="bg-white border border-slate-200/90 rounded-[2rem] max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-xl animate-in fade-in zoom-in-95 duration-200"
+        className="bg-white w-full sm:max-w-lg max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden animate-in fade-in slide-in-from-bottom-4 sm:zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-orange-50 flex items-center justify-center shrink-0">
-              <Info className="w-4 h-4 text-orange-600" />
-            </div>
-            <h3 id="booking-rules-title" className="text-base font-bold text-slate-900">
+        {/* Header */}
+        <div className="flex items-start justify-between gap-3 px-5 sm:px-6 pt-5 pb-4 border-b border-slate-100">
+          <div>
+            <h3 id="booking-rules-title" className="text-lg font-bold text-slate-900">
               Booking rules
             </h3>
+            <p className="text-sm text-slate-500 mt-0.5">What to know before you book.</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
-            title="Close"
+            className="w-9 h-9 -mr-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition cursor-pointer shrink-0"
+            aria-label="Close"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
-        {RULES.map((section) => (
-          <section key={section.title} className="space-y-1.5">
-            <h4 className="text-sm font-bold text-slate-900">{section.title}</h4>
-            <ul className="list-disc pl-5 space-y-1 text-sm text-slate-600 leading-relaxed">
-              {section.items.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </section>
-        ))}
+        {/* Rules */}
+        <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-6">
+          {RULES.map((section, i) => (
+            <section key={section.title} className="flex gap-3.5">
+              <span className="w-7 h-7 rounded-full bg-orange-100 text-orange-700 text-sm font-bold flex items-center justify-center shrink-0">
+                {i + 1}
+              </span>
+              <div className="min-w-0 space-y-2 pt-0.5">
+                <h4 className="text-[15px] font-bold text-slate-900">{section.title}</h4>
+                <ul className="space-y-2">
+                  {section.items.map((item) => (
+                    <li key={item} className="text-[15px] sm:text-sm text-slate-600 leading-relaxed">
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </section>
+          ))}
+        </div>
 
-        <button
-          type="button"
-          onClick={onClose}
-          className="w-full h-10 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition cursor-pointer"
-        >
-          Got it
-        </button>
+        {/* Footer */}
+        <div className="px-5 sm:px-6 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-slate-100">
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full h-11 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition cursor-pointer"
+          >
+            Got it
+          </button>
+        </div>
       </div>
     </div>,
     document.body

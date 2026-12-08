@@ -4,7 +4,7 @@ import { SignOutIcon, X, ChevronRight, MapPin, Navigation, PanelLeft } from '../
 import { useShopInfo } from '../../utils/shopInfo';
 import MotoCareLogo from '../../components/brand/MotoCareLogo';
 import { useLockBodyScroll } from '../../hooks/useLockBodyScroll';
-import { RIDER_PAGES, RIDER_SETTINGS_PAGE, riderName, riderContactLine } from '../navigation';
+import { RIDER_PAGES, RIDER_SETTINGS_PAGE, riderName, riderContactLine, riderInitial } from '../navigation';
 import RiderAvatar from './RiderAvatar';
 
 interface DashboardSidebarProps {
@@ -17,6 +17,8 @@ interface DashboardSidebarProps {
   /** Desktop sidebar closed to icons only */
   isCollapsed: boolean;
   onToggleCollapsed: () => void;
+  /** Pages to leave out of the menu (a blocked rider has no Messages) */
+  hiddenPages?: TabType[];
 }
 
 /**
@@ -32,7 +34,9 @@ export default function DashboardSidebar({
   setIsMobileMenuOpen,
   isCollapsed,
   onToggleCollapsed,
+  hiddenPages = [],
 }: DashboardSidebarProps) {
+  const pages = RIDER_PAGES.filter((page) => !hiddenPages.includes(page.id));
   const shop = useShopInfo();
   // The page behind the phone menu stays still (desktop never opens it)
   useLockBodyScroll(isMobileMenuOpen);
@@ -79,7 +83,7 @@ export default function DashboardSidebar({
           </div>
 
           <nav className="bg-white rounded-2xl border border-slate-200/70 p-1.5 shrink-0" aria-label="Pages">
-            {RIDER_PAGES.map((item) => {
+            {pages.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
               return (
@@ -207,7 +211,7 @@ export default function DashboardSidebar({
             aria-label="Pages"
           >
             {!isCollapsed && <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Menu</p>}
-            {RIDER_PAGES.map((item) => {
+            {pages.map((item) => {
               const Icon = item.icon;
               return (
                 <SideButton
@@ -232,9 +236,9 @@ export default function DashboardSidebar({
             isActive={activeTab === 'profile'}
             collapsed={isCollapsed}
             onClick={() => setActiveTab('profile')}
-            plainIcon
           >
-            <RiderAvatar profile={userProfile} size="sm" />
+            {/* The rider's initial in the same tile as the other menu icons */}
+            <span className="text-sm font-bold">{riderInitial(userProfile)}</span>
           </SideButton>
           <SideButton
             label={RIDER_SETTINGS_PAGE.label}

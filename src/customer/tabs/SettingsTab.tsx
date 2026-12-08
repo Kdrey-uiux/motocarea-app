@@ -100,7 +100,7 @@ export default function SettingsTab({
           <button
             type="button"
             onClick={onOpenPasswordModal}
-            className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-4 py-2.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 transition cursor-pointer active:scale-95"
+            className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-4 py-2.5 rounded-full bg-white border border-slate-300 text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.12)] hover:border-slate-400 hover:shadow-[0_2px_4px_rgba(15,23,42,0.08),0_6px_14px_-4px_rgba(15,23,42,0.18)] text-sm font-semibold transition cursor-pointer active:scale-95"
           >
             <span className="sm:hidden">Password</span>
             <span className="hidden sm:inline">Change password</span>

@@ -25,7 +25,9 @@ export default function Pagination({
   return (
     <div className={`flex items-center justify-between gap-3 text-xs sm:text-sm text-slate-500 ${className}`}>
       <span className="tabular-nums">
-        Showing {firstIndex + 1}–{firstIndex + shown} of {total} {total === 1 ? noun.replace(/s$/, '') : noun}
+        {/* One page: just the count ("1 service"), no "Showing 1–1 of 1" */}
+        {totalPages > 1 ? `Showing ${firstIndex + 1}–${firstIndex + shown} of ` : ''}
+        {total} {total === 1 ? noun.replace(/s$/, '') : noun}
       </span>
       {totalPages > 1 && (
         <div className="flex items-center gap-2">

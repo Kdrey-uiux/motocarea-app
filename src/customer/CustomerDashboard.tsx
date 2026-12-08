@@ -7,6 +7,7 @@ import { TabType, Motorcycle, ServiceTicket, UserProfile, customerTabFromSlug, c
 // Modular Components
 import DashboardSidebar from './components/DashboardSidebar';
 import DashboardHeader from './components/DashboardHeader';
+import TopToast from './components/TopToast';
 import OverviewTab from './tabs/OverviewTab';
 import ServiceHistoryTab from './tabs/ServiceHistoryTab';
 import BookServiceTab from './tabs/BookServiceTab';
@@ -15,6 +16,7 @@ import SettingsTab from './tabs/SettingsTab';
 
 // Modals
 import ChangePasswordModal from './modals/ChangePasswordModal';
+import { readBookingDraft, clearAllBookingDrafts } from '../utils/bookingDraft';
 import MessagesModal from './modals/MessagesModal';
 import ConfirmLogoutModal from '../components/auth/ConfirmLogoutModal';
 import CancelBookingModal from './modals/CancelBookingModal';
@@ -23,7 +25,7 @@ import { hasSkippedAddBike, rememberSkipAddBike } from '../lib/riderMotorcycles'
 import SpotlightTour from '../components/tutorial/SpotlightTour';
 import { fetchMissedSummary, formatPauseDate, MISSED_POLICY, MissedSummary } from '../lib/missedPolicy';
 
-import { MessageSquare, CheckCircle2 } from '../components/icons';
+import { MessageSquare } from '../components/icons';
 import { HardcopyRequest, fetchHardcopyRequests } from '../lib/hardcopyService';
 import { runMissedBookingScanInBackground, checkAndSendBookingReminders } from '../utils/bookingLifecycle';
 import { TICKET_SYNC_CHANNEL, TICKET_SYNC_EVENT, broadcastTicketSync, debounce } from '../lib/realtimeSync';
@@ -105,13 +107,15 @@ export default function CustomerDashboard() {
 
   // Modals & Actions
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
-  const [isMessagesModalOpen, setIsMessagesModalOpen] = useState(false);
+  // Chat window from the chat button (the full chat is the Messages page)
+  const [isChatOpen, setIsChatOpen] = useState(false);
   const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [cancellingTicket, setCancellingTicket] = useState<ServiceTicket | null>(null);
   const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
   const [isCancellingTicket, setIsCancellingTicket] = useState(false);
   const [cancelSuccessMsg, setCancelSuccessMsg] = useState<string | null>(null);
+  const closeCancelToast = useCallback(() => setCancelSuccessMsg(null), []);
   const [selectedBikeId, setSelectedBikeId] = useState('');
   const [isTourOpen, setIsTourOpen] = useState(false);
   const [rescheduleTicket, setRescheduleTicket] = useState<ServiceTicket | null>(null);
@@ -127,6 +131,24 @@ export default function CustomerDashboard() {
     if (match) setSelectedBikeId(match.id);
     setActiveTab('book');
   }, [setActiveTab]);
+
+  // After a page refresh the reschedule in progress comes back from the saved booking draft
+  // (utils/bookingDraft.ts), once the rider's tickets have loaded
+  const draftRescheduleId = !rescheduleTicket && activeTab === 'book' ? readBookingDraft(userId)?.rescheduleId : null;
+  const bookingReschedule =
+    rescheduleTicket ??
+    (draftRescheduleId
+      ? serviceHistory.find((t) => t.id === draftRescheduleId) || activeTickets.find((t) => t.id === draftRescheduleId) || null
+      : null);
+
+  // "Reschedule" button on a missed-booking message in Messages
+  const openRescheduleByCode = (code: string) => {
+    const match =
+      serviceHistory.find((t) => t.ticket_code === code) ||
+      activeTickets.find((t) => t.ticket_code === code);
+    if (match) handleOpenReschedule(match);
+    else setActiveTab('book');
+  };
 
   const loadDashboardData = useCallback(async (uid: string) => {
     try {
@@ -337,6 +359,8 @@ export default function CustomerDashboard() {
 
   const executeLogout = async () => {
     setIsLoggingOut(true);
+    // Half-filled bookings stay on this device only while signed in
+    clearAllBookingDrafts();
     await supabase.auth.signOut();
     // Hard cache flush: burns the browser history snapshot so Back button cannot return
     window.location.replace('/login');
@@ -347,14 +371,14 @@ export default function CustomerDashboard() {
       alert(
         `Ticket ${ticket.ticket_code} is already at the shop (${riderStageName(ticket.stage)}), so it can no longer be cancelled here. Please message the shop if you need to change it.`
       );
-      setIsMessagesModalOpen(true);
+      setActiveTab('messages');
       return;
     }
     setCancellingTicket(ticket);
     setIsCancelModalOpen(true);
   };
 
-  const executeCancelTicket = async () => {
+  const executeCancelTicket = async (reason: string) => {
     if (!cancellingTicket) return;
     setIsCancellingTicket(true);
     try {
@@ -364,7 +388,8 @@ export default function CustomerDashboard() {
         .update({
           status: 'CANCELLED',
           cancelled_at: new Date().toISOString(),
-          cancellation_reason: 'Cancelled by customer',
+          // Starts with "Cancelled by customer" so screens can tell it apart from a shop cancel
+          cancellation_reason: `Cancelled by customer: ${reason.slice(0, 200)}`,
         })
         .eq('id', cancellingTicket.id)
         .eq('user_id', userId)
@@ -383,8 +408,7 @@ export default function CustomerDashboard() {
       setIsCancelModalOpen(false);
       const code = cancellingTicket.ticket_code;
       setCancellingTicket(null);
-      setCancelSuccessMsg(`Booking #${code} has been cancelled. Vehicle slot is now released.`);
-      setTimeout(() => setCancelSuccessMsg(null), 4000);
+      setCancelSuccessMsg(`Ticket ${code}. The slot is open for other riders.`);
     } catch (err: unknown) {
       console.error('Error cancelling ticket:', err);
       alert('Failed to cancel service ticket. Please try again or contact shop support.');
@@ -420,6 +444,7 @@ export default function CustomerDashboard() {
         setIsMobileMenuOpen={setIsMobileMenuOpen}
         isCollapsed={isSidebarCollapsed}
         onToggleCollapsed={toggleSidebar}
+        hiddenPages={blockedReason !== null ? ['messages'] : []}
       />
 
       <div
@@ -441,7 +466,7 @@ export default function CustomerDashboard() {
           isSidebarCollapsed={isSidebarCollapsed}
         />
 
-        <main className="p-3 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6 pb-36 sm:pb-32 md:pt-24 lg:pt-24 print:!p-0 print:max-w-none">
+        <main className={`p-3 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6 ${activeTab === 'messages' ? '' : 'pb-36 sm:pb-32'} md:pt-24 lg:pt-24 print:!p-0 print:max-w-none`}>
           {blockedReason !== null && (
             <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 print:hidden">
               <p className="font-semibold">Your account is blocked by the shop.</p>
@@ -492,7 +517,7 @@ export default function CustomerDashboard() {
               <button
                 type="button"
                 onClick={() => setActiveTab('overview')}
-                className="mt-2 h-10 px-5 rounded-full border border-slate-200 text-slate-700 hover:bg-slate-50 text-sm font-semibold cursor-pointer"
+                className="mt-2 h-10 px-5 rounded-full bg-white border border-slate-300 text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.12)] hover:border-slate-400 hover:shadow-[0_2px_4px_rgba(15,23,42,0.08),0_6px_14px_-4px_rgba(15,23,42,0.18)] text-sm font-semibold cursor-pointer"
               >
                 Back to dashboard
               </button>
@@ -511,7 +536,7 @@ export default function CustomerDashboard() {
               <button
                 type="button"
                 onClick={() => setActiveTab('overview')}
-                className="mt-2 h-10 px-5 rounded-full border border-slate-200 text-slate-700 hover:bg-slate-50 text-sm font-semibold cursor-pointer"
+                className="mt-2 h-10 px-5 rounded-full bg-white border border-slate-300 text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.12)] hover:border-slate-400 hover:shadow-[0_2px_4px_rgba(15,23,42,0.08),0_6px_14px_-4px_rgba(15,23,42,0.18)] text-sm font-semibold cursor-pointer"
               >
                 Back to dashboard
               </button>
@@ -520,15 +545,14 @@ export default function CustomerDashboard() {
 
           {activeTab === 'book' && blockedReason === null && !missedSummary?.pausedUntil && (
             <BookServiceTab
-              key={rescheduleTicket?.id ?? 'new-booking'}
+              key={bookingReschedule?.id ?? 'new-booking'}
               userId={userId}
               userProfile={userProfile}
               motorcycles={motorcycles}
               selectedBikeId={selectedBikeId}
               setSelectedBikeId={setSelectedBikeId}
               activeTickets={activeTickets}
-              serviceHistory={serviceHistory}
-              rescheduleTicket={rescheduleTicket}
+              rescheduleTicket={bookingReschedule}
               onCancelReschedule={() => setRescheduleTicket(null)}
               onBookingComplete={async () => {
                 setRescheduleTicket(null);
@@ -536,7 +560,7 @@ export default function CustomerDashboard() {
                 setActiveTab('overview');
               }}
               onNavigateTab={(tab) => setActiveTab(tab)}
-              onOpenChat={() => setIsMessagesModalOpen(true)}
+              onOpenChat={() => setActiveTab('messages')}
               onRequestCancelTicket={handleRequestCancelTicket}
             />
           )}
@@ -551,13 +575,36 @@ export default function CustomerDashboard() {
                 if (userId) fetchHardcopyRequests(userId).then(setHardcopyRequests);
               }}
               onNavigateTab={(tab) => setActiveTab(tab)}
-              onOpenHelpdesk={() => setIsMessagesModalOpen(true)}
+              onOpenHelpdesk={() => setActiveTab('messages')}
               onRescheduleTicket={handleOpenReschedule}
               onRefreshData={() => {
                 if (userId) loadDashboardData(userId);
               }}
             />
           )}
+
+          {activeTab === 'messages' &&
+            (blockedReason === null ? (
+              <MessagesModal
+                variant="page"
+                userId={userId}
+                userProfile={userProfile}
+                activeTickets={activeTickets}
+                serviceHistory={serviceHistory}
+                onRescheduleTicket={openRescheduleByCode}
+              />
+            ) : (
+              <div className={`${CARD} p-6 sm:p-10 text-center space-y-2`}>
+                <p className="text-lg font-bold text-slate-900">Messages are not available</p>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('overview')}
+                  className="mt-2 h-10 px-5 rounded-full bg-white border border-slate-300 text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.12)] hover:border-slate-400 hover:shadow-[0_2px_4px_rgba(15,23,42,0.08),0_6px_14px_-4px_rgba(15,23,42,0.18)] text-sm font-semibold cursor-pointer"
+                >
+                  Back to dashboard
+                </button>
+              </div>
+            ))}
 
           {activeTab === 'profile' && (
             <ProfileTab
@@ -576,7 +623,7 @@ export default function CustomerDashboard() {
           {activeTab === 'settings' && (
             <SettingsTab
               onOpenPasswordModal={() => setIsPasswordModalOpen(true)}
-              onOpenHelpdesk={() => setIsMessagesModalOpen(true)}
+              onOpenHelpdesk={() => setActiveTab('messages')}
               onNavigateTab={(tab) => setActiveTab(tab)}
               themePreference={themePreference}
               onChangeTheme={setThemePreference}
@@ -586,55 +633,42 @@ export default function CustomerDashboard() {
         </main>
       </div>
 
-      {/* Floating Action Button (FAB) para sa Helpdesk Chat (hidden for a blocked rider: they can't send messages) */}
-      {blockedReason === null && (
-      <button
-        id="tour-helpdesk-chat"
-        type="button"
-        onClick={() => setIsMessagesModalOpen(true)}
-        className={`fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40 bg-orange-500 hover:bg-orange-600 text-white p-3 sm:px-4 sm:py-3 rounded-full shadow-lg shadow-orange-500/25 hover:shadow-xl items-center gap-2.5 transition-transform duration-150 hover:scale-105 active:scale-95 border-2 border-white/90 group transform-gpu ${
-          isMobileMenuOpen ? 'hidden' : 'flex'
-        }`}
-        title="Open Workshop Helpdesk"
-      >
-        <div className="relative">
-          <MessageSquare className="w-5 h-5 text-white" />
-          <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-emerald-400 rounded-full border-2 border-orange-500 animate-pulse" />
-        </div>
-        <span className="hidden sm:inline text-xs font-bold tracking-wide">
-          Workshop Chat
-        </span>
-      </button>
+      {/* Workshop Chat button: on the Dashboard only. Opens the chat as a popup right here.
+          Hidden for a blocked rider (they can't send messages). */}
+      {blockedReason === null && activeTab === 'overview' && !isChatOpen && (
+        <button
+          id="tour-helpdesk-chat"
+          type="button"
+          onClick={() => setIsChatOpen(true)}
+          className={`fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40 h-14 w-14 sm:w-auto sm:pl-4 sm:pr-5 bg-orange-500 hover:bg-orange-600 text-white rounded-full shadow-xl shadow-orange-500/30 items-center justify-center gap-2 transition active:scale-95 hover:-translate-y-0.5 ${
+            isMobileMenuOpen ? 'hidden' : 'flex'
+          }`}
+          aria-label="Chat with the shop"
+        >
+          <MessageSquare className="w-6 h-6 sm:w-5 sm:h-5" />
+          <span className="hidden sm:inline text-sm font-semibold">Chat with the shop</span>
+        </button>
       )}
 
       {/* Cancellation Success Feedback Toast */}
-      {cancelSuccessMsg && (
-        <div className="fixed bottom-20 right-4 sm:bottom-6 sm:right-24 z-50 bg-slate-900/95 text-white border border-emerald-500/50 shadow-2xl px-4 py-3 rounded-2xl flex items-center gap-2.5 text-xs animate-in slide-in-from-bottom duration-200">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span className="font-semibold text-emerald-100">{cancelSuccessMsg}</span>
-        </div>
-      )}
+      <TopToast
+        toast={cancelSuccessMsg ? { key: 1, tone: 'success', title: 'Booking cancelled', message: cancelSuccessMsg } : null}
+        onClose={closeCancelToast}
+      />
 
       {/* Modals */}
+      {/* Chat window at the bottom right (like Facebook): stays open while the rider moves
+          between pages; hidden on the Messages page, which already shows the full chat */}
       <MessagesModal
-        isOpen={isMessagesModalOpen}
-        onClose={() => setIsMessagesModalOpen(false)}
+        variant="dock"
+        isOpen={isChatOpen && blockedReason === null && activeTab !== 'messages'}
+        onClose={() => setIsChatOpen(false)}
         userId={userId}
         userProfile={userProfile}
         activeTickets={activeTickets}
         serviceHistory={serviceHistory}
-        onRescheduleTicket={(code) => {
-          const match =
-            serviceHistory.find((t) => t.ticket_code === code) ||
-            activeTickets.find((t) => t.ticket_code === code);
-          if (match) {
-            handleOpenReschedule(match);
-          } else {
-            setActiveTab('book');
-          }
-        }}
+        onRescheduleTicket={openRescheduleByCode}
       />
-
       <ChangePasswordModal
         isOpen={isPasswordModalOpen}
         onClose={() => setIsPasswordModalOpen(false)}

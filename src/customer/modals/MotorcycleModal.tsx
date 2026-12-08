@@ -88,7 +88,7 @@ function MotorcycleModalBody({ userId, motorcycles, editing, welcome, onClose, o
           )}
         </div>
 
-        <MotorcycleFields value={value} onChange={setValue} showPopular={!editing} idPrefix="bike-modal" />
+        <MotorcycleFields value={value} onChange={setValue} idPrefix="bike-modal" />
 
         {error && (
           <p role="alert" className="flex items-start gap-2 text-sm text-rose-700">

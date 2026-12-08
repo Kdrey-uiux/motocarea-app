@@ -1,4 +1,4 @@
-import { LayoutGrid, Calendar, History, Settings } from '../components/icons';
+import { LayoutGrid, Calendar, History, MessageSquare, Settings } from '../components/icons';
 import { TabType, UserProfile } from '../types/dashboard';
 
 /**
@@ -9,6 +9,7 @@ export const RIDER_PAGES: { id: TabType; label: string; icon: typeof LayoutGrid 
   { id: 'overview', label: 'Dashboard', icon: LayoutGrid },
   { id: 'book', label: 'Book Service', icon: Calendar },
   { id: 'history', label: 'Service History', icon: History },
+  { id: 'messages', label: 'Messages', icon: MessageSquare },
 ];
 
 /** Account pages (bottom of the sidebar / phone menu); Profile is shown as the rider's avatar */

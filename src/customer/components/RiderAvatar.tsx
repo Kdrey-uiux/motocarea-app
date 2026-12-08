@@ -8,7 +8,7 @@ const SIZES = {
   xl: 'w-14 h-14 text-lg',
 };
 
-/** The rider's initial on the orange badge (sidebar, phone menu, Profile) */
+/** The rider's initial on a soft orange circle (sidebar, phone menu, Profile) */
 export default function RiderAvatar({
   profile,
   size = 'md',
@@ -23,7 +23,7 @@ export default function RiderAvatar({
   return (
     <span
       aria-hidden="true"
-      className={`${SIZES[size]} ${rounded === 'full' ? 'rounded-full' : 'rounded-2xl'} bg-gradient-to-tr from-orange-500 to-amber-500 text-white font-bold flex items-center justify-center shrink-0 ${className}`}
+      className={`${SIZES[size]} ${rounded === 'full' ? 'rounded-full' : 'rounded-2xl'} bg-gradient-to-br from-orange-50 to-amber-100 text-orange-700 ring-1 ring-inset ring-orange-200/80 font-bold flex items-center justify-center shrink-0 ${className}`}
     >
       {riderInitial(profile)}
     </span>
