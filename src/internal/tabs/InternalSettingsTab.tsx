@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { workshopSupabase } from '../../lib/supabase';
+import { changeOwnPassword } from '../../lib/passwordChange';
 import { passwordChecks } from '../../utils/validators';
 import type { ThemePreference } from '../../utils/theme';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
@@ -61,6 +62,7 @@ function SettingRow({
 }
 
 function ChangePasswordModal({ currentUserName, onClose }: { currentUserName: string; onClose: () => void }) {
+  const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -86,6 +88,10 @@ function ChangePasswordModal({ currentUserName, onClose }: { currentUserName: st
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    if (!currentPassword) {
+      setErrorMsg('Please enter your current password.');
+      return;
+    }
     if (!isValid) {
       setErrorMsg('The new password does not meet all the rules yet.');
       return;
@@ -96,10 +102,11 @@ function ChangePasswordModal({ currentUserName, onClose }: { currentUserName: st
     }
 
     setSaving(true);
-    const { error } = await workshopSupabase.auth.updateUser({ password: newPassword });
+    // Supabase checks the current password, then emails a "password changed" notice
+    const failure = await changeOwnPassword(workshopSupabase, currentPassword, newPassword);
     setSaving(false);
-    if (error) {
-      setErrorMsg(error.message);
+    if (failure) {
+      setErrorMsg(failure);
       return;
     }
 
@@ -109,7 +116,7 @@ function ChangePasswordModal({ currentUserName, onClose }: { currentUserName: st
       actor: currentUserName,
       details: `${currentUserName} changed their own password.`,
     });
-    toast.success('Your password was changed.');
+    toast.success('Your password was changed. A notice was sent to your email.');
     onClose();
   };
 
@@ -128,6 +135,27 @@ function ChangePasswordModal({ currentUserName, onClose }: { currentUserName: st
         {errorMsg && <p className="px-3.5 py-2.5 rounded-2xl bg-rose-50 text-rose-700 text-sm">{errorMsg}</p>}
 
         <div className="space-y-1.5">
+          <label htmlFor="settings-current-password" className="text-sm font-semibold text-slate-800 block">
+            Current password
+          </label>
+          <div className="relative">
+            <input
+              id="settings-current-password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="current-password"
+              autoFocus
+              value={currentPassword}
+              onChange={(e) => {
+                setCurrentPassword(e.target.value);
+                setErrorMsg(null);
+              }}
+              className={INPUT}
+            />
+            {eyeButton}
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
           <label htmlFor="settings-new-password" className="text-sm font-semibold text-slate-800 block">
             New password
           </label>
@@ -136,7 +164,6 @@ function ChangePasswordModal({ currentUserName, onClose }: { currentUserName: st
               id="settings-new-password"
               type={showPassword ? 'text' : 'password'}
               autoComplete="new-password"
-              autoFocus
               value={newPassword}
               onChange={(e) => {
                 setNewPassword(e.target.value);
@@ -194,7 +221,7 @@ function ChangePasswordModal({ currentUserName, onClose }: { currentUserName: st
           </button>
           <button
             type="submit"
-            disabled={saving || !newPassword || !confirmPassword}
+            disabled={saving || !currentPassword || !newPassword || !confirmPassword}
             className="px-5 py-2 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold shadow-md shadow-orange-500/25 transition cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
           >
             {saving && <Loader2 className="w-4 h-4 animate-spin" />}

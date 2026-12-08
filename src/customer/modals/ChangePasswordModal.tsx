@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom';
 import { useState, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
+import { changeOwnPassword } from '../../lib/passwordChange';
 import {
   KeyRound,
   Eye,
@@ -20,6 +21,8 @@ interface ChangePasswordModalProps {
 }
 
 export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordModalProps) {
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
@@ -54,6 +57,11 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
     setPasswordError(null);
     setPasswordSuccess(null);
 
+    if (!currentPassword) {
+      setPasswordError('Please enter your current password.');
+      return;
+    }
+
     if (!isPasswordValid) {
       setPasswordError('Please fulfill all password security requirements below.');
       return;
@@ -66,10 +74,15 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
 
     setPasswordLoading(true);
     try {
-      const { error } = await supabase.auth.updateUser({ password: newPassword });
-      if (error) throw error;
+      // Supabase checks the current password, then emails a "password changed" notice
+      const failure = await changeOwnPassword(supabase, currentPassword, newPassword);
+      if (failure) {
+        setPasswordError(failure);
+        return;
+      }
 
-      setPasswordSuccess('Password successfully updated!');
+      setPasswordSuccess('Password updated. We sent a notice to your email.');
+      setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
       setTouched({ newPassword: false, confirmPassword: false });
@@ -77,15 +90,15 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
         onClose();
         setPasswordSuccess(null);
       }, 1500);
-    } catch (err: unknown) {
-      const errorMsg = err instanceof Error ? err.message : 'Failed to change password.';
-      setPasswordError(errorMsg);
+    } catch {
+      setPasswordError('Your password could not be changed. Please check your connection and try again.');
     } finally {
       setPasswordLoading(false);
     }
   };
 
   const handleClose = () => {
+    setCurrentPassword('');
     setNewPassword('');
     setConfirmPassword('');
     setPasswordError(null);
@@ -141,6 +154,30 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
           </div>
         )}
 
+          {/* Current password: proves it's really the account owner */}
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Current password</label>
+            <div className="relative">
+              <input
+                type={showCurrentPassword ? 'text' : 'password'}
+                required
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="The password you sign in with"
+                className={`${fieldBase} border-slate-200 focus:border-orange-500 focus:ring-orange-500/10`}
+              />
+              <button
+                type="button"
+                onClick={() => setShowCurrentPassword(!showCurrentPassword)}
+                className={eyeButton}
+                title={showCurrentPassword ? 'Hide password' : 'Show password'}
+              >
+                {showCurrentPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
           {/* New Password Field */}
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1.5">
@@ -153,6 +190,7 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
                 value={newPassword}
                 onBlur={() => setTouched((p) => ({ ...p, newPassword: true }))}
                 onChange={(e) => setNewPassword(e.target.value)}
+                autoComplete="new-password"
                 placeholder="Enter at least 8 characters"
                 className={`${fieldBase} ${
                   isPasswordValid
@@ -300,7 +338,7 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
           </button>
           <button
             type="submit"
-            disabled={passwordLoading || !isPasswordValid || !isPasswordsMatch}
+            disabled={passwordLoading || !currentPassword || !isPasswordValid || !isPasswordsMatch}
             className="px-5 py-2 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold shadow-md shadow-orange-500/25 transition cursor-pointer flex items-center gap-1.5 active:scale-95 disabled:opacity-50 disabled:shadow-none disabled:cursor-not-allowed disabled:active:scale-100 disabled:hover:bg-orange-500"
           >
             {passwordLoading && <Loader2 className="w-4 h-4 animate-spin" />}

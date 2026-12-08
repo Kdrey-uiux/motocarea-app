@@ -15,6 +15,7 @@ import SettingsTab from './tabs/SettingsTab';
 
 // Modals
 import ChangePasswordModal from './modals/ChangePasswordModal';
+import { hasPasswordSignIn } from '../lib/passwordChange';
 import MessagesModal from './modals/MessagesModal';
 import ConfirmLogoutModal from '../components/auth/ConfirmLogoutModal';
 import CancelBookingModal from './modals/CancelBookingModal';
@@ -80,6 +81,8 @@ export default function CustomerDashboard() {
 
   // User States
   const [userId, setUserId] = useState<string | null>(null);
+  // Google-only riders have no MotoCare password, so they get no Change password
+  const [canChangePassword, setCanChangePassword] = useState(true);
   // Set (possibly '') when the owner blocked this rider; null otherwise
   const [blockedReason, setBlockedReason] = useState<string | null>(null);
   // Missed booking policy (migration 35): count and online-booking pause
@@ -195,6 +198,7 @@ export default function CustomerDashboard() {
         const user = session.user;
         if (isMounted) {
           setUserId(user.id);
+          setCanChangePassword(hasPasswordSignIn(user));
           setSkippedAddBike(hasSkippedAddBike(user.id));
           // Brand new account: launch the guided walkthrough once
           try {
@@ -576,6 +580,7 @@ export default function CustomerDashboard() {
           {activeTab === 'settings' && (
             <SettingsTab
               onOpenPasswordModal={() => setIsPasswordModalOpen(true)}
+              canChangePassword={canChangePassword}
               onOpenHelpdesk={() => setIsMessagesModalOpen(true)}
               onNavigateTab={(tab) => setActiveTab(tab)}
               themePreference={themePreference}
