@@ -549,58 +549,53 @@ export default function InternalFleetTab({ tickets }: InternalFleetTabProps) {
       {/* ======================== MODEL CATALOG ======================== */}
       {subTab === 'catalog' && (
         <section className={`${card} overflow-clip`}>
-          <div className="px-4 sm:px-5 pt-4 pb-3 space-y-3 border-b border-slate-100">
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1 max-w-lg">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  placeholder="Search model or category (e.g. NMAX, Click, Scooter)"
-                  value={catalogFilters.search}
-                  onChange={(e) => updateCatalogFilters({ search: e.target.value })}
-                  className={searchInput}
-                />
-              </div>
-              <button type="button" onClick={refreshCatalog} className={iconBtn} title="Reload" aria-label="Reload catalog">
-                <RefreshCw className={`w-4 h-4 ${loadingCatalog ? 'animate-spin text-orange-500' : ''}`} />
+          {/* One row: search, filters, reload, count (wraps on small screens) */}
+          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[14rem] max-w-sm">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search model (e.g. NMAX, Click)"
+                value={catalogFilters.search}
+                onChange={(e) => updateCatalogFilters({ search: e.target.value })}
+                className={searchInput}
+              />
+            </div>
+            <FilterSelect
+              label="Brand"
+              value={catalogFilters.brand}
+              onChange={(brand) => updateCatalogFilters({ brand })}
+              options={brandOptions.map((b) => ({ value: b, label: b === ALL ? 'All brands' : b }))}
+            />
+            <FilterSelect
+              label="Category"
+              value={catalogFilters.category}
+              onChange={(category) => updateCatalogFilters({ category })}
+              options={categoryOptions.map((c) => ({ value: c, label: c === ALL ? 'All categories' : c }))}
+            />
+            <FilterSelect
+              label="Engine"
+              value={catalogFilters.engine}
+              onChange={(engine) => updateCatalogFilters({ engine: engine as CatalogFilters['engine'] })}
+              options={ENGINE_RANGES.map((r) => ({ value: r.id, label: r.label }))}
+            />
+            {hasActiveFilters(catalogFilters) && (
+              <button
+                type="button"
+                onClick={() => updateCatalogFilters(NO_FILTERS)}
+                className="px-3 py-1.5 rounded-full text-sm font-semibold text-orange-600 hover:bg-orange-50 transition cursor-pointer"
+              >
+                Clear
               </button>
-              <p className="hidden md:block ml-auto text-sm text-slate-400">
-                {catalog.length} models · {activeModels} bookable · {brandOptions.length - 1} brands
-              </p>
-            </div>
-            {/* Filters (replaces the long row of brand buttons) */}
-            <div className="flex flex-wrap items-center gap-2">
-              <FilterSelect
-                label="Brand"
-                value={catalogFilters.brand}
-                onChange={(brand) => updateCatalogFilters({ brand })}
-                options={brandOptions.map((b) => ({ value: b, label: b === ALL ? 'All brands' : b }))}
-              />
-              <FilterSelect
-                label="Category"
-                value={catalogFilters.category}
-                onChange={(category) => updateCatalogFilters({ category })}
-                options={categoryOptions.map((c) => ({ value: c, label: c === ALL ? 'All categories' : c }))}
-              />
-              <FilterSelect
-                label="Engine"
-                value={catalogFilters.engine}
-                onChange={(engine) => updateCatalogFilters({ engine: engine as CatalogFilters['engine'] })}
-                options={ENGINE_RANGES.map((r) => ({ value: r.id, label: r.label }))}
-              />
-              {hasActiveFilters(catalogFilters) && (
-                <button
-                  type="button"
-                  onClick={() => updateCatalogFilters(NO_FILTERS)}
-                  className="px-3 py-1.5 rounded-full text-sm font-semibold text-orange-600 hover:bg-orange-50 transition cursor-pointer"
-                >
-                  Clear filters
-                </button>
-              )}
-              <span className="ml-auto text-xs text-slate-400 tabular-nums">
-                {filteredCatalog.length === catalog.length ? '' : `Showing ${filteredCatalog.length} of ${catalog.length}`}
-              </span>
-            </div>
+            )}
+            <button type="button" onClick={refreshCatalog} className={iconBtn} title="Reload" aria-label="Reload catalog">
+              <RefreshCw className={`w-4 h-4 ${loadingCatalog ? 'animate-spin text-orange-500' : ''}`} />
+            </button>
+            <p className="hidden lg:block ml-auto text-sm text-slate-400 tabular-nums whitespace-nowrap">
+              {hasActiveFilters(catalogFilters)
+                ? `Showing ${filteredCatalog.length} of ${catalog.length}`
+                : `${catalog.length} models · ${activeModels} bookable · ${brandOptions.length - 1} brands`}
+            </p>
           </div>
 
           <div className="overflow-x-auto">
