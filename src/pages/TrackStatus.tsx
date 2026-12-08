@@ -12,7 +12,6 @@ import {
 import MotoCareLogo from '../components/brand/MotoCareLogo';
 import { BTN_PRIMARY } from '../components/ui/buttonStyles';
 import { normalizeTicketCode } from '../utils/ticketCode';
-import { bayDisplay } from '../utils/workshopBays';
 import { RIDER_STAGES } from '../utils/serviceStages';
 
 interface PublicTicket {

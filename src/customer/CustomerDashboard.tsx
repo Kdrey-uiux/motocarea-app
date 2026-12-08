@@ -16,6 +16,7 @@ import SettingsTab from './tabs/SettingsTab';
 
 // Modals
 import ChangePasswordModal from './modals/ChangePasswordModal';
+import { hasPasswordSignIn } from '../lib/passwordChange';
 import { readBookingDraft, clearAllBookingDrafts } from '../utils/bookingDraft';
 import MessagesModal from './modals/MessagesModal';
 import ConfirmLogoutModal from '../components/auth/ConfirmLogoutModal';
@@ -626,6 +627,7 @@ export default function CustomerDashboard() {
           {activeTab === 'settings' && (
             <SettingsTab
               onOpenPasswordModal={() => setIsPasswordModalOpen(true)}
+              canChangePassword={canChangePassword}
               onOpenHelpdesk={() => setActiveTab('messages')}
               onNavigateTab={(tab) => setActiveTab(tab)}
               themePreference={themePreference}
