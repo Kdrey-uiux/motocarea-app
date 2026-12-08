@@ -22,7 +22,8 @@ import {
   CheckCircle2,
   BookOpen,
   Check,
-  AlertCircle
+  AlertCircle,
+  ChevronDown
 } from '../../components/icons';
 import VehicleHistoryModal from '../modals/VehicleHistoryModal';
 import { Skeleton, SkeletonGroup } from '../../components/ui/Skeleton';
@@ -30,6 +31,16 @@ import { toast } from '../utils/toast';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
 import Pagination from '../../components/ui/Pagination';
 import { paginate } from '../../utils/pagination';
+import {
+  ALL,
+  ENGINE_RANGES,
+  NO_FILTERS,
+  categoryOf,
+  dropdownValues,
+  hasActiveFilters,
+  matchesCatalogFilters,
+  type CatalogFilters,
+} from '../utils/catalogFilters';
 
 const FLEET_PAGE_SIZE = 20;
 const CATALOG_PAGE_SIZE = 25;
@@ -101,8 +112,8 @@ export default function InternalFleetTab({ tickets }: InternalFleetTabProps) {
   // Catalog Sub-tab state
   const [catalog, setCatalog] = useState<OfficialBikeModel[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
-  const [catalogSearch, setCatalogSearch] = useState('');
-  const [selectedBrand, setSelectedBrand] = useState('All');
+  // Model catalog: search box + Brand, Category and Engine dropdowns
+  const [catalogFilters, setCatalogFilters] = useState<CatalogFilters>(NO_FILTERS);
 
   // Add Official Model Modal State (Admin-only)
   const [isAddModelOpen, setIsAddModelOpen] = useState(false);
@@ -307,26 +318,19 @@ export default function InternalFleetTab({ tickets }: InternalFleetTabProps) {
     );
   }, [fleet, searchQuery]);
 
-  // Catalog Brands list
-  const availableBrands = useMemo(() => {
-    const brandsSet = new Set<string>();
-    catalog.forEach((m) => {
-      if (m.brand) brandsSet.add(m.brand);
-    });
-    return ['All', ...Array.from(brandsSet).sort()];
-  }, [catalog]);
+  // Dropdown choices come from the catalog itself
+  const brandOptions = useMemo(() => dropdownValues(catalog, (m) => m.brand), [catalog]);
+  const categoryOptions = useMemo(() => dropdownValues(catalog, categoryOf), [catalog]);
 
-  const filteredCatalog = useMemo(() => {
-    return catalog.filter((m) => {
-      const matchBrand = selectedBrand === 'All' || m.brand.toLowerCase() === selectedBrand.toLowerCase();
-      const matchQuery =
-        !catalogSearch.trim() ||
-        m.name.toLowerCase().includes(catalogSearch.toLowerCase()) ||
-        m.brand.toLowerCase().includes(catalogSearch.toLowerCase()) ||
-        (m.category && m.category.toLowerCase().includes(catalogSearch.toLowerCase()));
-      return matchBrand && matchQuery;
-    });
-  }, [catalog, selectedBrand, catalogSearch]);
+  const filteredCatalog = useMemo(
+    () => catalog.filter((m) => matchesCatalogFilters(m, catalogFilters)),
+    [catalog, catalogFilters]
+  );
+
+  const updateCatalogFilters = (change: Partial<CatalogFilters>) => {
+    setCatalogFilters((current) => ({ ...current, ...change }));
+    setCatalogPage(1);
+  };
 
   const fleetPaged = paginate(filteredFleet, fleetPage, FLEET_PAGE_SIZE);
   const catalogPaged = paginate(filteredCatalog, catalogPage, CATALOG_PAGE_SIZE);
@@ -552,11 +556,8 @@ export default function InternalFleetTab({ tickets }: InternalFleetTabProps) {
                 <input
                   type="text"
                   placeholder="Search model or category (e.g. NMAX, Click, Scooter)"
-                  value={catalogSearch}
-                  onChange={(e) => {
-                    setCatalogSearch(e.target.value);
-                    setCatalogPage(1);
-                  }}
+                  value={catalogFilters.search}
+                  onChange={(e) => updateCatalogFilters({ search: e.target.value })}
                   className={searchInput}
                 />
               </div>
@@ -564,31 +565,41 @@ export default function InternalFleetTab({ tickets }: InternalFleetTabProps) {
                 <RefreshCw className={`w-4 h-4 ${loadingCatalog ? 'animate-spin text-orange-500' : ''}`} />
               </button>
               <p className="hidden md:block ml-auto text-sm text-slate-400">
-                {catalog.length} models · {activeModels} bookable · {availableBrands.length - 1} brands
+                {catalog.length} models · {activeModels} bookable · {brandOptions.length - 1} brands
               </p>
             </div>
-            <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
-              {availableBrands.map((brand) => {
-                const selected = selectedBrand === brand;
-                return (
-                  <button
-                    key={brand}
-                    type="button"
-                    onClick={() => {
-                      setSelectedBrand(brand);
-                      setCatalogPage(1);
-                    }}
-                    aria-pressed={selected}
-                    className={`px-3 py-1.5 rounded-full text-sm whitespace-nowrap transition cursor-pointer ${
-                      selected
-                        ? 'bg-orange-50 text-orange-700 font-semibold'
-                        : 'text-slate-500 hover:text-slate-900 hover:bg-slate-50 font-medium'
-                    }`}
-                  >
-                    {brand}
-                  </button>
-                );
-              })}
+            {/* Filters (replaces the long row of brand buttons) */}
+            <div className="flex flex-wrap items-center gap-2">
+              <FilterSelect
+                label="Brand"
+                value={catalogFilters.brand}
+                onChange={(brand) => updateCatalogFilters({ brand })}
+                options={brandOptions.map((b) => ({ value: b, label: b === ALL ? 'All brands' : b }))}
+              />
+              <FilterSelect
+                label="Category"
+                value={catalogFilters.category}
+                onChange={(category) => updateCatalogFilters({ category })}
+                options={categoryOptions.map((c) => ({ value: c, label: c === ALL ? 'All categories' : c }))}
+              />
+              <FilterSelect
+                label="Engine"
+                value={catalogFilters.engine}
+                onChange={(engine) => updateCatalogFilters({ engine: engine as CatalogFilters['engine'] })}
+                options={ENGINE_RANGES.map((r) => ({ value: r.id, label: r.label }))}
+              />
+              {hasActiveFilters(catalogFilters) && (
+                <button
+                  type="button"
+                  onClick={() => updateCatalogFilters(NO_FILTERS)}
+                  className="px-3 py-1.5 rounded-full text-sm font-semibold text-orange-600 hover:bg-orange-50 transition cursor-pointer"
+                >
+                  Clear filters
+                </button>
+              )}
+              <span className="ml-auto text-xs text-slate-400 tabular-nums">
+                {filteredCatalog.length === catalog.length ? '' : `Showing ${filteredCatalog.length} of ${catalog.length}`}
+              </span>
             </div>
           </div>
 
@@ -620,7 +631,7 @@ export default function InternalFleetTab({ tickets }: InternalFleetTabProps) {
                           {model.name}
                         </td>
                         <td className="py-3 px-4 text-slate-600">{model.brand}</td>
-                        <td className="py-3 px-4 text-slate-500">{model.category || 'Standard'}</td>
+                        <td className="py-3 px-4 text-slate-500">{categoryOf(model)}</td>
                         <td className="py-3 px-4 text-slate-500 tabular-nums whitespace-nowrap">
                           {model.cc_displacement ? `${model.cc_displacement} cc` : '—'}
                         </td>
@@ -940,5 +951,43 @@ export default function InternalFleetTab({ tickets }: InternalFleetTabProps) {
         />
       )}
     </div>
+  );
+}
+
+/** A small rounded dropdown for the catalog filters; orange while something other than "All" is picked */
+function FilterSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+}) {
+  const isFiltered = value !== ALL;
+  return (
+    <label
+      className={`relative inline-flex items-center gap-1 h-9 pl-3.5 pr-8 rounded-full border text-sm transition cursor-pointer ${
+        isFiltered ? 'border-orange-200 bg-orange-50 text-orange-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+      }`}
+    >
+      <span className="text-slate-400 font-medium">{label}:</span>
+      <span className="font-semibold truncate max-w-[10rem]">{options.find((o) => o.value === value)?.label ?? value}</span>
+      <ChevronDown className="w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+      <select
+        aria-label={label}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
