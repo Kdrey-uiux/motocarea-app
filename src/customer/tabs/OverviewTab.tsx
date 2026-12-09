@@ -425,35 +425,35 @@ export default function OverviewTab({
 
       {/* 1.96 Post-Service Star Rating & Customer Review Card */}
       {recentUnreviewedCompleted && (
-        <div className={`${CARD} p-4 sm:p-5 space-y-3 animate-in fade-in duration-200`}>
-          <div className="flex items-start sm:items-center justify-between gap-3">
-            <div className="flex items-start sm:items-center gap-3">
-              <div className="hidden sm:flex w-10 h-10 rounded-[12px] bg-orange-500 text-white items-center justify-center shrink-0 shadow-sm shadow-orange-500/30">
-                <Star className="w-5 h-5 fill-current" />
+        <div className={`${CARD} px-4 py-3 sm:px-5 animate-in fade-in duration-200`}>
+          <div className="flex flex-col lg:flex-row lg:items-center gap-2.5 lg:gap-4">
+            {/* Title */}
+            <div className="flex items-center gap-2.5 min-w-0 lg:w-64 shrink-0">
+              <div className="flex w-8 h-8 rounded-[10px] bg-orange-500 text-white items-center justify-center shrink-0 shadow-sm shadow-orange-500/30">
+                <Star className="w-4 h-4 fill-current" />
               </div>
-              <div>
-                <h3 className="text-base sm:text-lg font-bold text-slate-900">
-                  How was your service?
-                </h3>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  Rate your recent service for <strong className="text-slate-800">{recentUnreviewedCompleted.motorcycles?.model || 'your motorcycle'}</strong> ({recentUnreviewedCompleted.ticket_code}).
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-slate-900 leading-tight">How was your service?</h3>
+                <p className="text-[11px] text-slate-500 truncate">
+                  <strong className="text-slate-700">{recentUnreviewedCompleted.motorcycles?.model || 'Your motorcycle'}</strong> · {recentUnreviewedCompleted.ticket_code}
                 </p>
               </div>
             </div>
-          </div>
 
-          <div className="bg-white border border-slate-200/80 rounded-xl p-3.5 space-y-3 shadow-2xs">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="text-xs font-semibold text-slate-700">Rating:</span>
-              <div className="flex items-center gap-1">
+            {/* Stars */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center" role="radiogroup" aria-label="Rating">
                 {[1, 2, 3, 4, 5].map((star) => (
                   <button
                     key={star}
                     type="button"
+                    role="radio"
+                    aria-checked={reviewRating === star}
+                    aria-label={`${star} star${star > 1 ? 's' : ''}`}
                     onClick={() => setReviewRating(star)}
                     onMouseEnter={() => setHoverRating(star)}
                     onMouseLeave={() => setHoverRating(0)}
-                    className="p-1 text-slate-300 hover:scale-110 transition cursor-pointer"
+                    className="p-0.5 text-slate-300 hover:scale-110 transition cursor-pointer"
                   >
                     <Star
                       className={`w-5 h-5 ${
@@ -465,30 +465,29 @@ export default function OverviewTab({
                   </button>
                 ))}
               </div>
-              <span className="text-xs font-bold text-slate-700 ml-1">
+              <span className="text-[11px] font-semibold text-slate-500 w-14">
                 {reviewRating > 0 ? `${reviewRating}/5` : 'Tap a star'}
               </span>
             </div>
 
-            <div className="space-y-1">
-              <textarea
-                rows={3}
+            {/* Comment + submit */}
+            <div className="flex items-center gap-2 flex-1 min-w-0">
+              <input
+                type="text"
                 value={reviewComment}
                 onChange={(e) => setReviewComment(e.target.value)}
-                placeholder="Optional: tell us about the repair, the wait, or the staff"
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-orange-500 transition resize-none"
+                placeholder="Optional comment"
+                aria-label="Optional comment about the repair, the wait, or the staff"
+                className="flex-1 min-w-0 h-9 bg-slate-50 border border-slate-200 rounded-full px-3.5 text-xs text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-orange-500 transition"
               />
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
                 disabled={isSubmittingReview || reviewRating === 0}
                 onClick={() => handleSubmitReview(recentUnreviewedCompleted)}
-                className="w-full sm:w-auto justify-center px-4 py-2.5 bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white font-semibold text-sm rounded-full shadow-md shadow-orange-500/25 transition cursor-pointer flex items-center gap-1.5"
+                className="h-9 shrink-0 px-4 bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white font-semibold text-xs rounded-full shadow-sm shadow-orange-500/25 transition cursor-pointer flex items-center gap-1.5"
               >
                 {isSubmittingReview && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Submit review</span>
+                <span>Submit</span>
               </button>
             </div>
           </div>
