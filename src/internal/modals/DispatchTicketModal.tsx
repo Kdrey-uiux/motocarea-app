@@ -19,8 +19,12 @@ import {
 import VehicleHistoryModal from './VehicleHistoryModal';
 import { toast } from '../utils/toast';
 import { normalizeBayNumber, occupiesBay } from '../utils/bays';
-import { useBayCount, bayList, bayDisplay } from '../../utils/workshopBays';
+import { useBayCount, bayList, bayDisplay, QUICK_JOB_BAY } from '../../utils/workshopBays';
+import { getSharedServiceCatalog, isQuickService } from '../../utils/serviceCatalog';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
+import { parseOpenHours } from '../../utils/shopHours';
+import { useShopInfo } from '../../utils/shopInfo';
+import { NO_READY_TIME, needsReadyTime, readyAround } from '../utils/floorPlacement';
 
 interface DispatchTicketModalProps {
   ticket: InternalTicket | null;
@@ -44,8 +48,6 @@ const STAGES = SERVICE_STAGES.filter((s) => s.step >= 2).map((s) => ({
   label: s.name,
 }));
 
-// What the rider sees until the shop sets a time
-const NO_READY_TIME = ['To be assessed upon arrival', 'Evaluating unit...'];
 
 /**
  * Times to pick from for "Ready by": what is left of today, then the next open day (closed Sundays).
@@ -105,6 +107,7 @@ export default function DispatchTicketModal({
   // Bays set by the owner (updates live)
   const bayCount = useBayCount();
   const BAYS = useMemo(() => bayList(bayCount), [bayCount]);
+  const shop = useShopInfo();
   const [assignedBay, setAssignedBay] = useState('Bay 01');
   const [assignedMechanic, setAssignedMechanic] = useState('');
   const [stage, setStage] = useState<number>(2);
@@ -176,7 +179,12 @@ export default function DispatchTicketModal({
       if (!initialBay) {
         const maint = readSharedSetting<Record<string, boolean>>(SHARED_SETTINGS.bayMaintenance, {});
         const firstFreeBay = BAYS.find((b) => !bayOccupancyMap.has(b.num) && !maint[`bay-${b.num}`]);
-        initialBay = firstFreeBay ? firstFreeBay.id : '';
+        // A quick job goes on the quick list, not a workstation
+        initialBay = isQuickService(ticket.service_type, getSharedServiceCatalog())
+          ? QUICK_JOB_BAY
+          : firstFreeBay
+          ? firstFreeBay.id
+          : '';
       }
       setAssignedBay(initialBay);
       // Never pre-pick a mechanic silently; staff choose who works on the unit
@@ -205,6 +213,14 @@ export default function DispatchTicketModal({
   const isMarkingReady = !isAssignMode && Number(stage) === 5;
   const hasFreeBay = BAYS.some((b) => !bayOccupancyMap.has(b.num) && !isUnderMaintenance(b.num));
   const readyOptions = readyByOptions(new Date());
+  // Putting it on a workstation: ready around now + the services' usual time, in open hours only.
+  // Kept when the shop already set a time; staff can change it later in Update ticket.
+  const autoReadyBy =
+    isAssignMode && needsReadyTime(ticket.estimated_pickup)
+      ? readyAround(ticket.service_type, new Date().getTime(), parseOpenHours(shop.openHours))
+      : null;
+  // A quick job skips Inspection: putting one on the quick list starts its Repair
+  const isQuickPick = assignedBay === QUICK_JOB_BAY;
   // A time saved earlier stays visible even when it is no longer one of the choices
   const savedReadyOption =
     estimatedPickup && !readyOptions.some((o) => o.value === estimatedPickup) ? estimatedPickup : null;
@@ -229,8 +245,9 @@ export default function DispatchTicketModal({
         ? {
             assigned_bay: assignedBay,
             assigned_mechanic: cleanMechanicName(assignedMechanic) || null,
-            stage: 2,
+            stage: isQuickPick ? 3 : 2,
             status: 'IN_PROGRESS',
+            ...(autoReadyBy ? { estimated_pickup: autoReadyBy } : {}),
             ...(backjobChanged ? { backjob_of_ticket_id: backjobOf || null } : {}),
           }
         : {
@@ -315,7 +332,7 @@ export default function DispatchTicketModal({
 
       toast.success(
         isAssignMode
-          ? `#${ticket.ticket_code} is now on ${bayDisplay(assignedBay)}.`
+          ? `#${ticket.ticket_code} is now on ${bayDisplay(assignedBay)}.${autoReadyBy ? ` Ready around ${autoReadyBy}.` : ''}`
           : isMarkingReady
           ? `#${ticket.ticket_code} marked ready for pickup.`
           : `#${ticket.ticket_code} saved: ${bayDisplay(assignedBay)}, Stage ${stage}.`
@@ -396,8 +413,9 @@ export default function DispatchTicketModal({
           {!isAssignMode && (
             <section className="space-y-1.5">
               <span className={sectionLabel}>Stage</span>
-              <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Stage">
-                {STAGES.map((s) => {
+              <div className={`grid ${isQuickPick ? 'grid-cols-2' : 'grid-cols-4'} gap-1.5`} role="group" aria-label="Stage">
+                {/* A quick job has no Inspection or Testing */}
+                {STAGES.filter((s) => !isQuickPick || s.stage === 3 || s.stage === 5).map((s) => {
                   const isSelected = stage === s.stage;
                   const isDone = s.stage < stage;
                   return (
@@ -427,12 +445,31 @@ export default function DispatchTicketModal({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <section className="space-y-1.5 min-w-0">
               <span className={sectionLabel}>Workstation</span>
-              {isAssignMode && !hasFreeBay && (
+              {isAssignMode && !hasFreeBay && !isQuickPick && (
                 <p className="px-3.5 py-2.5 rounded-2xl bg-amber-50 text-amber-800 text-sm">
-                  All workstations are taken. Close this for now. The motorcycle stays in the Queue, waiting for a workstation.
+                  All workstations are taken. Pick Quick if it is a quick job, or close this for now. The motorcycle stays in the
+                  Queue, waiting for a workstation.
                 </p>
               )}
               <div className="flex flex-wrap gap-1.5">
+                {/* Quick job: worked on off the workstations (Check-in, Repair, Ready) */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAssignedBay(QUICK_JOB_BAY);
+                    if (!isAssignMode && stage === 2) setStage(3);
+                  }}
+                  aria-pressed={isQuickPick}
+                  title="Quick job: no workstation needed. It skips Inspection and Testing."
+                  className={`flex-1 min-w-[5rem] max-w-[7rem] h-11 rounded-2xl border leading-none transition cursor-pointer ${
+                    isQuickPick
+                      ? 'border-orange-500 bg-orange-500 text-white'
+                      : 'border-slate-200 bg-white text-slate-800 hover:border-orange-300'
+                  }`}
+                >
+                  <span className="block font-display text-sm font-bold">Quick</span>
+                  <span className={`block text-[10px] mt-0.5 ${isQuickPick ? 'text-orange-100' : ''}`}>No workstation</span>
+                </button>
                 {BAYS.map((b) => {
                   const occupant = bayOccupancyMap.get(b.num);
                   const inMaintenance = isUnderMaintenance(b.num);
@@ -477,6 +514,14 @@ export default function DispatchTicketModal({
               <MechanicPicker value={assignedMechanic} onChange={setAssignedMechanic} tickets={allTickets} />
             </section>
           </div>
+
+          {/* Ready time the system works out (assign only) */}
+          {autoReadyBy && (hasFreeBay || isQuickPick) && (
+            <p className="text-sm text-slate-600">
+              Ready around <strong className="font-semibold text-slate-900">{autoReadyBy}</strong>, from the usual time of{' '}
+              {ticket.service_type || 'the services'}. The rider sees this. You can change it later in Update ticket.
+            </p>
+          )}
 
           {/* Backjob: the motorcycle came back after an earlier released job */}
           {canMarkBackjob && (earlierJobs.length > 0 || backjobOf) && (

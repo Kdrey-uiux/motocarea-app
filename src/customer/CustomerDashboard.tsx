@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useSidebarCollapsed } from '../hooks/useSidebarCollapsed';
+import PageGlow from '../components/ui/PageGlow';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { supabase } from '../lib/supabase';
@@ -63,23 +65,7 @@ export default function CustomerDashboard() {
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   // Desktop sidebar open/closed, remembered on this device
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
-    try {
-      return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
-  const toggleSidebar = () => {
-    setIsSidebarCollapsed((closed) => {
-      try {
-        localStorage.setItem(SIDEBAR_COLLAPSED_KEY, closed ? '0' : '1');
-      } catch {
-        /* private mode: just not remembered */
-      }
-      return !closed;
-    });
-  };
+  const [isSidebarCollapsed, toggleSidebar] = useSidebarCollapsed(SIDEBAR_COLLAPSED_KEY);
 
   // User States
   const [userId, setUserId] = useState<string | null>(null);
@@ -429,16 +415,8 @@ export default function CustomerDashboard() {
 
   return (
     <div className="rider-ui theme-page isolate min-h-screen bg-page print:bg-white text-slate-800 flex font-sans antialiased selection:bg-orange-500 selection:text-white relative">
-      {/* Soft color fades, same as the staff console (isolate keeps them above the page color).
-          Dark mode uses its own background instead (theme.css .theme-page) */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed -z-10 -top-40 -right-40 w-[42rem] h-[42rem] rounded-full bg-[radial-gradient(circle,rgba(249,115,22,0.10)_0%,rgba(249,115,22,0)_65%)] print:hidden dark:hidden"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed -z-10 -bottom-48 left-0 md:left-24 w-[40rem] h-[40rem] rounded-full bg-[radial-gradient(circle,rgba(251,191,36,0.10)_0%,rgba(251,191,36,0)_65%)] print:hidden dark:hidden"
-      />
+      {/* Soft blurred glows behind every page, same as the staff console (isolate keeps them above the page color) */}
+      <PageGlow />
       <DashboardSidebar
         activeTab={activeTab}
         setActiveTab={setActiveTab}

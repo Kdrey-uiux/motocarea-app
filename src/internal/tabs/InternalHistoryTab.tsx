@@ -53,7 +53,7 @@ const STATUS_LOOK: Record<Exclude<HistoryFilter, 'ALL'>, { label: string; dot: s
   MISSED: { label: 'Missed', dot: 'bg-rose-500' },
 };
 
-/** Released motorcycles and closed bookings. Today's work stays in the Queue. */
+/** Released motorcycles and closed bookings. Today's work stays in the Queue and Workshop. */
 export default function InternalHistoryTab({
   tickets,
   currentStaffName,

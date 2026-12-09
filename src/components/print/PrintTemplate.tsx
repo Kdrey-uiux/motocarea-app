@@ -235,12 +235,15 @@ export function PrintPreviewModal({
   printLabel = 'Print',
   onClose,
   children,
+  size = 'page',
 }: {
   title: string;
   description?: string;
   printLabel?: string;
   onClose: () => void;
   children: ReactNode;
+  /** page: a sheet of paper; ticket: a small slip (gate pass) shown at its real size */
+  size?: 'page' | 'ticket';
 }) {
   // On phones the whole sheet shrinks to fit the screen, so nothing is cut off at the side
   const [paperZoom, setPaperZoom] = useState(getPaperZoom);
@@ -282,12 +285,18 @@ export function PrintPreviewModal({
             </div>
             <div className="bg-slate-100 p-2 sm:p-6 overflow-auto flex-1">
               {/* The paper stays white in dark mode, like the printed copy */}
-              <div
-                className="force-light mx-auto bg-white text-slate-900 shadow-md ring-1 ring-slate-200 rounded-sm p-4 sm:p-10 max-w-[820px] min-w-[560px]"
-                style={{ zoom: paperZoom }}
-              >
-                {children}
-              </div>
+              {size === 'ticket' ? (
+                <div className="force-light mx-auto w-fit bg-white text-slate-900 shadow-md ring-1 ring-slate-200 rounded-sm">
+                  {children}
+                </div>
+              ) : (
+                <div
+                  className="force-light mx-auto bg-white text-slate-900 shadow-md ring-1 ring-slate-200 rounded-sm p-4 sm:p-10 max-w-[820px] min-w-[560px]"
+                  style={{ zoom: paperZoom }}
+                >
+                  {children}
+                </div>
+              )}
             </div>
           </div>
         </div>,

@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import { broadcastTicketSync } from '../../lib/realtimeSync';
 import { parseTicketReview, submitTicketReview, TicketReview } from '../../utils/ticketReviews';
 import { ServiceTicket, UserProfile, TabType } from '../../types/dashboard';
@@ -14,6 +14,8 @@ import {
   Wrench,
   Calendar,
   ShieldCheck,
+  ChevronDown,
+  Check,
   Stamp,
   Star,
   Loader2
@@ -39,8 +41,8 @@ type HistoryStatusKey = 'released' | 'missed' | 'cancelled';
 
 /** One plain status per past ticket (used for the column, the filter and the colour) */
 function historyStatusOf(item: ServiceTicket): { key: HistoryStatusKey; text: string; tone: string } {
-  if (item.status === 'COMPLETED') return { key: 'released', text: 'Released', tone: 'text-emerald-600' };
-  if (item.status === 'MISSED' || item.status === 'NO_SHOW') return { key: 'missed', text: 'Missed drop-off', tone: 'text-rose-600' };
+  if (item.status === 'COMPLETED') return { key: 'released', text: 'Released', tone: 'text-slate-700' };
+  if (item.status === 'MISSED' || item.status === 'NO_SHOW') return { key: 'missed', text: 'Missed drop-off', tone: 'text-orange-600' };
   // The rider's own cancel is saved with this reason; any other reason came from the shop
   const byShop =
     item.status === 'CANCELLED_BY_ADMIN' ||
@@ -52,8 +54,6 @@ function historyStatusOf(item: ServiceTicket): { key: HistoryStatusKey; text: st
 
 const formatHistoryDate = (item: ServiceTicket) => formatShortDate(getTicketDisplayDate(item));
 
-const filterField =
-  'h-9 bg-white border border-slate-200 rounded-full px-3.5 text-sm text-slate-700 hover:border-slate-300 focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 transition cursor-pointer';
 const STATUS_CHIPS: { key: 'all' | HistoryStatusKey; label: string }[] = [
   { key: 'all', label: 'All' },
   { key: 'released', label: 'Released' },
@@ -223,9 +223,7 @@ export default function ServiceHistoryTab({
         )}
         {status.key === 'released' &&
           (review ? (
-            <span className={`${grow} text-center px-2 py-2 text-xs font-semibold text-amber-600 whitespace-nowrap`}>
-              Rated {review.rating}/5
-            </span>
+            !stretch && <span className="px-2 py-2 text-xs font-medium text-slate-500 whitespace-nowrap">Rated {review.rating}/5</span>
           ) : (
             <button
               type="button"
@@ -331,7 +329,7 @@ export default function ServiceHistoryTab({
         {serviceHistory.length > 0 && (
           <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
             {(
-              <div className="flex gap-1.5 overflow-x-auto no-scrollbar" role="group" aria-label="Status">
+              <div className="grid grid-cols-4 gap-1.5 sm:flex" role="group" aria-label="Status">
                 {statusChips.map((chip) => {
                   const isOn = statusFilter === chip.key;
                   return (
@@ -343,7 +341,7 @@ export default function ServiceHistoryTab({
                         setPage(1);
                       }}
                       aria-pressed={isOn}
-                      className={`shrink-0 h-9 px-4 rounded-full text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
+                      className={`h-9 px-1.5 sm:px-4 rounded-full text-xs min-[400px]:text-[13px] sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
                         isOn
                           ? 'bg-orange-500 text-white'
                           : chip.count === 0
@@ -359,22 +357,14 @@ export default function ServiceHistoryTab({
             )}
             <div className="flex items-center gap-2 lg:ml-auto">
               {uniqueBikes.length > 1 && (
-                <select
+                <BikeFilter
+                  bikes={uniqueBikes}
                   value={selectedBikePlate}
-                  onChange={(e) => {
-                    setSelectedBikePlate(e.target.value);
+                  onChange={(plate) => {
+                    setSelectedBikePlate(plate);
                     setPage(1);
                   }}
-                  aria-label="Motorcycle"
-                  className={`${filterField} min-w-0 flex-1 lg:flex-none lg:w-52`}
-                >
-                  <option value="all">All motorcycles</option>
-                  {uniqueBikes.map((bike) => (
-                    <option key={bike.plate_number} value={bike.plate_number}>
-                      {bike.model} · {bike.plate_number}
-                    </option>
-                  ))}
-                </select>
+                />
               )}
               <div className="relative flex-1 lg:flex-none lg:w-72 min-w-0">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -388,7 +378,7 @@ export default function ServiceHistoryTab({
                   placeholder="Search"
                   title="Ticket code, plate, service or mechanic"
                   aria-label="Search by ticket code, plate, service or mechanic"
-                  className="w-full h-9 bg-white border border-slate-200 rounded-full pl-10 pr-4 text-base sm:text-sm not-italic placeholder:not-italic text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 transition"
+                  className="w-full h-10 bg-white border border-slate-200 rounded-full pl-10 pr-4 text-base sm:text-sm not-italic placeholder:not-italic text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 transition"
                 />
               </div>
               {hasFilters && (
@@ -440,7 +430,7 @@ export default function ServiceHistoryTab({
               </div>
 
               <div className="flex items-start gap-3 py-2.5">
-                <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 mt-0.5">
+                <div className="w-7 h-7 rounded-lg bg-orange-50 text-orange-600 flex items-center justify-center shrink-0 mt-0.5">
                   <ShieldCheck className="w-3.5 h-3.5" />
                 </div>
                 <div className="min-w-0">
@@ -479,7 +469,7 @@ export default function ServiceHistoryTab({
             {/* Desktop View (>=sm): 3-Column Bento Grid */}
             <div className="hidden sm:grid sm:grid-cols-3 gap-3">
               <div className={`${CARD} p-4 space-y-1.5`}>
-                <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <div className="w-8 h-8 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center">
                   <ShieldCheck className="w-4 h-4" />
                 </div>
                 <h4 className="text-xs font-bold text-slate-900">Saved by the shop</h4>
@@ -544,9 +534,19 @@ export default function ServiceHistoryTab({
                             <span>{item.assigned_mechanic}</span>
                           </>
                         )}
+                        {(() => {
+                          const review = status.key === 'released' ? parseTicketReview(item.notes) : null;
+                          return review ? (
+                            <>
+                              <span aria-hidden="true" className="text-slate-300">·</span>
+                              <span>Rated {review.rating}/5</span>
+                            </>
+                          ) : null;
+                        })()}
                       </p>
                     </div>
-                    <div className="mt-auto flex items-center gap-2">{renderActions(item, true)}</div>
+                    {/* Buttons fill the row (one = full width, two = half each) */}
+                    <div className="mt-auto flex items-center gap-2 [&>button]:h-10">{renderActions(item, true)}</div>
                   </li>
                 );
               })}
@@ -713,7 +713,7 @@ export default function ServiceHistoryTab({
                       </h3>
                       <p
                         className={`text-sm font-semibold ${
-                          missed ? 'text-rose-600' : cancelled ? 'text-slate-500' : 'text-emerald-600'
+                          missed ? 'text-orange-600' : 'text-slate-500'
                         }`}
                       >
                         {missed
@@ -945,6 +945,97 @@ export default function ServiceHistoryTab({
         </div>,
           document.body
         )
+      )}
+    </div>
+  );
+}
+
+/** Motorcycle filter: our own small list (same look as the other pickers), not the browser's */
+function BikeFilter({
+  bikes,
+  value,
+  onChange,
+}: {
+  bikes: Array<{ model: string; plate_number: string }>;
+  value: string;
+  onChange: (plate: string) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  // Close when tapping outside or pressing Escape
+  useEffect(() => {
+    if (!isOpen) return;
+    const close = (e: MouseEvent | TouchEvent) => {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setIsOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setIsOpen(false);
+    document.addEventListener('mousedown', close);
+    document.addEventListener('touchstart', close);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('touchstart', close);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [isOpen]);
+
+  const options = [
+    { id: 'all', main: 'All motorcycles', sub: '' },
+    ...bikes.map((b) => ({ id: b.plate_number, main: b.model, sub: b.plate_number })),
+  ];
+  const current = options.find((o) => o.id.toLowerCase() === value.toLowerCase()) ?? options[0];
+
+  return (
+    <div ref={boxRef} className="relative min-w-0 flex-1 lg:flex-none lg:w-56">
+      <button
+        type="button"
+        onClick={() => setIsOpen((v) => !v)}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        aria-label="Motorcycle"
+        className={`w-full h-10 bg-white border rounded-full pl-4 pr-3 text-sm font-medium text-slate-800 flex items-center justify-between gap-2 cursor-pointer transition ${
+          isOpen ? 'border-orange-500 ring-4 ring-orange-500/10' : 'border-slate-200 hover:border-slate-300'
+        }`}
+      >
+        <span className="truncate">{current.main}</span>
+        <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+      </button>
+
+      {isOpen && (
+        <ul
+          role="listbox"
+          aria-label="Motorcycle"
+          className="absolute left-0 top-full mt-1.5 z-30 w-full min-w-[15rem] bg-white border border-slate-200 rounded-2xl shadow-xl p-1.5 max-h-72 overflow-y-auto overscroll-contain animate-in fade-in slide-in-from-top-1 duration-150"
+        >
+          {options.map((o) => {
+            const isOn = o.id === current.id;
+            return (
+              <li key={o.id}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={isOn}
+                  onClick={() => {
+                    onChange(o.id);
+                    setIsOpen(false);
+                  }}
+                  className={`w-full text-left px-3 py-2.5 rounded-xl flex items-center justify-between gap-3 cursor-pointer transition ${
+                    isOn ? 'bg-orange-50' : 'hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="min-w-0">
+                    <span className={`block text-sm truncate ${isOn ? 'font-semibold text-orange-700' : 'font-medium text-slate-800'}`}>
+                      {o.main}
+                    </span>
+                    {o.sub && <span className="block text-xs text-slate-500">{o.sub}</span>}
+                  </span>
+                  {isOn && <Check className="w-4 h-4 text-orange-600 shrink-0" />}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </div>
   );

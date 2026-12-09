@@ -8,6 +8,11 @@ import {
   SERVICE_CATEGORIES, 
   ServiceCategoryKey,
   formatServicePrice,
+  formatWorkMins,
+  needsShopReview,
+  serviceWork,
+  WORK_MINS_MIN,
+  WORK_MINS_MAX,
 } from '../../utils/serviceCatalog';
 import { 
   Layers, 
@@ -51,6 +56,10 @@ export default function InternalServicesTab({
   const [formCategory, setFormCategory] = useState<ServiceCategoryKey>('quick');
   const [formTag, setFormTag] = useState('');
   const [formTime, setFormTime] = useState('');
+  // Minutes a booking of this service fills in the day, and whether it needs a workstation (lift)
+  const [formMins, setFormMins] = useState('');
+  const [formWorkstation, setFormWorkstation] = useState(false);
+  const [formAutoAccept, setFormAutoAccept] = useState(true);
   const [formBay, setFormBay] = useState('');
   const [formDesc, setFormDesc] = useState('');
   const [formChecklist, setFormChecklist] = useState<string>('');
@@ -76,6 +85,10 @@ export default function InternalServicesTab({
     setFormCategory(srv.category || 'quick');
     setFormTag(srv.tag || '');
     setFormTime(srv.estimatedTime || srv.estimatedDuration);
+    const work = serviceWork(srv.id, [srv]);
+    setFormMins(String(work.mins));
+    setFormWorkstation(work.workstation);
+    setFormAutoAccept(!needsShopReview(srv.id, [srv]));
     setFormBay(srv.recommendedBay || '');
     setFormDesc(srv.description || '');
     setFormChecklist((srv.checklist || srv.inclusions || []).join('\n'));
@@ -91,7 +104,10 @@ export default function InternalServicesTab({
     setFormName('');
     setFormCategory('quick');
     setFormTag('');
-    setFormTime('30 - 45 mins');
+    setFormTime('30–45 mins');
+    setFormMins('45');
+    setFormWorkstation(false);
+    setFormAutoAccept(true);
     setFormBay('');
     setFormDesc('');
     setFormChecklist('');
@@ -104,6 +120,10 @@ export default function InternalServicesTab({
   const handleSaveService = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formName.trim()) return;
+
+    const typedMins = Math.round(Number(formMins));
+    const durationMins = Number.isFinite(typedMins) ? Math.min(WORK_MINS_MAX, Math.max(WORK_MINS_MIN, typedMins)) : undefined;
+    const workFields = { durationMins, needsWorkstation: formWorkstation, autoAccept: formAutoAccept };
 
     const checklistArr = formChecklist
       .split('\n')
@@ -144,6 +164,7 @@ export default function InternalServicesTab({
         estimatedDuration: formTime.trim() || '1 hr',
         priceRange: '',
         ...priceFields,
+        ...workFields,
         recommendedBay: formBay.trim(),
         description: formDesc.trim() || 'Standard motorcycle workshop service.',
         checklist: checklistArr.length > 0 ? checklistArr : ['Comprehensive system inspection'],
@@ -167,6 +188,7 @@ export default function InternalServicesTab({
             checklist: checklistArr,
             inclusions: checklistArr,
             ...priceFields,
+            ...workFields,
             // The 110–125cc price only stays while the price range is unchanged
             priceSmallCc:
               priceMin === s.priceMin && (priceMax ?? null) === (s.priceMax ?? null) ? s.priceSmallCc : undefined,
@@ -306,6 +328,15 @@ export default function InternalServicesTab({
                   >
                     {formatServicePrice(pkg)}
                   </span>
+                  {(() => {
+                    const work = serviceWork(pkg.id, [pkg]);
+                    return (
+                      <p className="mt-1.5 text-xs text-slate-500">
+                        Fills {formatWorkMins(work.mins)} of the day{work.workstation ? ' · Needs a workstation' : ''}
+                        {needsShopReview(pkg.id, [pkg]) ? ' · Waits for your OK' : ''}
+                      </p>
+                    );
+                  })()}
                 </div>
 
                 <p className="text-sm text-slate-600 leading-relaxed">{pkg.description}</p>
@@ -427,15 +458,56 @@ export default function InternalServicesTab({
                 </div>
 
                 <div>
-                  <label className={fieldLabel}>How long it takes</label>
-                  <input
-                    type="text"
-                    required
-                    value={formTime}
-                    onChange={(e) => setFormTime(e.target.value)}
-                    placeholder="e.g. 1 – 1.5 hrs"
-                    className={fieldInput}
-                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className={fieldLabel}>How long it takes</label>
+                      <input
+                        type="text"
+                        required
+                        value={formTime}
+                        onChange={(e) => setFormTime(e.target.value)}
+                        placeholder="e.g. 45 mins – 1.5 hrs"
+                        className={fieldInput}
+                      />
+                    </div>
+                    <div>
+                      <label className={fieldLabel}>Minutes to plan for</label>
+                      <input
+                        type="number"
+                        required
+                        min={WORK_MINS_MIN}
+                        max={WORK_MINS_MAX}
+                        step={5}
+                        inputMode="numeric"
+                        value={formMins}
+                        onChange={(e) => setFormMins(e.target.value)}
+                        placeholder="e.g. 90"
+                        className={fieldInput}
+                      />
+                    </div>
+                  </div>
+                  <p className="mt-1.5 text-xs text-slate-500">
+                    Riders see how long it takes. The minutes fill the day&apos;s work time when it is booked, so use the
+                    longer end.
+                  </p>
+                  <label className="mt-2 flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formWorkstation}
+                      onChange={(e) => setFormWorkstation(e.target.checked)}
+                      className="w-4 h-4 accent-orange-500"
+                    />
+                    Needs a workstation (lift)
+                  </label>
+                  <label className="mt-2 flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formAutoAccept}
+                      onChange={(e) => setFormAutoAccept(e.target.checked)}
+                      className="w-4 h-4 accent-orange-500"
+                    />
+                    Accept online bookings automatically
+                  </label>
                 </div>
 
                 <div>

@@ -46,9 +46,9 @@ export function TermsContent() {
   return (
     <div className="space-y-7">
       <Summary title="In short">
-        These terms cover your MotoCare account and the repair services you book through it. Bookings are
-        limited to one per workstation each day, every repair starts with an inspection, you approve any extra parts first, you pay in
-        cash when you pick up, and our workmanship carries a 7-day warranty.
+        These terms cover your MotoCare account and the repair services you book through it. Each day takes
+        bookings until its work time is full, you approve any extra parts first, you pay in cash when you pick
+        up, and our workmanship carries a 7-day warranty.
       </Summary>
 
       <Section n={1} title="Your account">
@@ -66,9 +66,9 @@ export function TermsContent() {
       <Section n={2} title="Bookings, arrival windows, and cancelling">
         <Bullets
           items={[
-            'We accept one online booking per workstation per day, Monday to Saturday. The calendar shows how many slots are left. We are closed on Sundays. Walk-ins are served when a workstation is free.',
-            'Choose an arrival window: 8:00 – 10:00 AM, 10:00 AM – 12:00 PM, 1:00 – 3:00 PM, 3:00 – 5:00 PM, or 5:00 – 6:30 PM (no arrivals during the 12 – 1 PM lunch break). Overhauls can only be booked for the morning window because they take most of the day. The shop confirms each online booking.',
-            'There is a 30-minute grace period after your window ends. After that, the booking is marked as missed and the slot goes to other riders, unless you told the shop beforehand.',
+            "We accept online bookings Monday to Saturday until the day's work time is full. Each service takes its own time, so the calendar shows a day as full only when your service no longer fits. We are closed on Sundays. Walk-ins are served when a mechanic is free.",
+            'Choose an arrival window: 8:00 – 10:00 AM, 10:00 AM – 12:00 PM, 1:00 – 3:00 PM, 3:00 – 5:00 PM, or 5:00 – 6:30 PM (no arrivals during the 12 – 1 PM lunch break). Overhauls can only be booked for the morning window because they take most of the day. Most online bookings are accepted right away; overhauls and requests not on the list are checked by the shop first.',
+            'There is a 30-minute grace period after your window ends. After that, the booking is marked as missed and the time goes to other riders, unless you told the shop beforehand.',
             'You can cancel or move a booking online until work on your motorcycle starts. After that, message the shop.',
             'Missed bookings: if you miss 3 bookings within 90 days, online booking is paused for 30 days from the last one. You can still walk in during that time. You get a reminder after the 1st and a warning after the 2nd. If you had a good reason (for example you called the shop, or there was an emergency), the shop can excuse the missed booking so it does not count, or lift the pause early.',
           ]}
@@ -78,7 +78,8 @@ export function TermsContent() {
       <Section n={3} title="Inspection, estimates, and extra work">
         <Bullets
           items={[
-            'Every motorcycle is checked in (Stage 1, Check-in) and inspected at a workstation (Stage 2, Inspection) before any repair (Stage 3, Repair).',
+            'Every motorcycle is checked in (Stage 1, Check-in) and inspected (Stage 2, Inspection) before any repair (Stage 3, Repair).',
+            'Quick jobs (an hour or less that need no lift, like a change oil) skip Inspection and Testing, because the work is routine: Check-in, Repair, then Ready.',
             'Prices shown in the app are estimates. The final amount is confirmed at the shop after the inspection.',
             'If we find another part that needs work, we ask you first, through the shop chat or by phone, and only do it once you approve.',
             'Existing damage we find during the inspection (for example rust, cracks, or old wiring repairs) is noted on your record. We are not responsible for problems caused by earlier work done elsewhere.',
@@ -89,7 +90,7 @@ export function TermsContent() {
       <Section n={4} title="Road test, release, and payment">
         <Bullets
           items={[
-            'You allow our mechanics to test ride your motorcycle near the shop during Stage 4 (Quality Testing) to confirm the repair.',
+            'You allow our mechanics to test ride your motorcycle near the shop during Stage 4 (Testing) to confirm the repair.',
             'We notify you when your motorcycle is ready (Stage 5). Please inspect it and collect it during shop hours.',
             'Payment is made in cash at the counter when you pick up. No payment is taken online.',
             'Please remove valuables before drop-off. We are not responsible for items left on or in the motorcycle.',

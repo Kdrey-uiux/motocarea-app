@@ -112,8 +112,44 @@ export async function getCompleteMotorcycleCatalog(): Promise<OfficialBikeModel[
 }
 
 /**
+ * Models most riders in the Philippines have, shown first in the model picker
+ * (only a shortcut: every model in the list can still be picked or searched).
+ */
+export const POPULAR_PH_MODELS = [
+  'Honda Click 125',
+  'Honda Click 160',
+  'Honda BeAT',
+  'Yamaha Mio i 125',
+  'Yamaha Mio Gear',
+  'Yamaha Mio Sporty',
+  'Yamaha NMAX',
+  'Yamaha Aerox',
+  'Honda TMX125 Alpha',
+  'Honda XRM125 DS',
+  'Suzuki Raider R150 Fi',
+  'Yamaha Sniper 155',
+  'Kawasaki Barako II',
+  'Suzuki Smash FI',
+  'Honda ADV160',
+  'Honda PCX160',
+  'Suzuki Burgman Street',
+  'Kawasaki CT100',
+];
+
+const popularRank = (m: OfficialBikeModel) => {
+  const i = POPULAR_PH_MODELS.indexOf(m.name);
+  return i === -1 ? POPULAR_PH_MODELS.length : i;
+};
+
+/** The popular models that are in this catalog, in the order above */
+export function popularMotorcycleModels(catalog: OfficialBikeModel[]): OfficialBikeModel[] {
+  return catalog.filter((m) => popularRank(m) < POPULAR_PH_MODELS.length).sort((a, b) => popularRank(a) - popularRank(b));
+}
+
+/**
  * Finds models for a search box: every typed word must appear ("mio gear", "click 125",
- * "barako"). Current models come first, then names that start with the search.
+ * "barako"). Popular models in the Philippines come first, then current models, then names that
+ * start with the search.
  */
 export function searchMotorcycleModels(catalog: OfficialBikeModel[], query: string, limit = 12): OfficialBikeModel[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -125,6 +161,9 @@ export function searchMotorcycleModels(catalog: OfficialBikeModel[], query: stri
       return words.every((w) => hay.includes(w));
     })
     .sort((a, b) => {
+      // Common models in the Philippines first ("click" -> Click 125 before Click125 Street)
+      const popular = popularRank(a) - popularRank(b);
+      if (popular !== 0) return popular;
       const older = Number(!!a.yearFrom) - Number(!!b.yearFrom);
       if (older !== 0) return older;
       const starts = (m: OfficialBikeModel) =>

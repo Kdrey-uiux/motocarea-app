@@ -1,10 +1,12 @@
 import { useSyncExternalStore } from 'react';
 import { readSharedSetting, reloadSharedSetting, saveSharedSetting, SHARED_SETTINGS } from '../lib/sharedSettings';
+import { getSharedServiceCatalog, isQuickService } from './serviceCatalog';
 
 /**
  * Number of service bays on the workshop floor. The owner sets it on the Bays page;
  * it is stored in app_settings ('workshop_bays', migration 15) and reaches every device live.
- * One bay = one online booking per day, so it is also the daily booking limit.
+ * Jobs that need a lift use workstation time, so more bays let more of them be booked a day
+ * (utils/workshopCapacity.ts).
  * Bays 01–03 are the shop's fixed bays and can't be removed; only added bays (04+) can.
  */
 export const MIN_BAYS = 3;
@@ -35,6 +37,17 @@ export function bayLabel(num: number): string {
   return `Bay ${String(num).padStart(2, '0')}`;
 }
 
+/**
+ * Stored in assigned_bay for a quick job: worked on off the workstations, so it never takes one.
+ * bayDisplay shows it as is ("Quick job").
+ */
+export const QUICK_JOB_BAY = 'Quick job';
+
+/** Is this ticket a quick job (3 steps: Check-in, Repair, Ready)? */
+export function isQuickJobTicket(t: { assigned_bay?: string | null }): boolean {
+  return (t.assigned_bay || '').trim() === QUICK_JOB_BAY;
+}
+
 /** What a bay is called on screen. Tickets still store "Bay 01" (bayLabel), so old data keeps working. */
 export const BAY_WORD = 'Workstation';
 
@@ -49,6 +62,18 @@ export function bayDisplay(stored?: string | null): string | null {
   if (!value || value === 'Bay Assignment Pending') return null;
   const match = value.match(/(\d+)/);
   return match ? bayName(parseInt(match[1], 10)) : value;
+}
+
+/**
+ * The rider's "Workstation" line: the workstation once it is on one, "Not needed" for a quick job
+ * (it never gets one, even before check-in), otherwise "Not yet".
+ */
+export function riderWorkstationText(t: { assigned_bay?: string | null; service_type?: string | null }): string {
+  if (!isQuickJobTicket(t)) {
+    const bay = bayDisplay(t.assigned_bay);
+    if (bay) return bay;
+  }
+  return isQuickJobTicket(t) || isQuickService(t.service_type, getSharedServiceCatalog()) ? 'Not needed' : 'Not yet';
 }
 
 /** The workshop's bays, numbered 1..count (id = stored label, name = on-screen name) */

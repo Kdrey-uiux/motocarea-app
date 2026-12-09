@@ -38,11 +38,17 @@ export const SHARED_SETTINGS = {
     storageKey: 'motocare_workshop_mechanics',
     event: 'motocare_mechanics_updated',
   },
-  /** { count } service bays on the floor; also the daily online booking limit (owner only, migration 15) */
+  /** { count } service bays (workstations) on the floor (owner only, migration 15) */
   workshopBays: {
     key: 'workshop_bays',
     storageKey: 'motocare_workshop_bays',
     event: 'motocare_workshop_bays_updated',
+  },
+  /** { mechanics, workHours } on a normal day: how much work online bookings can fill (owner only, migration 39) */
+  bookingCapacity: {
+    key: 'booking_capacity',
+    storageKey: 'motocare_booking_capacity',
+    event: 'motocare_booking_capacity_updated',
   },
   /** Website text the owner can edit (owner only, migration 22) */
   siteContent: {

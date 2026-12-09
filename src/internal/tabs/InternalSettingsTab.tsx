@@ -9,7 +9,20 @@ import { recordAuditLog } from '../utils/databaseAuditLogger';
 import { toast } from '../utils/toast';
 import { UserRole } from '../types/internal';
 import WebsiteContentModal from '../modals/WebsiteContentModal';
-import { ArrowUpRight, Check, Edit, Eye, EyeOff, Globe, KeyRound, Loader2, Monitor, Moon, Sun } from '../../components/icons';
+import { ArrowUpRight, Check, CheckCircle, Clock, Edit, Eye, EyeOff, Globe, KeyRound, Loader2, Monitor, Moon, Sun, Users } from '../../components/icons';
+import {
+  BookingCapacity,
+  dayLimits,
+  MAX_MECHANICS,
+  MAX_WORK_HOURS,
+  MIN_MECHANICS,
+  MIN_WORK_HOURS,
+  ONLINE_SHARE_PERCENT,
+  saveBookingCapacity,
+  useBookingCapacity,
+} from '../../utils/workshopCapacity';
+import { useBayCount } from '../../utils/workshopBays';
+import { formatWorkMins } from '../../utils/serviceCatalog';
 
 interface InternalSettingsTabProps {
   currentRole: UserRole;
@@ -32,6 +45,36 @@ const CARD = 'bg-white border border-white/60 rounded-2xl sm:rounded-[1.75rem] c
 
 const OUTLINE_BTN =
   'w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition cursor-pointer';
+
+/** − 4 + : a small number picker */
+function Stepper({
+  value,
+  min,
+  max,
+  label,
+  onChange,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  label: string;
+  onChange: (next: number) => void;
+}) {
+  const step = 'w-9 h-9 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-lg font-semibold text-slate-700 flex items-center justify-center transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed';
+  return (
+    <div className="flex items-center gap-2" role="group" aria-label={label}>
+      <button type="button" className={step} disabled={value <= min} onClick={() => onChange(value - 1)} aria-label={`Fewer ${label.toLowerCase()}`}>
+        −
+      </button>
+      <span className="w-8 text-center text-base font-bold text-slate-900 tabular-nums" aria-live="polite">
+        {value}
+      </span>
+      <button type="button" className={step} disabled={value >= max} onClick={() => onChange(value + 1)} aria-label={`More ${label.toLowerCase()}`}>
+        +
+      </button>
+    </div>
+  );
+}
 
 /** One setting: icon, what it is, and its control on the right */
 function SettingRow({
@@ -246,14 +289,28 @@ export default function InternalSettingsTab({
   const [isPasswordOpen, setIsPasswordOpen] = useState(false);
   const [isWebsiteOpen, setIsWebsiteOpen] = useState(false);
 
+  // Online bookings: how much work a day can take (owner only)
+  const capacity = useBookingCapacity();
+  const bayCount = useBayCount();
+  const changeCapacity = async (next: BookingCapacity) => {
+    const result = await saveBookingCapacity(next, currentUserName);
+    if (!result.success) {
+      toast.error(result.error || 'Could not save the booking capacity.');
+      return;
+    }
+    recordAuditLog({
+      ticketCode: 'WORKSHOP',
+      action: 'BOOKING_CAPACITY_CHANGED',
+      actor: currentUserName,
+      details: `Online bookings: ${next.mechanics} mechanics, ${next.workHours} work hours a day, accept automatically ${next.autoAccept ? 'on' : 'off'}`,
+      previousValue: `${capacity.mechanics} mechanics, ${capacity.workHours} hrs, auto ${capacity.autoAccept ? 'on' : 'off'}`,
+      newValue: `${next.mechanics} mechanics, ${next.workHours} hrs, auto ${next.autoAccept ? 'on' : 'off'}`,
+    });
+  };
+
   return (
-    <div className="relative isolate space-y-4 sm:space-y-5">
-      {/* Soft blurred colors behind the frosted cards */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10">
-        <span className="absolute top-0 left-[8%] w-40 h-40 sm:w-80 sm:h-80 rounded-full bg-orange-400/30 blur-3xl" />
-        <span className="absolute top-32 right-[6%] w-40 h-40 sm:w-96 sm:h-96 rounded-full bg-amber-300/30 blur-3xl" />
-        <span className="absolute bottom-0 left-1/3 w-40 h-40 sm:w-80 sm:h-80 rounded-full bg-rose-300/20 blur-3xl" />
-      </div>
+    <div className="space-y-4 sm:space-y-5">
+      {/* The soft glows behind the cards come from the console layout (PageGlow), on every tab */}
 
       {/* Who is signed in: the full-width header of the page */}
       <section className={`${CARD} overflow-hidden`}>
@@ -333,6 +390,57 @@ export default function InternalSettingsTab({
       </ul>
       </section>
       </div>
+
+      {isOwner && (
+        <section className={`${CARD} overflow-hidden`}>
+          <h3 className="px-4 sm:px-6 pt-4 pb-1 text-xs font-semibold text-slate-400">Online bookings</h3>
+          <ul className="divide-y divide-slate-100">
+            <SettingRow
+              icon={CheckCircle}
+              title="Accept bookings automatically"
+              hint="Overhauls and Something else still wait for you. Change any service in Services."
+            >
+              <button
+                type="button"
+                role="switch"
+                aria-checked={capacity.autoAccept}
+                aria-label="Accept bookings automatically"
+                onClick={() => changeCapacity({ ...capacity, autoAccept: !capacity.autoAccept })}
+                className={`relative w-12 h-7 rounded-full transition cursor-pointer ${capacity.autoAccept ? 'bg-orange-500' : 'bg-slate-300'}`}
+              >
+                <span
+                  className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-[#fff] shadow transition-transform ${
+                    capacity.autoAccept ? 'translate-x-5' : ''
+                  }`}
+                />
+              </button>
+            </SettingRow>
+            <SettingRow icon={Users} title="Mechanics on a normal day" hint="Don't count job-order mechanics you only call on busy days.">
+              <Stepper
+                label="Mechanics"
+                value={capacity.mechanics}
+                min={MIN_MECHANICS}
+                max={MAX_MECHANICS}
+                onChange={(mechanics) => changeCapacity({ ...capacity, mechanics })}
+              />
+            </SettingRow>
+            <SettingRow icon={Clock} title="Work hours a day" hint="Hours each mechanic works on the motorcycles.">
+              <Stepper
+                label="Work hours"
+                value={capacity.workHours}
+                min={MIN_WORK_HOURS}
+                max={MAX_WORK_HOURS}
+                onChange={(workHours) => changeCapacity({ ...capacity, workHours })}
+              />
+            </SettingRow>
+          </ul>
+          <p className="px-4 sm:px-6 pt-1 pb-4 text-sm text-slate-500 leading-relaxed">
+            Riders can book a day until {formatWorkMins(dayLimits(capacity, bayCount).work)} of work is booked (
+            {ONLINE_SHARE_PERCENT}% of {capacity.mechanics} × {capacity.workHours} hrs). The rest is kept for walk-ins and
+            delays. Each service&apos;s time is set in Services.
+          </p>
+        </section>
+      )}
 
       {isWebsiteOpen && <WebsiteContentModal currentUserName={currentUserName} onClose={() => setIsWebsiteOpen(false)} />}
       {isPasswordOpen && <ChangePasswordModal currentUserName={currentUserName} onClose={() => setIsPasswordOpen(false)} />}

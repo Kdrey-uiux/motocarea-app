@@ -16,14 +16,16 @@ import {
   ChevronUp,
   ArrowLeft,
   Check,
-  Plus
+  Plus,
+  Search,
+  X,
 } from '../../components/icons';
 import { readBookingDraft, saveBookingDraft, clearBookingDraft, cleanBookingDraft } from '../../utils/bookingDraft';
 import { BTN_PRIMARY, BTN_SECONDARY, BTN_SECONDARY_SM } from '../../components/ui/buttonStyles';
 import BookingRulesModal from '../modals/BookingRulesModal';
 import { TabType } from '../../types/dashboard';
-import { isAlmostFull, isSundayDate } from '../../utils/workshopCapacity';
-import { useBayCount } from '../../utils/workshopBays';
+import { dayStatus, isSundayDate, DayWork } from '../../utils/workshopCapacity';
+import { getBayCount } from '../../utils/workshopBays';
 import { rescheduleServiceTicket, isArrivalWindowOver, TIME_SLOTS, formatSlotTime } from '../../utils/bookingLifecycle';
 
 interface BookServiceTabProps {
@@ -48,6 +50,13 @@ import {
   ServiceCategoryOption,
   FREE_WITH_SERVICE,
   SERVICE_JOIN,
+  ticketWork,
+  needsShopReview,
+  OTHER_SERVICE_ID,
+  OTHER_REQUEST_MAX,
+  otherServiceText,
+  otherRequestOf,
+  matchServiceSearch,
   serviceBlockReason,
   servicesIncludedBy,
   MORNING_ONLY_SERVICES,
@@ -69,6 +78,8 @@ export type { ServiceCategoryKey, ServiceCategoryOption };
 export interface ServicePackageOption {
   id: string;
   title: string;
+  /** Saved name (the database also matches a ticket's services by it) */
+  name?: string;
   category: ServiceCategoryKey;
   estimatedCost: string;
   priceMin?: number | null;
@@ -79,13 +90,18 @@ export interface ServicePackageOption {
   description: string;
   inclusions: string[];
   isDiagnostic?: boolean;
+  /** "45 mins – 1.5 hrs" (shown on the card) */
+  timeText?: string;
+  durationMins?: number;
+  needsWorkstation?: boolean;
 }
 
 const getActiveServicePackages = (): ServicePackageOption[] => {
   const shared = getSharedServiceCatalog();
-  return shared.map((s) => ({
+  return shared.map((s): ServicePackageOption => ({
     id: s.id,
     title: s.title || s.name,
+    name: s.name,
     category: s.category,
     estimatedCost: formatServicePrice(s),
     priceMin: s.priceMin,
@@ -96,7 +112,21 @@ const getActiveServicePackages = (): ServicePackageOption[] => {
     description: s.description,
     inclusions: s.inclusions || s.checklist || [],
     isDiagnostic: s.isDiagnostic || s.category === 'diagnostic',
-  }));
+    timeText: (s.estimatedTime || s.estimatedDuration || '').trim() || undefined,
+    durationMins: s.durationMins,
+    needsWorkstation: s.needsWorkstation,
+  })).concat(OTHER_PACKAGE);
+};
+
+/** "Something else" (always last): the rider writes what they need, the shop gives the price */
+const OTHER_PACKAGE: ServicePackageOption = {
+  id: OTHER_SERVICE_ID,
+  title: 'Something else',
+  category: 'all',
+  estimatedCost: 'Quoted at the shop',
+  priceMin: null,
+  description: "Not on the list? Tell us what you need. The shop will check if they can do it and give you the price.",
+  inclusions: [],
 };
 
 
@@ -117,9 +147,6 @@ export default function BookServiceTab({
   rescheduleTicket,
   onCancelReschedule,
 }: BookServiceTabProps) {
-  // Online bookings per day = number of bays (the owner can add or remove bays; updates live)
-  const dailyCapacity = useBayCount();
-
   // What the rider filled in before a page refresh (same account, same booking or reschedule),
   // checked against today first: see utils/bookingDraft.ts. Read once, when this tab opens.
   const [initialDraft] = useState(() => {
@@ -150,8 +177,21 @@ export default function BookServiceTab({
   const [pickedServices, setPickedServices] = useState<string[]>(() =>
     draft
       ? draft.picked
-      : rescheduleTicket?.service_type ? rescheduleTicket.service_type.split(SERVICE_JOIN).filter(Boolean) : []
+      : rescheduleTicket?.service_type
+      ? rescheduleTicket.service_type
+          .split(SERVICE_JOIN)
+          .filter(Boolean)
+          .map((entry) => (otherRequestOf(entry) != null ? OTHER_SERVICE_ID : entry))
+      : []
   );
+  // What the rider wrote for "Something else"
+  const [otherRequest, setOtherRequest] = useState<string>(() => {
+    if (draft) return draft.otherRequest ?? '';
+    const entry = rescheduleTicket?.service_type?.split(SERVICE_JOIN).find((e) => otherRequestOf(e) != null);
+    return entry ? otherRequestOf(entry) ?? '' : '';
+  });
+  // Search box above the service list
+  const [serviceQuery, setServiceQuery] = useState('');
   // Short message after a pick (removed because included, limit reached, can't combine)
   const [pickNotice, setPickNotice] = useState<string | null>(null);
   const [expandedPackageId, setExpandedPackageId] = useState<string | null>(null);
@@ -231,43 +271,62 @@ export default function BookServiceTab({
       date: dropoffDate,
       timeWindow: selectedTimeWindow,
       notes,
+      otherRequest,
     });
-  }, [userId, activeReschedule, currentStep, bikeMode, selectedBikeId, newBikeModel, newBikePlate, newBikeYear, pickedServices, dropoffDate, selectedTimeWindow, notes]);
+  }, [userId, activeReschedule, currentStep, bikeMode, selectedBikeId, newBikeModel, newBikePlate, newBikeYear, pickedServices, dropoffDate, selectedTimeWindow, notes, otherRequest]);
 
   // Guards against a double tap on Confirm sending two bookings
   const submittingRef = useRef(false);
 
-  // Dynamic workshop capacity sync (workshop-wide from database)
-  const [workshopBookings, setWorkshopBookings] = useState<{ dropoff_date: string; status: string }[]>([]);
+  // Work already booked on each day, and how much a day can take (migration 39).
+  // Riders can't read other riders' tickets, so the database sends minutes only.
+  // Before migration 39 runs: the old count per day (1 booking per workstation).
+  const [bookingLoad, setBookingLoad] = useState<{
+    limits: DayWork;
+    days: Record<string, DayWork>;
+    byCount: boolean;
+    /** Most bookings are accepted right away (migration 40) */
+    autoAccept: boolean;
+  } | null>(null);
 
   useEffect(() => {
     let isMounted = true;
     const loadWorkshopBookings = async () => {
       try {
-        // Shop-wide counts per day (migration 11). Customers can't read other riders' tickets,
-        // so the database function returns only the dates and how many bookings each has.
-        const { data: counts, error: rpcError } = await supabase.rpc('get_booking_counts');
-        if (!rpcError && Array.isArray(counts)) {
+        const { data: load, error: loadError } = await supabase.rpc('get_booking_load');
+        if (!loadError && load && typeof load === 'object') {
+          const row = load as {
+            work_limit: number;
+            workstation_limit: number;
+            auto_accept?: boolean;
+            days?: { date: string; work: number; workstation: number }[];
+          };
           if (isMounted) {
-            setWorkshopBookings(
-              (counts as { dropoff_date: string; booking_count: number }[]).flatMap((row) =>
-                Array.from({ length: Number(row.booking_count) || 0 }, () => ({
-                  dropoff_date: row.dropoff_date,
-                  status: 'IN_PROGRESS',
-                }))
-              )
-            );
+            setBookingLoad({
+              limits: { work: Number(row.work_limit) || 0, workstation: Number(row.workstation_limit) || 0 },
+              days: Object.fromEntries(
+                (row.days ?? []).map((d) => [d.date, { work: Number(d.work) || 0, workstation: Number(d.workstation) || 0 }])
+              ),
+              byCount: false,
+              autoAccept: row.auto_accept === true,
+            });
           }
           return;
         }
 
-        // Before migration 11: read the tickets directly
-        const { data } = await supabase
-          .from('service_tickets')
-          .select('dropoff_date, status')
-          .not('status', 'in', '("CANCELLED","CANCELLED_BY_ADMIN","MISSED","NO_SHOW")');
-        if (isMounted && data) {
-          setWorkshopBookings(data);
+        const { data: counts, error: rpcError } = await supabase.rpc('get_booking_counts');
+        if (!rpcError && Array.isArray(counts) && isMounted) {
+          setBookingLoad({
+            limits: { work: getBayCount(), workstation: 0 },
+            days: Object.fromEntries(
+              (counts as { dropoff_date: string; booking_count: number }[]).map((row) => [
+                row.dropoff_date,
+                { work: Number(row.booking_count) || 0, workstation: 0 },
+              ])
+            ),
+            byCount: true,
+            autoAccept: false,
+          });
         }
       } catch (err) {
         console.error('Error fetching workshop capacity bookings:', err);
@@ -354,7 +413,30 @@ export default function BookServiceTab({
     [orderedPicks, servicePackages]
   );
   // What is saved on the ticket: "CVT Cleaning, Magneto Clean / Paint"
-  const serviceType = orderedPicks.join(SERVICE_JOIN);
+  const serviceType = orderedPicks.map((n) => (n === OTHER_SERVICE_ID ? otherServiceText(otherRequest) : n)).join(SERVICE_JOIN);
+
+  // The work this booking fills in its day (the same count the database makes).
+  // A reschedule keeps the booking's saved services.
+  const myWork = useMemo(
+    () => ticketWork(activeReschedule ? activeReschedule.service_type : serviceType, servicePackages),
+    [activeReschedule, serviceType, servicePackages]
+  );
+
+  // A new booking without services the shop checks first is accepted the moment it is sent
+  const acceptedRightAway =
+    !activeReschedule && Boolean(bookingLoad?.autoAccept) && !needsShopReview(serviceType, servicePackages);
+
+  /** Full, almost full or open for this booking on a day (Mon–Sat) */
+  const statusOnDay = (dateKey: string): 'AVAILABLE' | 'LIMITED' | 'FULL' => {
+    if (!bookingLoad) return 'AVAILABLE';
+    const booked = bookingLoad.days[dateKey] ?? { work: 0, workstation: 0 };
+    const add = bookingLoad.byCount ? { work: 1, workstation: 0 } : myWork;
+    // Rescheduling to the same day: this booking's own work is already counted there
+    const own =
+      activeReschedule && activeReschedule.dropoff_date === dateKey && activeReschedule.status !== 'MISSED' ? add : { work: 0, workstation: 0 };
+    const used = { work: Math.max(0, booked.work - own.work), workstation: Math.max(0, booked.workstation - own.workstation) };
+    return dayStatus(used, add, bookingLoad.limits);
+  };
   // An overhaul takes most of the day: only the morning window can be booked
   const morningOnly = orderedPicks.some((n) => MORNING_ONLY_SERVICES.includes(n));
   const openWindows = morningOnly ? TIME_SLOTS.slice(0, 1) : TIME_SLOTS;
@@ -381,10 +463,15 @@ export default function BookServiceTab({
   };
 
   // Filtered packages based on active category
+  // Category and search; "Something else" always stays at the end so nobody gets stuck
   const filteredPackages = useMemo(() => {
-    if (selectedCategory === 'all') return servicePackages;
-    return servicePackages.filter((pkg) => pkg.category === selectedCategory);
-  }, [selectedCategory, servicePackages]);
+    return servicePackages.filter((pkg) => {
+      if (pkg.id === OTHER_SERVICE_ID) return true;
+      if (selectedCategory !== 'all' && pkg.category !== selectedCategory) return false;
+      return matchServiceSearch(pkg, serviceQuery).match;
+    });
+  }, [selectedCategory, servicePackages, serviceQuery]);
+  const searchHits = filteredPackages.filter((p) => p.id !== OTHER_SERVICE_ID).length;
 
   // Monthly Calendar Matrix Generation
   const calendarData = useMemo(() => {
@@ -406,12 +493,7 @@ export default function BookServiceTab({
       isSunday?: boolean;
       capacity?: {
         date: string;
-        dayLabel: string;
         status: 'AVAILABLE' | 'LIMITED' | 'FULL' | 'CLOSED';
-        occupiedCount: number;
-        totalSlots: number;
-        remainingSlots: number;
-        isSunday?: boolean;
       };
     }> = [];
 
@@ -429,7 +511,7 @@ export default function BookServiceTab({
       const isToday = dObj.getTime() === today.getTime();
       const isSunday = dObj.getDay() === 0;
 
-      // Sunday: shop is closed (0 slots)
+      // Sunday: shop is closed (no bookings)
       if (isSunday) {
         cells.push({
           empty: false,
@@ -439,28 +521,13 @@ export default function BookServiceTab({
           isPast,
           isToday,
           isSunday: true,
-          capacity: {
-            date: dateKey,
-            dayLabel: formatDayDate(dObj),
-            status: 'CLOSED' as const,
-            occupiedCount: 0,
-            totalSlots: 0,
-            remainingSlots: 0,
-            isSunday: true,
-          },
+          capacity: { date: dateKey, status: 'CLOSED' as const },
         });
         continue;
       }
 
-      // Monday to Saturday: Fixed daily slots (Workshop-wide real-time bookings)
-      const realBookingsOnDate = workshopBookings.filter(
-        (t) => t.dropoff_date === dateKey && t.status !== 'CANCELLED' && t.status !== 'CANCELLED_BY_ADMIN' && t.status !== 'MISSED' && t.status !== 'NO_SHOW'
-      ).length;
-      const totalSlots = dailyCapacity;
-      const totalOccupied = Math.min(totalSlots, realBookingsOnDate);
-      const remainingSlots = Math.max(0, totalSlots - totalOccupied);
-      const status: 'AVAILABLE' | 'LIMITED' | 'FULL' =
-        remainingSlots === 0 ? 'FULL' : isAlmostFull(remainingSlots, totalSlots) ? 'LIMITED' : 'AVAILABLE';
+      // Monday to Saturday: full when this booking's work no longer fits in the day
+      const status = statusOnDay(dateKey);
 
       cells.push({
         empty: false,
@@ -470,15 +537,7 @@ export default function BookServiceTab({
         isPast,
         isToday,
         isSunday: false,
-        capacity: {
-          date: dateKey,
-          dayLabel: formatDayDate(dObj),
-          totalSlots,
-          occupiedCount: totalOccupied,
-          remainingSlots,
-          status,
-          isSunday: false,
-        },
+        capacity: { date: dateKey, status },
       });
     }
 
@@ -486,7 +545,9 @@ export default function BookServiceTab({
       monthLabel: calendarMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
       cells,
     };
-  }, [calendarMonth, workshopBookings, dailyCapacity]);
+    // statusOnDay reads bookingLoad, myWork and activeReschedule
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [calendarMonth, bookingLoad, myWork, activeReschedule]);
 
   const isCurrentMonth = useMemo(() => {
     const now = new Date();
@@ -510,48 +571,14 @@ export default function BookServiceTab({
     setCalendarMonth(today);
   };
 
-  // Live capacity calculation for daily slots limit (Fixed daily slots, Closed Sunday)
-  const currentCapacity = useMemo(() => {
-    if (!dropoffDate) {
-      return {
-        date: '',
-        occupiedCount: 0,
-        totalSlots: dailyCapacity,
-        remainingSlots: dailyCapacity,
-        status: 'UNSELECTED' as const,
-        isSunday: false,
-      };
-    }
-    const isSun = isSundayDate(dropoffDate);
-    if (isSun) {
-      return {
-        date: dropoffDate,
-        occupiedCount: 0,
-        totalSlots: 0,
-        remainingSlots: 0,
-        status: 'CLOSED' as const,
-        isSunday: true,
-      };
-    }
-
-    const realBookingsOnDate = workshopBookings.filter(
-      (t) => t.dropoff_date === dropoffDate && t.status !== 'CANCELLED' && t.status !== 'CANCELLED_BY_ADMIN' && t.status !== 'MISSED' && t.status !== 'NO_SHOW'
-    ).length;
-
-    const totalSlots = dailyCapacity;
-    const totalOccupied = Math.min(totalSlots, realBookingsOnDate);
-    const remaining = Math.max(0, totalSlots - totalOccupied);
-    const status = remaining === 0 ? 'FULL' : isAlmostFull(remaining, totalSlots) ? 'LIMITED' : 'AVAILABLE';
-
-    return {
-      date: dropoffDate,
-      occupiedCount: totalOccupied,
-      totalSlots,
-      remainingSlots: remaining,
-      status,
-      isSunday: false,
-    };
-  }, [dropoffDate, workshopBookings, dailyCapacity]);
+  // The picked day: closed, full, almost full or open for this booking
+  const currentCapacity = useMemo((): { status: 'UNSELECTED' | 'CLOSED' | 'AVAILABLE' | 'LIMITED' | 'FULL'; isSunday: boolean } => {
+    if (!dropoffDate) return { status: 'UNSELECTED', isSunday: false };
+    if (isSundayDate(dropoffDate)) return { status: 'CLOSED', isSunday: true };
+    return { status: statusOnDay(dropoffDate), isSunday: false };
+    // statusOnDay reads bookingLoad, myWork and activeReschedule
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dropoffDate, bookingLoad, myWork, activeReschedule]);
 
   const isDateFullyBooked = dropoffDate
     ? isSundayDate(dropoffDate) || currentCapacity.status === 'FULL' || currentCapacity.status === 'CLOSED'
@@ -586,11 +613,13 @@ export default function BookServiceTab({
           msg: 'Pick another motorcycle, or open the booking it already has.',
         };
       if (!serviceType) return { field: 'service', title: 'No service picked yet', msg: 'Pick at least one service to continue.' };
+      if (pickedServices.includes(OTHER_SERVICE_ID) && !otherRequest.trim())
+        return { field: 'other', title: 'Tell us what you need', msg: 'Write what you need in Something else.' };
     }
     if (step === 2) {
       if (!dropoffDate) return { field: 'date', title: 'No day picked yet', msg: 'Pick a day on the calendar.' };
       if (isSundayDate(dropoffDate)) return { field: 'date', title: 'Closed on Sundays', msg: 'Pick another day.' };
-      if (isDateFullyBooked) return { field: 'date', title: 'That day is full', msg: 'Pick another day.' };
+      if (isDateFullyBooked) return { field: 'date', title: 'That day is full', msg: 'It has no room left for what you picked. Pick another day.' };
       if (!selectedTimeWindow) return { field: 'window', title: 'No arrival time yet', msg: 'Pick the time you will arrive.' };
       if (isArrivalWindowOver(dropoffDate, selectedTimeWindow))
         return { field: 'window', title: 'That time has passed', msg: 'Pick a later time or another day.' };
@@ -861,7 +890,9 @@ export default function BookServiceTab({
             )}
           </h2>
           <p className="mt-2 text-sm text-slate-500">
-            Three steps. The shop accepts your booking before your drop-off day.{' '}
+            {bookingLoad?.autoAccept
+              ? 'Three steps. Most bookings are accepted right away.'
+              : 'Three steps. The shop accepts your booking before your drop-off day.'}{' '}
             <button
               type="button"
               onClick={() => setShowRules(true)}
@@ -872,7 +903,7 @@ export default function BookServiceTab({
           </p>
         </div>
       </div>
-      <BookingRulesModal isOpen={showRules} onClose={() => setShowRules(false)} />
+      <BookingRulesModal isOpen={showRules} onClose={() => setShowRules(false)} autoAccept={Boolean(bookingLoad?.autoAccept)} />
 
       {/* Rescheduling: same look as the other notices (light orange card, one title, one line, white button) */}
       {activeReschedule && (
@@ -1114,6 +1145,37 @@ export default function BookServiceTab({
               }
             />
 
+            {/* Search: finds services by name, and by the jobs a package includes */}
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={serviceQuery}
+                onChange={(e) => {
+                  setServiceQuery(e.target.value);
+                  if (e.target.value.trim()) setSelectedCategory('all');
+                }}
+                placeholder="Search services"
+                aria-label="Search services"
+                className="w-full h-11 bg-white border border-slate-300 hover:border-slate-400 rounded-full pl-10 pr-10 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/15 transition [&::-webkit-search-cancel-button]:hidden"
+              />
+              {serviceQuery && (
+                <button
+                  type="button"
+                  onClick={() => setServiceQuery('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
+                  aria-label="Clear search"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+            {serviceQuery.trim() && searchHits === 0 && (
+              <p className="text-sm text-slate-500">
+                No service matches &quot;{serviceQuery.trim()}&quot;. Pick <strong className="font-semibold text-slate-700">Something else</strong> below and tell us what you need.
+              </p>
+            )}
+
             {/* Category filter: swipes on phones, wraps on larger screens */}
             <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1 no-scrollbar sm:flex-wrap -mx-4 px-4 pr-10 sm:mx-0 sm:px-0 [mask-image:linear-gradient(to_right,black_80%,transparent)] sm:[mask-image:none]">
               {SERVICE_CATEGORIES.map((cat) => {
@@ -1161,15 +1223,15 @@ export default function BookServiceTab({
                         choose();
                       }
                     }}
-                    className={`relative p-3.5 sm:p-4 rounded-2xl border transition ${isExpanded ? 'z-20' : ''} ${
+                    className={`relative h-full p-3.5 sm:p-4 rounded-2xl border transition ${isExpanded ? 'z-20' : ''} ${
                       isSelected
                         ? 'border-orange-500 bg-white ring-2 ring-orange-500/15 cursor-pointer'
                         : blockedReason
                         ? 'border-slate-200 bg-slate-50 opacity-60 cursor-not-allowed'
-                        : 'border-slate-200 bg-white hover:border-orange-300 cursor-pointer'
+                        : 'border-slate-200 bg-white hover:border-slate-300 hover:shadow-md cursor-pointer'
                     }`}
                   >
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-3 h-full">
                       <span
                         className={`mt-0.5 w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 transition ${
                           isSelected ? 'border-orange-500 bg-orange-500 text-white' : 'border-slate-300 bg-white'
@@ -1178,13 +1240,16 @@ export default function BookServiceTab({
                       >
                         {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                       </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-start justify-between gap-2">
-                          <h3 className="font-semibold text-sm text-slate-900 leading-snug">{pkg.title}</h3>
-                          <span className={`shrink-0 whitespace-nowrap ${pkg.priceMin != null ? 'text-sm font-bold text-slate-900' : 'text-xs font-medium text-slate-500'}`}>
-                            {formatServicePrice(priceForBike(pkg, bikeCc))}
-                          </span>
-                        </div>
+                      <div className="min-w-0 flex-1 h-full flex flex-col">
+                        <h3 className="font-semibold text-sm text-slate-900 leading-snug">{pkg.title}</h3>
+                        {/* How long it usually takes, and how many jobs a package has */}
+                        {(pkg.timeText || pkg.inclusions.length >= 2) && (
+                          <p className="text-xs font-medium text-slate-400">
+                            {[pkg.timeText, pkg.inclusions.length >= 2 ? `Package · ${pkg.inclusions.length} jobs` : null]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </p>
+                        )}
                         <p className="text-xs sm:text-[13px] text-slate-500 leading-relaxed mt-0.5">{pkg.description}</p>
                         {pkg.priceSmallCc != null && bikeCc != null && bikeCc <= SMALL_CC_MAX ? (
                           <p className="mt-1 text-xs text-slate-500">Price for your {bookingBikeModel}</p>
@@ -1196,28 +1261,73 @@ export default function BookServiceTab({
                           </ul>
                         )}
                         {blockedReason && <p className="mt-1 text-xs font-medium text-slate-600">{blockedReason}</p>}
+                        {(() => {
+                          const via = serviceQuery.trim() ? matchServiceSearch(pkg, serviceQuery).viaInclusion : null;
+                          return via ? (
+                            <p className="mt-1 text-xs text-slate-600">
+                              Includes <span className="font-semibold text-orange-700">{via}</span>
+                            </p>
+                          ) : null;
+                        })()}
 
-                        {hasList && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setExpandedPackageId(isExpanded ? null : pkg.id);
-                            }}
-                            aria-expanded={isExpanded}
-                            className="mt-1.5 text-xs font-semibold text-orange-600 hover:text-orange-700 flex items-center gap-0.5 cursor-pointer py-1 -my-1"
-                          >
-                            <span>{isExpanded ? 'Hide' : "What's included"}</span>
-                            {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                          </button>
+                        {/* Something else: what the rider needs (required once picked) */}
+                        {pkg.id === OTHER_SERVICE_ID && isSelected && (
+                          <div className="mt-2.5" onClick={(e) => e.stopPropagation()}>
+                            <label htmlFor="book-other-request" className="sr-only">
+                              What do you need?
+                            </label>
+                            <textarea
+                              id="book-other-request"
+                              autoFocus
+                              rows={2}
+                              maxLength={OTHER_REQUEST_MAX}
+                              value={otherRequest}
+                              onChange={(e) => setOtherRequest(e.target.value)}
+                              onKeyDown={(e) => e.stopPropagation()}
+                              placeholder="What do you need?"
+                              className={`w-full min-h-[64px] [field-sizing:content] max-h-32 resize-none rounded-xl border bg-white px-3.5 py-2.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/15 ${
+                                problem?.field === 'other' ? 'border-rose-400 ring-4 ring-rose-500/15' : 'border-slate-300'
+                              }`}
+                            />
+                          </div>
                         )}
+
+                        {/* Bottom row, same place on every card: price, then What's included */}
+                        <div className="mt-auto pt-2.5 flex items-center justify-between gap-3">
+                          <span
+                            className={`whitespace-nowrap ${
+                              pkg.priceMin != null ? 'text-sm font-bold text-slate-900' : 'text-xs font-medium text-slate-500'
+                            }`}
+                          >
+                            {formatServicePrice(priceForBike(pkg, bikeCc))}
+                          </span>
+                          {hasList && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setExpandedPackageId(isExpanded ? null : pkg.id);
+                              }}
+                              aria-expanded={isExpanded}
+                              className="text-xs font-semibold text-orange-600 hover:text-orange-700 flex items-center gap-0.5 cursor-pointer py-1 -my-1 shrink-0"
+                            >
+                              <span>{isExpanded ? 'Hide' : "What's included"}</span>
+                              {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                            </button>
+                          )}
+                        </div>
 
                         {hasList && isExpanded && (
                           <div
                             onClick={(e) => e.stopPropagation()}
                             className="absolute left-3 right-3 top-full -mt-2 z-30 bg-white border border-slate-200 rounded-2xl shadow-xl p-4 cursor-default animate-in fade-in slide-in-from-top-1 duration-150"
                           >
-                            <p className="text-xs font-semibold text-slate-900 mb-2">What's included</p>
+                            <p className="text-xs font-semibold text-slate-900">What's included</p>
+                            <p className="text-xs text-slate-500 mt-0.5 mb-2">
+                              {pkg.priceMin != null
+                                ? `All of these are done together for ${formatServicePrice(priceForBike(pkg, bikeCc))}.`
+                                : 'All of these are done together, for one price.'}
+                            </p>
                             <ul className="space-y-1 text-xs text-slate-600 list-disc pl-4 marker:text-slate-300">
                               {pkg.inclusions.map((inc, i) => (
                                 <li key={i}>{inc}</li>
@@ -1305,8 +1415,8 @@ export default function BookServiceTab({
                     : currentCapacity.status === 'FULL'
                     ? 'Fully booked on this day'
                     : currentCapacity.status === 'LIMITED'
-                    ? `Almost full: ${currentCapacity.remainingSlots} slot${currentCapacity.remainingSlots === 1 ? '' : 's'} left`
-                    : `${currentCapacity.remainingSlots} of ${dailyCapacity} slots open`}
+                    ? 'Almost full on this day'
+                    : 'Open on this day'}
                 </p>
                 )
               }
@@ -1428,14 +1538,14 @@ export default function BookServiceTab({
                           )}
                         </div>
 
-                        {/* Only days that need a word get one: "Full", "Closed", or "1 left" (orange) */}
+                        {/* Only days that need a word get one: "Full", "Closed", or "Busy" (orange) */}
                         {!isPast && (isSunday || isFull || isLimited) && (
                           <span
                             className={`text-[9px] sm:text-[10px] font-semibold leading-none ${
                               isSelected ? 'text-white/90' : isLimited && !isFull ? 'text-orange-600' : 'text-slate-400'
                             }`}
                           >
-                            {isSunday ? 'Closed' : isFull ? 'Full' : `${capacity?.remainingSlots} left`}
+                            {isSunday ? 'Closed' : isFull ? 'Full' : 'Busy'}
                           </span>
                         )}
                       </button>
@@ -1444,7 +1554,7 @@ export default function BookServiceTab({
                 </div>
 
                 <p className="pt-2 border-t border-slate-100 text-[11px] text-slate-500">
-                  Grey days are closed or full. <span className="text-orange-600 font-semibold">Orange</span> means only a few slots are left.
+                  Grey days are closed or full for what you picked. <span className="text-orange-600 font-semibold">Busy</span> days are almost full.
                 </p>
               </div>
             </div>
@@ -1535,7 +1645,7 @@ export default function BookServiceTab({
               {[
                 {
                   label: 'Service',
-                  value: selectedPackages.length ? selectedPackages.map((p) => p.title).join(SERVICE_JOIN) : '—',
+                  value: serviceType || '—',
                   sub: '',
                   step: 1 as const,
                 },
@@ -1612,9 +1722,10 @@ export default function BookServiceTab({
             {/* What happens next + payment, as plain text */}
             <div className="space-y-2 text-sm text-slate-600 leading-relaxed">
               <p>
-                <strong className="font-semibold text-slate-900">What happens next:</strong> the shop checks your booking
-                and lets you know once it is accepted. You will be slot {currentCapacity.occupiedCount + 1} of{' '}
-                {currentCapacity.totalSlots} that day.
+                <strong className="font-semibold text-slate-900">What happens next:</strong>{' '}
+                {acceptedRightAway
+                  ? 'your booking is accepted right away. Bring your motorcycle on the day and time you picked.'
+                  : 'the shop checks your booking and lets you know once it is accepted.'}
               </p>
               <p>
                 <strong className="font-semibold text-slate-900">Can't make it?</strong> Message the shop (Messages ›
@@ -1644,7 +1755,7 @@ export default function BookServiceTab({
   );
 }
 
-type ProblemField = 'bike-model' | 'bike-plate' | 'bike' | 'service' | 'date' | 'window';
+type ProblemField = 'bike-model' | 'bike-plate' | 'bike' | 'service' | 'other' | 'date' | 'window';
 
 /** Where each problem is on the page (ids set in the form) */
 const PROBLEM_TARGET: Record<ProblemField, string> = {
@@ -1652,6 +1763,7 @@ const PROBLEM_TARGET: Record<ProblemField, string> = {
   'bike-plate': 'book-bike-plate',
   bike: 'book-bike-booked',
   service: 'tour-booking-packages',
+  other: 'book-other-request',
   date: 'book-calendar',
   window: 'book-arrival',
 };

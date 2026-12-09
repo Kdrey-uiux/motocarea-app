@@ -3,6 +3,8 @@ import { broadcastTicketSync } from '../../lib/realtimeSync';
 import { recordAuditLog } from './databaseAuditLogger';
 import { adminLateCheckInOverride } from '../../utils/bookingLifecycle';
 import { InternalTicket } from '../types/internal';
+import { isQuickJobTicket } from '../../utils/workshopBays';
+import { stageName } from '../../utils/serviceStages';
 
 /**
  * Workshop ticket actions shared by the Queue and other console screens,
@@ -89,6 +91,21 @@ export async function acceptOnlineBooking(
  * Moves a motorcycle on a bay to the next repair stage (2 → 3 → 4 → 5).
  * Stage 5 is "ready for pickup": the rider is told, and the release happens later at the counter.
  */
+/** The one next step for a motorcycle in the shop, the same in the Workshop and in Queue search results */
+export type FloorStep =
+  | { kind: 'assign'; label: string }
+  | { kind: 'advance'; label: string; stage: number }
+  | { kind: 'release'; label: string };
+
+export function nextFloorStep(ticket: { stage: number; assigned_bay?: string | null }): FloorStep {
+  if (ticket.stage <= 1) return { kind: 'assign', label: 'Assign workstation' };
+  // Quick job: Repair, then straight to Ready (no Testing)
+  if (isQuickJobTicket(ticket) && ticket.stage < 5) return { kind: 'advance', label: 'Mark ready', stage: 5 };
+  if (ticket.stage < 4) return { kind: 'advance', label: `Move to ${stageName(ticket.stage + 1)}`, stage: ticket.stage + 1 };
+  if (ticket.stage === 4) return { kind: 'advance', label: 'Mark ready', stage: 5 };
+  return { kind: 'release', label: 'Release' };
+}
+
 export async function advanceTicketStage(
   ticket: InternalTicket,
   nextStage: number,

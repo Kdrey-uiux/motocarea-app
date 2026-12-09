@@ -7,19 +7,23 @@ import { TIME_SLOTS } from '../../utils/bookingLifecycle';
 interface BookingRulesModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /** The shop accepts most bookings right away (Settings > Online bookings) */
+  autoAccept?: boolean;
 }
 
 const GRACE_MINUTES = TIME_SLOTS[0]?.graceMinutes ?? 30;
 
 /** Plain-language booking rules for riders. Keep in step with the code these come from. */
-const RULES: { title: string; items: string[] }[] = [
+const rulesFor = (autoAccept: boolean): { title: string; items: string[] }[] => [
   {
     title: 'How booking works',
     items: [
       'Choose your motorcycle, the service, the day, and the time you will arrive.',
-      'The shop looks at your booking and accepts it. We email you when it is accepted.',
+      autoAccept
+        ? 'Most bookings are accepted right away. Overhauls and requests not on the list wait for the shop to check them first. We email you when your booking is accepted.'
+        : 'The shop looks at your booking and accepts it. We email you when it is accepted.',
       'Each motorcycle can have one booking at a time. Finish or cancel it before booking that motorcycle again.',
-      'We are closed on Sundays, and only a few slots are open each day.',
+      'We are closed on Sundays. A day fills up by the work booked, so quick services fit even on busy days.',
       'Prices are estimates. You pay in cash at the shop.',
     ],
   },
@@ -52,7 +56,7 @@ const RULES: { title: string; items: string[] }[] = [
   },
 ];
 
-export default function BookingRulesModal({ isOpen, onClose }: BookingRulesModalProps) {
+export default function BookingRulesModal({ isOpen, onClose, autoAccept = false }: BookingRulesModalProps) {
   if (!isOpen) return null;
 
   return createPortal(
@@ -88,7 +92,7 @@ export default function BookingRulesModal({ isOpen, onClose }: BookingRulesModal
 
         {/* Rules */}
         <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-6">
-          {RULES.map((section, i) => (
+          {rulesFor(autoAccept).map((section, i) => (
             <section key={section.title} className="flex gap-3.5">
               <span className="w-7 h-7 rounded-full bg-orange-100 text-orange-700 text-sm font-bold flex items-center justify-center shrink-0">
                 {i + 1}

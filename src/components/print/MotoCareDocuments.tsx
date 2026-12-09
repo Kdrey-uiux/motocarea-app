@@ -5,6 +5,8 @@ import { parseTicketNotes } from '../../utils/ticketNotesParser';
 import { getTicketDisplayDate } from '../../utils/ticketDates';
 import { formatPrintDate } from '../../utils/printDocument';
 import { bayDisplay } from '../../utils/workshopBays';
+import { useShopInfo } from '../../utils/shopInfo';
+import MotoCareLogo from '../brand/MotoCareLogo';
 import {
   PrintDocument,
   PrintSection,
@@ -175,78 +177,50 @@ export function JobOrderDocument({ ticket }: { ticket: InternalTicket }) {
 }
 
 /* -------------------------------------------------------------------------
-   2. Release Gate Pass — handed over with the motorcycle at release
+   2. Gate Pass — a small ticket handed over with the motorcycle at release.
+      Only what the gate needs: which motorcycle, whose, and when it left.
    ------------------------------------------------------------------------- */
 export function GatePassDocument({ ticket }: { ticket: InternalTicket }) {
-  const releasedAt = ticket.paid_at ? new Date(ticket.paid_at) : new Date();
+  const shop = useShopInfo();
   const isReleased = ticket.status === 'COMPLETED';
+  const releasedAt = ticket.paid_at ? new Date(ticket.paid_at) : new Date();
+  const plate = clean(ticket.motorcycles?.plate_number);
+  const model = clean(ticket.motorcycles?.model);
 
   return (
-    <PrintDocument
-      title="Release Gate Pass"
-      numberLabel="Ticket no."
-      number={code(ticket.ticket_code)}
-      issuedLabel="Released"
-      issuedAt={releasedAt}
-      footnote={
-        <>
-          Workmanship warranty: 7 calendar days from the release date for the work listed above. Replaced parts
-          carry the manufacturer&apos;s warranty. Present this pass at the gate when leaving with the motorcycle.
-        </>
-      }
-    >
-      <PrintSection title="Released to">
-        <PrintFields
-          fields={[
-            { label: 'Customer', value: clean(ticket.customer_name) },
-            { label: 'Contact no.', value: clean(ticket.customer_phone) },
-            { label: 'Motorcycle', value: ticket.motorcycles?.model },
-            { label: 'Plate no.', value: ticket.motorcycles?.plate_number, mono: true },
-          ]}
-        />
-      </PrintSection>
+    <div className="gate-pass">
+      <div className="gate-pass__head">
+        <MotoCareLogo className="gate-pass__logo" />
+        <span className="gate-pass__title">Gate pass</span>
+      </div>
 
-      <PrintSection title="Work completed">
-        <PrintFields
-          fields={[
-            { label: 'Service', value: ticket.service_type, wide: true },
-            { label: 'Workstation', value: bayDisplay(ticket.assigned_bay) || '' },
-            { label: 'Mechanic', value: clean(ticket.assigned_mechanic) },
-            { label: 'Date received', value: formatPrintDate(new Date(ticket.created_at)) },
-            { label: 'Released by', value: clean(ticket.released_by) },
-          ]}
-        />
-      </PrintSection>
+      <div className="gate-pass__bike">
+        <div className="gate-pass__plate">{plate || 'No plate on file'}</div>
+        {model && <div className="gate-pass__model">{model}</div>}
+      </div>
 
-      <PrintSection title="Release clearance">
-        <div className="print-doc__statement">
-          The motorcycle described above passed quality testing and is cleared for release to its owner or an
-          authorized representative. Payment was settled at the counter.
+      <dl className="gate-pass__rows">
+        <div>
+          <dt>Ticket</dt>
+          <dd className="gate-pass__mono">{code(ticket.ticket_code)}</dd>
         </div>
-      </PrintSection>
+        {clean(ticket.customer_name) && (
+          <div>
+            <dt>Owner</dt>
+            <dd>{clean(ticket.customer_name)}</dd>
+          </div>
+        )}
+        <div>
+          <dt>{isReleased ? 'Released' : 'Date'}</dt>
+          <dd>{formatPrintDate(releasedAt)}</dd>
+        </div>
+      </dl>
 
-      <PrintSection title="Handover checklist">
-        {/* Release needs all 3 ticked (Stage5BillingModal), so a released ticket prints them done */}
-        <PrintChecklist
-          columns={['Done']}
-          checked={isReleased}
-          remarks={isReleased ? `Checked by ${clean(ticket.released_by) || 'staff'} at release` : undefined}
-          items={[
-            'The work is finished and checked',
-            'Keys and belongings are with the rider',
-            'The rider looked over the motorcycle',
-          ]}
-        />
-      </PrintSection>
-
-      <PrintSignatures
-        signers={[
-          { role: 'Released by', name: clean(ticket.released_by) },
-          { role: 'Received by (customer)', name: clean(ticket.customer_name) },
-          { role: 'Gate / security' },
-        ]}
-      />
-    </PrintDocument>
+      <p className="gate-pass__note">Show this at the gate when leaving with the motorcycle.</p>
+      <p className="gate-pass__shop">
+        7-day workmanship warranty{shop.phone ? ` · ${shop.phone}` : ''}
+      </p>
+    </div>
   );
 }
 

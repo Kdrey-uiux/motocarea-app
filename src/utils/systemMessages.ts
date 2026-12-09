@@ -72,6 +72,15 @@ export function findWaitingMessage<T extends { sender_role: string; message: str
   return unanswered[unanswered.length - 1] ?? null;
 }
 
+/** What every automatic message from the shop is called on screen (chat bubbles and the conversation list) */
+export const AUTO_REPLY_LABEL = 'Auto reply';
+
+/** An automatic message sent by the shop (not one the rider sent, like a hardcopy request) */
+export function isAutoReply(msg: { sender_role: string; message: string }): boolean {
+  return msg.sender_role !== 'customer' && isSystemMessage(msg.message);
+}
+
+/** One readable line for any message; automatic ones lose their "[TAG] {json}" form */
 export function summarizeMessage(text?: string | null): string {
   const raw = text || '';
   const tag = raw.match(SYSTEM_MESSAGE)?.[0];
@@ -89,13 +98,13 @@ export function summarizeMessage(text?: string | null): string {
   switch (tag) {
     case AUTO_ANSWERED:
     case AUTO_RECEIVED:
-      return `Automatic reply: ${str('message')}`;
+      return str('message');
     case '[MISSED_BOOKING_NOTICE]':
-      return `Auto notice: booking ${code} was missed (not checked in).`;
+      return `Booking ${code} was missed (not checked in).`;
     case '[BOOKING_REMINDER]':
-      return `Auto reminder: drop-off today for ${code} (${str('timeWindow') || 'scheduled window'}).`;
+      return `Reminder: drop-off today for ${code} (${str('timeWindow') || 'scheduled window'}).`;
     case '[RESCHEDULE_CONFIRMED]':
-      return `Auto notice: ${code} rescheduled to ${str('newDropoffDate')} (${str('newTimeWindow')}).`;
+      return `${code} rescheduled to ${str('newDropoffDate')} (${str('newTimeWindow')}).`;
     case '[HARDCOPY_REQUEST]':
       return `Hardcopy request ${str('id')}: ${str('bikeModel')} (${str('plateNumber')}) — ${str('purpose')}`;
     case '[HARDCOPY_STATUS_UPDATE]':

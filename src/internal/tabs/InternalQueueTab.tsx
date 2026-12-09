@@ -1,47 +1,29 @@
-import { useState, useMemo, useCallback, useEffect, useRef, type ComponentProps } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { db } from '../../lib/supabase';
 import { broadcastTicketSync } from '../../lib/realtimeSync';
 import { recordAuditLog } from '../utils/databaseAuditLogger';
 import { InternalTicket, UserRole } from '../types/internal';
-import { canVoidTicket } from '../utils/permissions';
-import { acceptOnlineBooking, advanceTicketStage, isPendingOnlineBooking, lateCheckIn } from '../utils/ticketActions';
+import { acceptOnlineBooking, advanceTicketStage, isPendingOnlineBooking, lateCheckIn, nextFloorStep } from '../utils/ticketActions';
+import MoreMenu, { type MoreMenuItem } from '../components/MoreMenu';
+import { useTicketTools } from '../hooks/useTicketTools';
 import {
   adminAssistedReschedule,
   isArrivalWindowOver,
   TIME_SLOTS
 } from '../../utils/bookingLifecycle';
-import { getDailyCapacityLimit, isSundayDate } from '../../utils/workshopCapacity';
+import { bookedWorkOn, dayLimits, fitsInDay, isSundayDate, useBookingCapacity } from '../../utils/workshopCapacity';
+import { getSharedServiceCatalog, ticketWork } from '../../utils/serviceCatalog';
 import { useNow } from '../hooks/useNow';
 import { normalizeBayNumber } from '../utils/bays';
-import { useBayCount } from '../../utils/workshopBays';
-import { SERVICE_STAGES, stageName } from '../../utils/serviceStages';
-import { 
-  Ticket,
-  Search, 
-  Wrench, 
-  ChevronRight, 
-  Printer, 
-  Copy,
-  Phone,
-  Check, 
-  Trash2, 
-  Plus, 
-  KeyRound,
-  CheckCircle2,
-  History,
-  MessageSquare,
-  UserCheck,
-  Edit,
-  X,
-  MoreHorizontal,
-  CalendarClock,
-  type LucideIcon,
-} from '../../components/icons';
+import { bayDisplay, isQuickJobTicket, QUICK_JOB_BAY, useBayCount } from '../../utils/workshopBays';
+import { placeOnFloor, FloorPlacement } from '../utils/floorPlacement';
+import { parseOpenHours } from '../../utils/shopHours';
+import { useShopInfo } from '../../utils/shopInfo';
+import { readSharedSetting, SHARED_SETTINGS } from '../../lib/sharedSettings';
+import { QUICK_JOB_STAGES, SERVICE_STAGES, stageName } from '../../utils/serviceStages';
+import { Search, Wrench, ChevronRight, Check, Plus, KeyRound, CheckCircle2, UserCheck, X, CalendarClock } from '../../components/icons';
 import NewWalkInTicketModal from '../modals/NewWalkInTicketModal';
-import WalkInClaimSlipModal from '../modals/WalkInClaimSlipModal';
-import VehicleHistoryModal from '../modals/VehicleHistoryModal';
-import CancelTicketModal from '../modals/CancelTicketModal';
-import { parseTicketNotes, formatPhoneNumber } from '../../utils/ticketNotesParser';
+import { parseTicketNotes } from '../../utils/ticketNotesParser';
 import { InternalStaffMember } from '../types/internal';
 import { toast } from '../utils/toast';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
@@ -83,13 +65,9 @@ export interface InternalQueueTabProps {
   /** Opens this rider's conversation in Messages */
   onOpenChat?: (userId: string) => void;
   staffList?: InternalStaffMember[];
-  /** View to open first (e.g. 'PENDING' when coming from the Dashboard) */
-  initialView?: OperationalView;
 }
 
-type QueueTab = 'todo' | 'shop' | 'upcoming';
-
-export type OperationalView = 'ACTIVE' | 'SCHEDULED' | 'PENDING' | 'READY_RELEASE' | 'COMPLETED' | 'MISSED';
+type QueueTab = 'todo' | 'upcoming';
 
 // Shared button looks (same as the staff Dashboard)
 const PRIMARY_BTN =
@@ -98,71 +76,9 @@ const ROW_BTN =
   'px-4 py-2 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition cursor-pointer active:scale-95 disabled:opacity-50 flex items-center justify-center gap-1.5 whitespace-nowrap';
 const SECONDARY_BTN =
   'px-3.5 py-2 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition cursor-pointer flex items-center gap-1.5';
-const ICON_BTN = 'w-9 h-9 rounded-full flex items-center justify-center transition cursor-pointer';
 
 const formatArrivalWindow = (windowText: string) => windowText.replace(/^0/, '').replace(/ - 0?/, ' – ');
 
-interface MoreMenuItem {
-  label: string;
-  icon: LucideIcon;
-  onClick: () => void;
-  danger?: boolean;
-}
-
-/** "⋯" button with the less-used ticket tools, so each card footer stays on one line */
-function MoreMenu({ items }: { items: MoreMenuItem[] }) {
-  const [open, setOpen] = useState(false);
-  if (items.length === 0) return null;
-
-  return (
-    <div
-      className="relative"
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
-      }}
-      onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
-    >
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        title="More actions"
-        aria-label="More actions"
-        className={`${ICON_BTN} border border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-50`}
-      >
-        <MoreHorizontal className="w-4 h-4" />
-      </button>
-      {open && (
-        <div
-          role="menu"
-          className="absolute left-0 sm:left-auto sm:right-0 bottom-full mb-2 z-20 w-56 bg-white border border-slate-200 rounded-2xl shadow-lg p-1.5 animate-in fade-in zoom-in-95 duration-100"
-        >
-          {items.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.label}
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpen(false);
-                  item.onClick();
-                }}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-left transition cursor-pointer ${
-                  item.danger ? 'text-rose-600 hover:bg-rose-50' : 'text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <Icon className={`w-4 h-4 ${item.danger ? 'text-rose-500' : 'text-slate-400'}`} />
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
 const CHIP = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium';
 
 export function InternalQueueTab({
@@ -175,19 +91,22 @@ export function InternalQueueTab({
   currentRole,
   currentStaffName = 'Workshop Staff',
   onOpenChat,
-  initialView,
 }: InternalQueueTabProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
   // Modals state
-  const [historyVehicle, setHistoryVehicle] = useState<ComponentProps<typeof VehicleHistoryModal>['vehicle'] | null>(null);
   const [isWalkInModalOpen, setIsWalkInModalOpen] = useState(false);
-  // Walk-in claim slip (ticket number + creation date the customer needs to track online)
-  const [claimSlipTicket, setClaimSlipTicket] = useState<InternalTicket | null>(null);
-
-  // Soft Cancellation Void Modal State
-  const [voidTarget, setVoidTarget] = useState<InternalTicket | null>(null);
+  // The "⋯" menu tools and their popups (same as the Workshop)
+  const tools = useTicketTools({
+    tickets,
+    currentRole,
+    currentStaffName,
+    onRefresh,
+    onOpenDispatch,
+    onOpenJobOrderPrint,
+    onOpenChat,
+  });
 
   // Assisted Reschedule State
   const [rescheduleTarget, setRescheduleTarget] = useState<InternalTicket | null>(null);
@@ -195,23 +114,9 @@ export function InternalQueueTab({
   const [rescheduleSlot, setRescheduleSlot] = useState(TIME_SLOTS[0]?.id || 'slot-1');
   const [isRescheduling, setIsRescheduling] = useState(false);
 
-  // One list at a time. Until a tab is picked: what needs doing, or else the shop floor.
-  const [chosenTab, setChosenTab] = useState<QueueTab | null>(
-    initialView === 'READY_RELEASE' ? 'shop' : initialView === 'PENDING' ? 'todo' : null
-  );
-
-  // Coming from the Dashboard: go straight to what was tapped
-  const focusedViewRef = useRef<OperationalView | undefined>(undefined);
-  useEffect(() => {
-    if (!initialView || focusedViewRef.current === initialView) return;
-    focusedViewRef.current = initialView;
-    const readyTicket = tickets.find((t) => t.status === 'READY_FOR_PICKUP');
-    const target = initialView === 'READY_RELEASE' && readyTicket ? document.getElementById(`ticket-${readyTicket.id}`) : null;
-    if (!target) return;
-    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    target.classList.add('ring-4', 'ring-orange-300');
-    window.setTimeout(() => target.classList.remove('ring-4', 'ring-orange-300'), 2000);
-  }, [initialView, tickets]);
+  // One list at a time: what needs doing today, or the bookings for later days.
+  // Motorcycles already at the shop are in the Workshop tab.
+  const [chosenTab, setChosenTab] = useState<QueueTab>('todo');
 
   // Mechanic Quick Assign Modal State
   const [assigningMechanicTicket, setAssigningMechanicTicket] = useState<InternalTicket | null>(null);
@@ -221,6 +126,38 @@ export function InternalQueueTab({
   const now = useNow();
 
   const bayCount = useBayCount();
+  const bookingCapacity = useBookingCapacity();
+  const shop = useShopInfo();
+
+  /** Where the system puts a motorcycle that was just checked in (null: every workstation is taken) */
+  const floorPlacementFor = (ticket: InternalTicket): FloorPlacement | null =>
+    placeOnFloor(
+      ticket,
+      tickets,
+      bayCount,
+      readSharedSetting<Record<string, boolean>>(SHARED_SETTINGS.bayMaintenance, {}),
+      Date.now(),
+      parseOpenHours(shop.openHours)
+    );
+
+  /** Tells staff where the motorcycle went, and logs the workstation like the popup does */
+  const reportPlacement = async (ticket: InternalTicket, placement: FloorPlacement | null) => {
+    const ready = placement?.estimated_pickup ? ` Ready around ${placement.estimated_pickup}.` : '';
+    if (!placement) {
+      toast.success(`#${ticket.ticket_code} checked in. All workstations are taken, so it waits for one in the Workshop.`);
+      return;
+    }
+    const where = placement.assigned_bay === QUICK_JOB_BAY ? 'the quick jobs' : bayDisplay(placement.assigned_bay);
+    toast.success(`#${ticket.ticket_code} checked in and put on ${where}.${ready}`);
+    await recordAuditLog({
+      ticketCode: ticket.ticket_code,
+      action: 'BAY_ASSIGNMENT',
+      actor: currentStaffName,
+      details: `Placed automatically at check-in: ${bayDisplay(placement.assigned_bay)}${ready}`,
+      previousValue: ticket.assigned_bay || 'Unassigned',
+      newValue: placement.assigned_bay,
+    });
+  };
 
   // Follows the clock, so a console left open overnight rolls over to the new day
   const todayDateStr = useMemo(() => {
@@ -333,11 +270,6 @@ export function InternalQueueTab({
     return { label: target.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }), isToday: false, isPast: false, diffDays };
   };
 
-  const handleCopyCode = (code: string) => {
-    navigator.clipboard.writeText(code);
-    toast.success(`${code} copied.`);
-  };
-
   // Search across every section
   const matchesSearch = useCallback(
     (t: InternalTicket) => {
@@ -383,10 +315,6 @@ export function InternalQueueTab({
 
     return { pending, arrivingToday, missedToday, needsAction: [...pending, ...arrivingToday, ...missedToday], inShop, upcoming };
   }, [tickets, todaysArrivals, matchesSearch, isActiveFloorTicket, isScheduledBooking, todayDateStr]);
-
-  const baysInUse = sections.inShop.filter(
-    (t) => normalizeBayNumber(t.assigned_bay === 'Bay Assignment Pending' ? null : t.assigned_bay)
-  ).length;
 
   const totalShown =
     sections.needsAction.length +
@@ -492,9 +420,12 @@ export function InternalQueueTab({
         .trim();
       // Arrival marker so the missed-booking scan never expires a motorcycle that is already at the shop
       const checkInTag = `[CHECKED_IN: by ${currentStaffName} at ${new Date().toLocaleTimeString()}]`;
+      // One tap: the system also puts it on the floor (quick jobs list or a free workstation)
+      const placement = floorPlacementFor(ticket);
       const updates = {
         status: 'IN_PROGRESS',
         stage: 1,
+        ...(placement ?? {}),
         notes: cleanedNotes ? `${cleanedNotes} | ${checkInTag}` : checkInTag,
         // Arrived earlier than booked: the unit is on the floor today
         ...(ticket.dropoff_date && ticket.dropoff_date > todayDateStr ? { dropoff_date: todayDateStr } : {}),
@@ -521,9 +452,8 @@ export function InternalQueueTab({
       });
 
       broadcastTicketSync({ id: ticket.id, ticket_code: ticket.ticket_code, ...updates });
+      await reportPlacement(ticket, placement);
       onRefresh();
-      // Next step right away: put the motorcycle on a bay
-      onOpenDispatch({ ...ticket, ...updates });
     } catch (err: unknown) {
       console.error('Failed to check in motorcycle:', err);
       toast.error('Error: ' + (err instanceof Error ? err.message : 'Failed to check in motorcycle.'));
@@ -567,8 +497,19 @@ export function InternalQueueTab({
       setUpdatingId(ticket.id);
       const result = await lateCheckIn(ticket, currentStaffName);
       if (result.success) {
+        // Same one tap as a normal check-in: the system puts it on the floor
+        const placement = floorPlacementFor(ticket);
+        if (placement) {
+          const { error } = await db().from('service_tickets').update({ status: 'IN_PROGRESS', ...placement }).eq('id', ticket.id);
+          if (error) {
+            toast.error('Checked in, but it could not be put on a workstation. Use Assign workstation.');
+            onRefresh();
+            return;
+          }
+          broadcastTicketSync({ id: ticket.id, action: 'BAY_ASSIGNMENT' });
+        }
+        await reportPlacement(ticket, placement);
         onRefresh();
-        onOpenDispatch({ ...ticket, stage: 1, status: 'IN_PROGRESS' });
       } else {
         toast.error(result.error || 'Failed to perform late check-in.');
       }
@@ -597,14 +538,11 @@ export function InternalQueueTab({
       toast.error('That time slot has already ended today. Please pick a later slot or date.');
       return;
     }
-    const bookedThatDay = tickets.filter(
-      (t) =>
-        t.id !== rescheduleTarget.id &&
-        t.dropoff_date === rescheduleDate &&
-        !['CANCELLED', 'CANCELLED_BY_ADMIN', 'MISSED', 'NO_SHOW'].includes(t.status)
-    ).length;
-    if (bookedThatDay >= getDailyCapacityLimit(rescheduleDate)) {
-      toast.error(`${rescheduleDate} is fully booked (${bookedThatDay} bookings). Please pick another date.`);
+    // Same day check as online bookings: the day's work time (migration 39)
+    const catalog = getSharedServiceCatalog();
+    const bookedThatDay = bookedWorkOn(tickets, rescheduleDate, catalog, rescheduleTarget.id);
+    if (!fitsInDay(bookedThatDay, ticketWork(rescheduleTarget.service_type, catalog), dayLimits(bookingCapacity, bayCount))) {
+      toast.error(`${rescheduleDate} is full. Please pick another date.`);
       return;
     }
 
@@ -640,28 +578,22 @@ export function InternalQueueTab({
     return `${hours}h ${mins > 0 ? `${mins}m` : ''} in shop`;
   };
 
-  // The one next step for a motorcycle in the shop, the same on the board and the cards
+  // The one next step for a motorcycle in the shop (only shown here in search results; the Workshop has the same)
   const getNextAction = (ticket: InternalTicket) => {
-    if (ticket.stage <= 1) return { label: 'Assign workstation', icon: Wrench, run: () => onOpenDispatch(ticket) };
-    if (ticket.stage < 4) {
-      return {
-        label: `Move to ${stageName(ticket.stage + 1)}`,
-        icon: ChevronRight,
-        run: () => handleAdvanceStage(ticket, ticket.stage + 1),
-      };
-    }
-    if (ticket.stage === 4) return { label: 'Mark ready', icon: KeyRound, run: () => handleAdvanceStage(ticket, 5) };
-    return { label: 'Release', icon: CheckCircle2, run: () => onOpenStage5Billing(ticket) };
+    const step = nextFloorStep(ticket);
+    if (step.kind === 'assign') return { label: step.label, icon: Wrench, run: () => onOpenDispatch(ticket) };
+    if (step.kind === 'release') return { label: step.label, icon: CheckCircle2, run: () => onOpenStage5Billing(ticket) };
+    return {
+      label: step.label,
+      icon: step.stage === 5 ? KeyRound : ChevronRight,
+      run: () => handleAdvanceStage(ticket, step.stage),
+    };
   };
 
   // Less-used tools for a ticket, the same on the board and the cards
   const getMenuItems = (ticket: InternalTicket): MoreMenuItem[] => {
     const isClosed = ['COMPLETED', 'CANCELLED', 'CANCELLED_BY_ADMIN', 'MISSED', 'NO_SHOW'].includes(ticket.status);
     const isActive = !isPendingOnlineBooking(ticket) && !isScheduledBooking(ticket) && !isClosed;
-    const notes = parseTicketNotes(ticket.notes);
-    const phone = ticket.customer_phone && !ticket.customer_phone.includes(',') && ticket.customer_phone !== 'N/A'
-      ? ticket.customer_phone
-      : notes.phone;
     const isMissed = ticket.status === 'MISSED' || ticket.status === 'NO_SHOW';
     return [
       ...(isScheduledBooking(ticket) || isMissed
@@ -680,43 +612,7 @@ export function InternalQueueTab({
       ...(isMissed && ticket.user_id && !(ticket.notes || '').includes(MISSED_EXCUSED_TAG)
         ? [{ label: 'Excuse missed booking', icon: CheckCircle2, onClick: () => handleExcuseMissed(ticket) }]
         : []),
-      ...(isActive && ticket.stage >= 2
-        ? [{ label: 'Update ticket', icon: Edit, onClick: () => onOpenDispatch(ticket) }]
-        : []),
-      // Walk-ins have no account to chat with
-      ...(onOpenChat && ticket.user_id
-        ? [{ label: 'Chat with customer', icon: MessageSquare, onClick: () => onOpenChat(ticket.user_id as string) }]
-        : []),
-      ...(ticket.motorcycles?.plate_number
-        ? [
-            {
-              label: 'Previous visits',
-              icon: History,
-              onClick: () =>
-                setHistoryVehicle({
-                  plate_number: ticket.motorcycles?.plate_number || 'NO PLATE',
-                  model: ticket.motorcycles?.model || 'Motorcycle',
-                  year_model: ticket.motorcycles?.year_model || '2024',
-                  odometer: ticket.motorcycles?.odometer || '',
-                  owner_name: ticket.customer_name || notes.customerName || 'Rider Customer',
-                  owner_phone: phone || '',
-                }),
-            },
-          ]
-        : []),
-      ...(isActive && ticket.is_walk_in
-        ? [{ label: 'Walk-in ticket slip', icon: Ticket, onClick: () => setClaimSlipTicket(ticket) }]
-        : []),
-      ...(isActive && onOpenJobOrderPrint
-        ? [{ label: 'Print job order', icon: Printer, onClick: () => onOpenJobOrderPrint(ticket) }]
-        : []),
-      ...(phone
-        ? [{ label: `Call ${formatPhoneNumber(phone)}`, icon: Phone, onClick: () => { window.location.href = `tel:${phone}`; } }]
-        : []),
-      { label: `Copy ${ticket.ticket_code}`, icon: Copy, onClick: () => handleCopyCode(ticket.ticket_code) },
-      ...(isActive && canVoidTicket(currentRole)
-        ? [{ label: 'Cancel ticket', icon: Trash2, onClick: () => setVoidTarget(ticket), danger: true }]
-        : []),
+      ...tools.menuItemsFor(ticket, isActive),
     ];
   };
 
@@ -754,6 +650,10 @@ export function InternalQueueTab({
         <span className={`${tileBase} bg-orange-50 text-orange-700`}>
           <span className="text-[10px] font-medium text-orange-600">Station</span>
           <span className="font-display text-lg font-bold">{String(bayNumber).padStart(2, '0')}</span>
+        </span>
+      ) : isQuickJobTicket(ticket) ? (
+        <span className={`${tileBase} bg-orange-50 text-orange-700 text-xs font-semibold`} title="Quick job: no workstation needed">
+          Quick
         </span>
       ) : (
         <span className={`${tileBase} bg-amber-50 text-amber-800 text-[11px] font-semibold leading-tight`}>No station</span>
@@ -814,8 +714,12 @@ export function InternalQueueTab({
         </div>
 
         {isInShop ? (
-          <div className="grid grid-cols-5 gap-1 min-w-0" aria-label={`Stage ${ticket.stage} of 5: ${stageName(ticket.stage)}`}>
-            {SERVICE_STAGES.map((st) => (
+          <div
+            className={`grid ${isQuickJobTicket(ticket) ? 'grid-cols-3' : 'grid-cols-5'} gap-1 min-w-0`}
+            aria-label={`Stage ${ticket.stage}: ${stageName(ticket.stage)}`}
+          >
+            {/* Quick jobs skip Inspection and Testing */}
+            {SERVICE_STAGES.filter((st) => !isQuickJobTicket(ticket) || QUICK_JOB_STAGES.includes(st.step)).map((st) => (
               <div key={st.step} className="space-y-1 min-w-0">
                 <div
                   className={`h-2 rounded-full ${
@@ -892,7 +796,7 @@ export function InternalQueueTab({
               <button
                 type="button"
                 disabled={isUpdating}
-                onClick={() => setVoidTarget(ticket)}
+                onClick={() => tools.openCancel(ticket)}
                 className={`${SECONDARY_BTN} hover:text-rose-700 hover:border-rose-200 hover:bg-rose-50`}
               >
                 Decline
@@ -938,7 +842,7 @@ export function InternalQueueTab({
   };
 
   const isSearching = searchQuery.trim().length > 0;
-  const activeTab: QueueTab = chosenTab ?? (sections.needsAction.length > 0 ? 'todo' : 'shop');
+  const activeTab: QueueTab = chosenTab;
   const tabs: { id: QueueTab; label: string; list: InternalTicket[]; title: string; hint: string; emptyTitle: string; emptyHint: string }[] = [
     {
       id: 'todo',
@@ -955,15 +859,6 @@ export function InternalQueueTab({
           .join(' · ') || 'Nothing to do right now',
       emptyTitle: 'All caught up',
       emptyHint: 'New booking requests and riders arriving today show up here.',
-    },
-    {
-      id: 'shop',
-      label: 'In the shop',
-      list: sections.inShop,
-      title: 'In the shop',
-      hint: `${baysInUse} of ${bayCount} workstations in use${sections.inShop.length > baysInUse ? ` · ${sections.inShop.length - baysInUse} waiting for a workstation` : ''}`,
-      emptyTitle: 'No motorcycles in the shop',
-      emptyHint: 'Walk-ins and checked-in bookings show up here.',
     },
     {
       id: 'upcoming',
@@ -1010,7 +905,7 @@ export function InternalQueueTab({
         </div>
         {/* One list at a time */}
         {!isSearching && (
-          <div className="mt-3 grid grid-cols-3 gap-1 p-1 rounded-full bg-slate-100" role="tablist" aria-label="Queue">
+          <div className="mt-3 grid grid-cols-2 gap-1 p-1 rounded-full bg-slate-100" role="tablist" aria-label="Queue">
             {tabs.map((tab) => {
               const isActive = tab.id === activeTab;
               const needsAttention = tab.id === 'todo' && tab.list.length > 0;
@@ -1067,23 +962,8 @@ export function InternalQueueTab({
         )}
       </section>
 
-      {/* Walk-in Claim Slip */}
-      <WalkInClaimSlipModal
-        slip={
-          claimSlipTicket
-            ? {
-                ticketCode: claimSlipTicket.ticket_code,
-                customerName:
-                  claimSlipTicket.customer_name || parseTicketNotes(claimSlipTicket.notes).customerName || 'Walk-in Customer',
-                bikeModel: claimSlipTicket.motorcycles?.model || 'Motorcycle',
-                plateNumber: claimSlipTicket.motorcycles?.plate_number || 'NO PLATE',
-                serviceType: claimSlipTicket.service_type,
-                createdAt: claimSlipTicket.created_at,
-              }
-            : null
-        }
-        onClose={() => setClaimSlipTicket(null)}
-      />
+      {/* The "⋯" menu popups: previous visits, walk-in slip, cancel or decline */}
+      {tools.modals}
 
       {/* New Walk-in Ticket Modal */}
       {isWalkInModalOpen && (
@@ -1098,26 +978,6 @@ export function InternalQueueTab({
         />
       )}
 
-      {/* Vehicle Service History Modal */}
-      {historyVehicle && (
-        <VehicleHistoryModal
-          isOpen={!!historyVehicle}
-          onClose={() => setHistoryVehicle(null)}
-          tickets={tickets}
-          vehicle={historyVehicle}
-        />
-      )}
-
-
-      {/* Decline a booking or cancel a ticket, with a reason */}
-      {voidTarget && (
-        <CancelTicketModal
-          ticket={voidTarget}
-          currentStaffName={currentStaffName}
-          onClose={() => setVoidTarget(null)}
-          onDone={onRefresh}
-        />
-      )}
 
       {/* Reschedule a booking for the rider */}
       {rescheduleTarget && (

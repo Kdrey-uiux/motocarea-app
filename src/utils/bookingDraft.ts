@@ -18,6 +18,8 @@ export interface BookingDraft {
   date: string;
   timeWindow: string;
   notes: string;
+  /** What the rider wrote for "Something else" (older drafts don't have it) */
+  otherRequest?: string;
 }
 
 /** A draft older than this is ignored (a stale half-booking is more confusing than helpful) */

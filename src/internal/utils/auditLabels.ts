@@ -17,6 +17,7 @@ export const ACTION_LABELS: Record<string, string> = {
   TICKET_CANCELLED: 'Cancelled a ticket',
   CANCELLED: 'Cancelled a ticket',
   BAY_ADDED: 'Added a workstation',
+  BOOKING_CAPACITY_CHANGED: 'Changed the online booking capacity',
   BAY_REMOVED: 'Removed a workstation',
   STAFF_HIRED: 'Added a staff account',
   STAFF_UPDATED: 'Edited a staff account',

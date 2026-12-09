@@ -70,7 +70,49 @@ export interface UnifiedServicePackage {
   checklist: string[];
   inclusions: string[];
   isDiagnostic?: boolean;
+  /** Minutes of work to plan for (fills the day's work time). Missing = the shop's usual time below */
+  durationMins?: number;
+  /** Needs a workstation (lift) while being worked on */
+  needsWorkstation?: boolean;
+  /** Online bookings are accepted right away. Missing = yes, except SHOP_REVIEW_SERVICES */
+  autoAccept?: boolean;
 }
+
+/**
+ * How long each service usually takes (from the shop's mechanics, Dec 2026).
+ *   text: shown to riders and staff
+ *   mins: what a booking fills in the day (the longer end of the usual time)
+ *   workstation: needs a workstation (lift) while being worked on
+ * The owner can change these in Services. The database has the same list
+ * (service_default_work, migration 39); a test checks that they match.
+ */
+export const DEFAULT_WORK_TIME: Record<string, { text: string; mins: number; workstation: boolean }> = {
+  'Check-up / Diagnose': { text: '15–30 mins', mins: 30, workstation: false },
+  'CVT Cleaning': { text: '45 mins – 1.5 hrs', mins: 90, workstation: false },
+  'Throttle Body Cleaning': { text: '30 mins – 1 hr', mins: 60, workstation: false },
+  'Fuel Injector Cleaning': { text: '30–45 mins', mins: 45, workstation: false },
+  'Carb Cleaning / Tuning': { text: '45 mins – 1 hr', mins: 60, workstation: false },
+  'Magneto Clean / Paint': { text: '2–4 hrs (the paint has to dry)', mins: 240, workstation: true },
+  'Top Overhaul / Refresh': { text: '4–8 hrs, often the whole day', mins: 480, workstation: true },
+  'Engine Overhaul': { text: '1–3 days, longer if waiting for parts', mins: 480, workstation: true },
+  'Change Oil': { text: '10–20 mins', mins: 20, workstation: false },
+  'Tune Up / Adjust Valve Clearance': { text: '30 mins – 1 hr', mins: 60, workstation: false },
+  'Change Chain Set / Adjust Chain': { text: '10–45 mins', mins: 45, workstation: false },
+  'Change Clutch Lining (Wet Clutch)': { text: '1–1.5 hrs', mins: 90, workstation: true },
+  'Change Brake Pad & Shoe': { text: '15–45 mins', mins: 45, workstation: false },
+  'Change Mags Bearing': { text: '30 mins – 1 hr', mins: 60, workstation: true },
+  'Change Ball Race / Knuckle Bearing': { text: '1.5–3 hrs', mins: 180, workstation: true },
+  'Front Shock Repack': { text: '1–2 hrs', mins: 120, workstation: true },
+  'Wiring Repair': { text: '30 mins to half a day', mins: 240, workstation: false },
+  'MDL Installation': { text: '1–2 hrs', mins: 120, workstation: false },
+  'Loud Horn Installation': { text: '30 mins – 1 hr', mins: 60, workstation: false },
+};
+
+/** A service (or a rider's own request) with no time set: plan for one hour */
+export const UNKNOWN_WORK_MINS = 60;
+/** Work time a service can fill, in minutes (5 mins to 12 hrs) */
+export const WORK_MINS_MIN = 5;
+export const WORK_MINS_MAX = 720;
 
 /** Shown next to prices: they are estimates, paid in cash at the counter */
 export const PRICE_NOTE =
@@ -140,8 +182,10 @@ function service(
     name,
     title: name,
     category,
-    estimatedTime: '',
-    estimatedDuration: '',
+    estimatedTime: DEFAULT_WORK_TIME[name]?.text ?? '',
+    estimatedDuration: DEFAULT_WORK_TIME[name]?.text ?? '',
+    durationMins: DEFAULT_WORK_TIME[name]?.mins,
+    needsWorkstation: DEFAULT_WORK_TIME[name]?.workstation,
     priceRange: '',
     estimatedCost: price ? formatServicePrice({ priceMin: price.min, priceMax: price.max, priceFrom: price.from }) : 'Quoted at the shop',
     ...(price && {
@@ -271,13 +315,156 @@ export function servicesIncludedBy(name: string): string[] {
   return SERVICE_RULES[name]?.includes ?? [];
 }
 
+/**
+ * "Something else": for a request that is not on the list (e.g. air filter only).
+ * The rider writes what they need; the shop gives the price at the shop.
+ * Saved on the ticket as "Something else: Air filter cleaning".
+ */
+export const OTHER_SERVICE_ID = 'Something else';
+export const OTHER_REQUEST_MAX = 120;
+
+/** What goes on the ticket for the rider's own request (no commas: they separate services) */
+export function otherServiceText(request: string): string {
+  const clean = request.replace(/[,[\]|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, OTHER_REQUEST_MAX);
+  return clean ? `${OTHER_SERVICE_ID}: ${clean}` : OTHER_SERVICE_ID;
+}
+
+/** Reads back "Something else: …" from a ticket's service list (null for a normal service) */
+export function otherRequestOf(entry: string): string | null {
+  if (entry === OTHER_SERVICE_ID) return '';
+  return entry.startsWith(`${OTHER_SERVICE_ID}: `) ? entry.slice(OTHER_SERVICE_ID.length + 2) : null;
+}
+
+/**
+ * Service search: every typed word must be in the name, the description or one of the
+ * jobs it includes. When only an included job matches, that job is returned so the
+ * rider sees why the service showed up ("Includes Air filter check").
+ */
+export function matchServiceSearch(
+  pkg: { title: string; description?: string; inclusions?: string[] },
+  query: string
+): { match: boolean; viaInclusion: string | null } {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return { match: true, viaInclusion: null };
+  const has = (text: string) => {
+    const t = text.toLowerCase();
+    return words.every((w) => t.includes(w));
+  };
+  if (has(`${pkg.title} ${pkg.description ?? ''}`)) return { match: true, viaInclusion: null };
+  const job = (pkg.inclusions ?? []).find(has) ?? null;
+  return { match: Boolean(job), viaInclusion: job };
+}
+
 /** Text saved on the ticket for several services: "CVT Cleaning, Magneto Clean / Paint" */
 export const SERVICE_JOIN = ', ';
+
+type WorkFields = {
+  id?: string;
+  name?: string;
+  title?: string;
+  durationMins?: number;
+  needsWorkstation?: boolean;
+  autoAccept?: boolean;
+};
+
+const findService = (name: string, catalog: WorkFields[]) =>
+  catalog.find((s) => s.name === name || s.title === name || s.id === name);
+
+/**
+ * Services the shop checks before accepting a booking (long jobs that often turn into job orders).
+ * The owner can change any service in Services. The database has the same list (migration 40).
+ */
+export const SHOP_REVIEW_SERVICES = ['Top Overhaul / Refresh', 'Engine Overhaul'];
+
+/**
+ * Does a booking with these services wait for the shop to accept it? Yes when one of them is
+ * "Something else", a service the shop checks first, or a service the shop doesn't know.
+ * Same rule as booking_needs_review in the database (migration 40).
+ */
+export function needsShopReview(serviceType: string | null | undefined, catalog: WorkFields[]): boolean {
+  const names = String(serviceType ?? '')
+    .split(SERVICE_JOIN)
+    .map((name) => name.trim())
+    .filter(Boolean);
+  if (names.length === 0) return true;
+  return names.some((name) => {
+    if (otherRequestOf(name) !== null) return true;
+    const entry = findService(name, catalog);
+    if (typeof entry?.autoAccept === 'boolean') return !entry.autoAccept;
+    if (SHOP_REVIEW_SERVICES.includes(name)) return true;
+    return !(entry || DEFAULT_WORK_TIME[name]);
+  });
+}
+
+/**
+ * Work time and workstation need of one service name, the same way the database counts it
+ * (ticket_work_load, migration 39): the catalog's own value, else the usual time, else one hour.
+ */
+export function serviceWork(name: string, catalog: WorkFields[]): { mins: number; workstation: boolean } {
+  const entry = findService(name, catalog);
+  const saved = entry?.durationMins;
+  const base = DEFAULT_WORK_TIME[name];
+  const mins = typeof saved === 'number' && Number.isInteger(saved) && saved >= 0 ? saved : base?.mins ?? UNKNOWN_WORK_MINS;
+  const flag = entry?.needsWorkstation;
+  return {
+    mins: Math.min(WORK_MINS_MAX, Math.max(WORK_MINS_MIN, mins)),
+    workstation: typeof flag === 'boolean' ? flag : base?.workstation ?? false,
+  };
+}
+
+/** Work a ticket's services fill in its day: all minutes, and the minutes that need a workstation */
+export function ticketWork(serviceType: string | null | undefined, catalog: WorkFields[]): { work: number; workstation: number } {
+  return String(serviceType ?? '')
+    .split(SERVICE_JOIN)
+    .map((name) => name.trim())
+    .filter(Boolean)
+    .reduce(
+      (sum, name) => {
+        const one = serviceWork(name, catalog);
+        return { work: sum.work + one.mins, workstation: sum.workstation + (one.workstation ? one.mins : 0) };
+      },
+      { work: 0, workstation: 0 }
+    );
+}
+
+/** A quick job takes at most this many minutes in all (and needs no workstation) */
+export const QUICK_JOB_MAX_MINS = 60;
+
+/**
+ * Quick job: every service is one the shop knows, none needs a workstation (lift), and all
+ * together take an hour or less (Change Oil, Brake Pads, Adjust Chain...). It skips Inspection
+ * and Testing and is done off the workstations. "Something else" is never quick (unknown work).
+ */
+export function isQuickService(serviceType: string | null | undefined, catalog: WorkFields[]): boolean {
+  const names = String(serviceType ?? '')
+    .split(SERVICE_JOIN)
+    .map((name) => name.trim())
+    .filter(Boolean);
+  if (names.length === 0) return false;
+  if (names.some((name) => otherRequestOf(name) !== null || !(findService(name, catalog) || DEFAULT_WORK_TIME[name]))) return false;
+  const work = ticketWork(serviceType, catalog);
+  return work.workstation === 0 && work.work <= QUICK_JOB_MAX_MINS;
+}
+
+/** "20 mins", "1 hr", "1 hr 30 mins" */
+export function formatWorkMins(mins: number): string {
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  const hrs = h === 0 ? '' : `${h} hr${h === 1 ? '' : 's'}`;
+  const rest = m === 0 ? '' : `${m} min${m === 1 ? '' : 's'}`;
+  return [hrs, rest].filter(Boolean).join(' ') || '0 mins';
+}
 
 /**
  * Catalogs saved before prices were added have no price fields: take the price board's.
  * A price the owner removed is saved as null and stays removed.
  */
+function withBoardTime(s: UnifiedServicePackage): UnifiedServicePackage {
+  if ((s.estimatedTime || s.estimatedDuration || '').trim()) return s;
+  const text = DEFAULT_WORK_TIME[s.name || s.title]?.text;
+  return text ? { ...s, estimatedTime: text, estimatedDuration: text } : s;
+}
+
 function withBoardPrice(s: UnifiedServicePackage): UnifiedServicePackage {
   if ('priceMin' in s) return s;
   const board = BASE_MOTORCYCLE_SERVICES.find((b) => b.id === s.id || b.name === (s.name || s.title));
@@ -300,7 +487,7 @@ function withBoardPrice(s: UnifiedServicePackage): UnifiedServicePackage {
 export function getSharedServiceCatalog(): UnifiedServicePackage[] {
   const saved = readSharedSetting<unknown>(SHARED_SETTINGS.serviceCatalog, null);
   if (Array.isArray(saved) && saved.length > 0) {
-    return (saved as UnifiedServicePackage[]).map((s) => withBoardPrice({ ...s, category: normalizeServiceCategory(s.category) }));
+    return (saved as UnifiedServicePackage[]).map((s) => withBoardTime(withBoardPrice({ ...s, category: normalizeServiceCategory(s.category) })));
   }
   return BASE_MOTORCYCLE_SERVICES;
 }

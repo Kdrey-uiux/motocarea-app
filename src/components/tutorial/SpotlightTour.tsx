@@ -47,8 +47,8 @@ const TOUR_STEPS: TourStep[] = [
     tab: 'book',
     title: { en: 'Booking a service', tl: 'Pag-book ng service' },
     body: {
-      en: 'Pick a service, a drop-off day and an arrival time. Slots per day are limited and we are closed on Sundays. Prices are estimates; you pay cash at the counter.',
-      tl: 'Pumili ng service, araw ng drop-off at oras ng dating. Limitado ang slot kada araw at sarado kami tuwing Linggo. Estimate lang ang presyo; cash sa counter ang bayad.',
+      en: 'Pick a service, a drop-off day and an arrival time. Days fill up by the work booked, and we are closed on Sundays. Prices are estimates; you pay cash at the counter.',
+      tl: 'Pumili ng service, araw ng drop-off at oras ng dating. Napupuno ang araw ayon sa dami ng trabaho, at sarado kami tuwing Linggo. Estimate lang ang presyo; cash sa counter ang bayad.',
     },
   },
   {

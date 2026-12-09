@@ -308,7 +308,7 @@ export default function MechanicsCard({ tickets, currentStaffName }: MechanicsCa
     setResigningId(null);
     const jobs = openJobsOf(m).length;
     if (jobs > 0) {
-      toast.info(`${m.name} still has ${jobs} motorcycle${jobs === 1 ? '' : 's'} in service. Reassign them in the Queue.`);
+      toast.info(`${m.name} still has ${jobs} motorcycle${jobs === 1 ? '' : 's'} in service. Reassign them in the Workshop.`);
     } else {
       toast.success(`${m.name} is now under Former mechanics.`);
     }
@@ -570,7 +570,7 @@ export default function MechanicsCard({ tickets, currentStaffName }: MechanicsCa
                 <span>
                   Still has {openJobs.length} open job{openJobs.length === 1 ? '' : 's'}:{' '}
                   <span className="font-mono">{openJobs.map((t) => `#${t.ticket_code}`).join(', ')}</span>. Reassign
-                  them in the Queue after this.
+                  them in the Workshop after this.
                 </span>
               </p>
             )}

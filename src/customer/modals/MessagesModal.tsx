@@ -11,7 +11,7 @@ import {
   ChevronDown,
 } from '../../components/icons';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
-import { autoReplyText, isSystemMessage } from '../../utils/systemMessages';
+import { AUTO_REPLY_LABEL, autoReplyText, isSystemMessage } from '../../utils/systemMessages';
 import { Skeleton, SkeletonGroup } from '../../components/ui/Skeleton';
 
 interface MessagesModalProps {
@@ -85,7 +85,7 @@ function formatMessageTime(dateStr: string): string {
 /** Who wrote a message, as shown above it */
 function senderLabel(msg: ChatMessage): string {
   if (msg.sender_role === 'customer') return 'You';
-  if (autoReplyText(msg.message) !== null) return 'Automatic reply';
+  if (autoReplyText(msg.message) !== null) return AUTO_REPLY_LABEL;
   return isSystemMessage(msg.message) ? 'MotoCare' : 'Shop';
 }
 

@@ -1,6 +1,6 @@
 // Booking rules: open days, bays, arrival windows and when a booking counts as missed
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getDailyCapacityLimit, isAlmostFull, isSundayDate } from '../../src/utils/workshopCapacity';
+import { isAlmostFull, isSundayDate } from '../../src/utils/workshopCapacity';
 import { getBayCount, MAX_BAYS, MIN_BAYS } from '../../src/utils/workshopBays';
 import {
   TIME_SLOTS,
@@ -23,18 +23,10 @@ describe('Open days and daily capacity', () => {
     expect(isSundayDate('2026-12-12T10:00:00')).toBe(false); // Saturday
   });
 
-  it('takes no online booking on Sunday', () => {
-    expect(getDailyCapacityLimit('2026-12-06')).toBe(0);
-  });
-
-  it('takes one online booking per bay on open days (3 bays by default)', () => {
+  it('keeps the bay count the owner sets between 3 and 12', () => {
     expect(getBayCount()).toBe(3);
-    expect(getDailyCapacityLimit('2026-12-07')).toBe(3);
-  });
-
-  it('follows the bay count the owner sets, from 3 up to 12', () => {
     setBays(5);
-    expect(getDailyCapacityLimit('2026-12-07')).toBe(5);
+    expect(getBayCount()).toBe(5);
     setBays(20);
     expect(getBayCount()).toBe(MAX_BAYS);
     setBays(1);

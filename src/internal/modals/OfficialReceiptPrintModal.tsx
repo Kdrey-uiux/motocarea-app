@@ -14,10 +14,11 @@ export default function OfficialReceiptPrintModal({ ticket, isOpen, onClose }: O
 
   return (
     <PrintPreviewModal
-      title="Release gate pass"
+      title="Gate pass"
       description={`${ticket.ticket_code} · ${ticket.motorcycles?.model || 'Motorcycle'}`}
       printLabel="Print gate pass"
       onClose={onClose}
+      size="ticket"
     >
       <GatePassDocument ticket={ticket} />
     </PrintPreviewModal>

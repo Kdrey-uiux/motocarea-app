@@ -1,12 +1,11 @@
 import { InternalTab } from '../types/internal';
 
-/** Page title + one-line description shown in the console header (and the browser tab).
-    shortTitle replaces a long title on phones, where the header has little room */
-export const INTERNAL_TAB_INFO: Record<InternalTab, { title: string; subtitle: string; shortTitle?: string; staffSubtitle?: string }> = {
-  queue: { title: 'Workshop Queue', shortTitle: 'Queue', subtitle: 'Booking requests, motorcycles in the shop, and upcoming appointments.' },
-  bays: { title: 'Workstations', shortTitle: 'Workstations', subtitle: 'Which workstations are free, in use, or under maintenance.' },
-  messages: { title: 'Customer Messages', shortTitle: 'Messages', subtitle: 'Chat with customers about their bookings and repairs.' },
-  reviews: { title: 'Customer Reviews', shortTitle: 'Reviews', subtitle: 'Choose which reviews show on the website, and reply as MotoCare.' },
+/** Page title + one-line description shown at the top of each console page (and the browser tab) */
+export const INTERNAL_TAB_INFO: Record<InternalTab, { title: string; subtitle: string; staffSubtitle?: string }> = {
+  queue: { title: 'Queue', subtitle: 'Booking requests, arrivals to check in, and upcoming appointments.' },
+  bays: { title: 'Workshop', subtitle: 'Every motorcycle inside the shop: waiting, on a workstation, quick jobs, and ready for pickup.' },
+  messages: { title: 'Customer Messages', subtitle: 'Chat with customers about their bookings and repairs.' },
+  reviews: { title: 'Customer Reviews', subtitle: 'Choose which reviews show on the website, and reply as MotoCare.' },
   history: { title: 'History', subtitle: 'Released motorcycles and closed bookings.' },
   fleet: { title: 'Vehicles', subtitle: 'Customer motorcycles and the motorcycle model catalog.' },
   services: {
@@ -15,9 +14,9 @@ export const INTERNAL_TAB_INFO: Record<InternalTab, { title: string; subtitle: s
     staffSubtitle: 'What riders can book. Only the owner can change these.',
   },
   dashboard: { title: 'Dashboard', subtitle: 'Overview of today’s workshop activity.' },
-  settings: { title: 'Settings', subtitle: 'Your account, password and appearance.' },
+  settings: { title: 'Settings', subtitle: 'Your account, appearance and shop settings.' },
   staff: { title: 'Team', subtitle: 'Owner and staff accounts.' },
-  audit: { title: 'Activity Logs', shortTitle: 'Logs', subtitle: 'Who did what, and when.' },
+  audit: { title: 'Activity Logs', subtitle: 'Who did what, and when.' },
   reports: { title: 'Reports', subtitle: 'Bookings, walk-ins, missed drop-offs and maintenance due. Counts only, no sales.' },
 };
 

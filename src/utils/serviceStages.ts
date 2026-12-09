@@ -63,3 +63,20 @@ export const RIDER_STAGES = [
 
 /** Same as stageName (kept so rider files read clearly) */
 export const riderStageName = stageName;
+
+/**
+ * Quick jobs (an hour or less, no lift) skip Inspection and Testing: the mechanic knows the job.
+ * Staff move them 1 → 3 → 5, and the rider sees 3 steps instead of 5.
+ */
+export const QUICK_JOB_STAGES: readonly number[] = [1, 3, 5];
+
+/** The steps the rider sees for a ticket */
+export function riderStagesFor(quick: boolean) {
+  return quick ? RIDER_STAGES.filter((s) => QUICK_JOB_STAGES.includes(s.step)) : RIDER_STAGES;
+}
+
+/** "Step N of total" for a stage, counting only the steps the rider sees */
+export function riderStepOf(stage: number, quick: boolean): { step: number; total: number } {
+  const steps = riderStagesFor(quick);
+  return { step: Math.max(1, steps.filter((s) => s.step <= stage).length), total: steps.length };
+}

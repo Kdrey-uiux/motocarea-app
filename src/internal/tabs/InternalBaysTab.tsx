@@ -1,14 +1,19 @@
 import { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { InternalTicket } from '../types/internal';
+import { InternalTicket, UserRole } from '../types/internal';
 import { readSharedSetting, saveSharedSetting, SHARED_SETTINGS } from '../../lib/sharedSettings';
-import { isAwaitingArrival } from '../utils/ticketActions';
+import { advanceTicketStage, isAwaitingArrival, nextFloorStep } from '../utils/ticketActions';
+import { useTicketTools } from '../hooks/useTicketTools';
+import MoreMenu from '../components/MoreMenu';
+import StatusStrip from '../../components/ui/StatusStrip';
+import { BTN_PRIMARY } from '../../components/ui/buttonStyles';
 import { Wrench, Plus, X, ShieldAlert, ArrowRight, Clock, Pause, UserCheck, Power, Trash2, Loader2 } from '../../components/icons';
 import { toast } from '../utils/toast';
 import { normalizeBayNumber, occupiesBay } from '../utils/bays';
-import { SERVICE_STAGES } from '../../utils/serviceStages';
+import { SERVICE_STAGES, stageName } from '../../utils/serviceStages';
 import { useNow } from '../hooks/useNow';
-import { useBayCount, saveBayCount, bayName, bayDisplay, MAX_BAYS, MIN_BAYS } from '../../utils/workshopBays';
+import { useBayCount, saveBayCount, bayName, bayDisplay, isQuickJobTicket, MAX_BAYS, MIN_BAYS } from '../../utils/workshopBays';
+import { needsReadyTime } from '../utils/floorPlacement';
 import { recordAuditLog } from '../utils/databaseAuditLogger';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
 import { db } from '../../lib/supabase';
@@ -24,12 +29,17 @@ const SECONDARY_BTN =
 interface InternalBaysTabProps {
   tickets: InternalTicket[];
   onOpenDispatch: (ticket: InternalTicket) => void;
+  /** Release a ready motorcycle (gate pass) */
+  onOpenStage5Billing: (ticket: InternalTicket) => void;
+  onOpenJobOrderPrint?: (ticket: InternalTicket) => void;
+  onOpenChat?: (userId: string) => void;
+  /** Reload the tickets after a change made here */
+  onRefresh: () => void;
+  currentRole: UserRole;
   currentStaffName?: string;
-  /** The owner can add and remove bays */
-  isOwner?: boolean;
 }
 
-// A motorcycle this long on a bay gets an amber time badge
+// A motorcycle this long on a bay gets a darker time badge
 const LONG_JOB_MINUTES = 180;
 
 
@@ -39,9 +49,16 @@ const makeBay = (num: number) => ({ id: `bay-${num}`, bayNumber: String(num).pad
 export default function InternalBaysTab({
   tickets,
   onOpenDispatch,
+  onOpenStage5Billing,
+  onOpenJobOrderPrint,
+  onOpenChat,
+  onRefresh,
+  currentRole,
   currentStaffName = 'Workshop Staff',
-  isOwner = false,
 }: InternalBaysTabProps) {
+  // The owner can add and remove workstations
+  const isOwner = currentRole === 'admin';
+  const tools = useTicketTools({ tickets, currentRole, currentStaffName, onRefresh, onOpenDispatch, onOpenJobOrderPrint, onOpenChat });
   // Bays on the floor (set by the owner; updates live on every device)
   const bayCount = useBayCount();
   const [bayAction, setBayAction] = useState<'adding' | 'removing' | null>(null);
@@ -178,6 +195,41 @@ export default function InternalBaysTab({
     );
   }, [tickets]);
 
+  // Quick jobs (an hour or less, no lift): worked on off the workstations until they are ready
+  const quickJobs = useMemo(
+    () => tickets.filter((t) => t.status === 'IN_PROGRESS' && (t.stage ?? 1) < 5 && isQuickJobTicket(t)),
+    [tickets]
+  );
+
+  // Done and waiting for the rider: released here with the gate pass
+  const readyTickets = useMemo(
+    () => tickets.filter((t) => t.status === 'READY_FOR_PICKUP' || (t.status === 'IN_PROGRESS' && t.stage === 5)),
+    [tickets]
+  );
+
+  // The one next step for a job on the floor (same rule everywhere: nextFloorStep)
+  const [workingId, setWorkingId] = useState<string | null>(null);
+  const runNextStep = async (ticket: InternalTicket) => {
+    const step = nextFloorStep(ticket);
+    if (step.kind === 'assign') return onOpenDispatch(ticket);
+    if (step.kind === 'release') return onOpenStage5Billing(ticket);
+    setWorkingId(ticket.id);
+    const result = await advanceTicketStage(ticket, step.stage, currentStaffName);
+    setWorkingId(null);
+    if (!result.success) {
+      toast.error(result.error || 'Could not update the stage. Please try again.');
+      return;
+    }
+    toast.success(step.stage === 5 ? `#${ticket.ticket_code} is ready for pickup.` : `#${ticket.ticket_code} moved to ${stageName(step.stage)}.`);
+    onRefresh();
+  };
+  const nextStepButton = (ticket: InternalTicket) => (
+    <button type="button" onClick={() => runNextStep(ticket)} disabled={workingId === ticket.id} className={BTN_PRIMARY}>
+      {workingId === ticket.id && <Loader2 className="w-4 h-4 animate-spin" />}
+      {nextFloorStep(ticket).label}
+    </button>
+  );
+
   // The last bay can be removed only while it is free
   const lastBay = baysData[bayCount - 1];
   const canRemoveLast = bayCount > MIN_BAYS && floorBays.length === bayCount && lastBay?.status !== 'OCCUPIED';
@@ -194,8 +246,8 @@ export default function InternalBaysTab({
     }
     toast.success(
       adding
-        ? `${bayName(next)} added. Riders can now book ${next} a day.`
-        : `${bayName(bayCount)} removed. Riders can now book ${next} a day.`
+        ? `${bayName(next)} added. More jobs that need a lift can be booked each day.`
+        : `${bayName(bayCount)} removed. Fewer jobs that need a lift can be booked each day.`
     );
     recordAuditLog({
       ticketCode: 'WORKSHOP',
@@ -230,22 +282,12 @@ export default function InternalBaysTab({
         <div className="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
           <div className="h-full bg-orange-500 rounded-full transition-all" style={{ width: `${usePct}%` }} />
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-500 shrink-0">
-          <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-orange-500" />
-            {occupiedLiftsCount} in use
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-emerald-500" />
-            {vacantLiftsCount} free
-          </span>
-          {maintenanceLiftsCount > 0 && (
-            <span className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-slate-400" />
-              {maintenanceLiftsCount} maintenance
-            </span>
-          )}
-        </div>
+        <p className="text-sm text-slate-500 shrink-0">
+          {vacantLiftsCount} free
+          {maintenanceLiftsCount > 0 && ` · ${maintenanceLiftsCount} maintenance`}
+          {quickJobs.length > 0 && ` · ${quickJobs.length} quick ${quickJobs.length === 1 ? 'job' : 'jobs'}`}
+          {readyTickets.length > 0 && ` · ${readyTickets.length} ready`}
+        </p>
         {isOwner && (
           <button
             type="button"
@@ -302,7 +344,55 @@ export default function InternalBaysTab({
         </section>
       )}
 
-      {/* 3. Floor plan: the bays as equal slots, like the real shop floor */}
+      {/* 3. Ready for pickup: done, waiting for the rider. Release gives the gate pass */}
+      {readyTickets.length > 0 && (
+        <div className="space-y-2">
+          {readyTickets.map((t) => (
+            <StatusStrip
+              key={t.id}
+              status="Ready for pickup"
+              title={`${t.motorcycles?.model || 'Motorcycle'} · ${t.service_type || 'Service'}`}
+              detail={[t.motorcycles?.plate_number, t.customer_name?.trim() || (t.is_walk_in ? 'Walk-in customer' : null)]
+                .filter(Boolean)
+                .join(', ')}
+              actions={
+                <>
+                  <MoreMenu items={tools.menuItemsFor(t, true)} />
+                  {nextStepButton(t)}
+                </>
+              }
+            />
+          ))}
+        </div>
+      )}
+
+      {/* 4. Quick jobs (an hour or less, no lift): not on a workstation, so each one gets a slim card here */}
+      {quickJobs.length > 0 && (
+        <div className="space-y-2">
+          {quickJobs.map((t) => (
+            <StatusStrip
+              key={t.id}
+              status="Quick job"
+              title={`${t.service_type || 'Service'} · ${t.motorcycles?.model || 'Motorcycle'}`}
+              detail={[
+                t.motorcycles?.plate_number,
+                t.customer_name?.trim() || (t.is_walk_in ? 'Walk-in customer' : null),
+                !needsReadyTime(t.estimated_pickup) && `ready around ${t.estimated_pickup}`,
+              ]
+                .filter(Boolean)
+                .join(', ')}
+              actions={
+                <>
+                  <MoreMenu items={tools.menuItemsFor(t, true)} />
+                  {nextStepButton(t)}
+                </>
+              }
+            />
+          ))}
+        </div>
+      )}
+
+      {/* 5. Floor plan: the bays as equal slots, like the real shop floor */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 auto-rows-fr">
         {baysData.map((bay) => {
           const ticket = bay.status === 'OCCUPIED' ? bay.activeTicket : undefined;
@@ -336,7 +426,7 @@ export default function InternalBaysTab({
                     (isShopOpen ? (
                       <span
                         className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold tabular-nums ${
-                          isLong ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
+                          isLong ? 'bg-orange-100 text-orange-800' : 'bg-slate-100 text-slate-600'
                         }`}
                         title={isLong ? 'At the shop for more than 3 open hours' : 'Time at the shop (open hours only)'}
                       >
@@ -376,7 +466,7 @@ export default function InternalBaysTab({
                       <div key={st.step} className="min-w-0">
                         <div
                           className={`h-1.5 rounded-full ${
-                            st.step < ticket.stage ? 'bg-orange-300' : isCurrent ? (isSlow ? 'bg-amber-500' : 'bg-orange-500') : 'bg-slate-200'
+                            st.step < ticket.stage ? 'bg-orange-300' : isCurrent ? (isSlow ? 'bg-orange-600' : 'bg-orange-500') : 'bg-slate-200'
                           }`}
                         />
                         <span className={`block text-[10px] mt-1 truncate ${isCurrent ? 'text-slate-900 font-semibold' : 'text-slate-400'}`}>
@@ -386,7 +476,7 @@ export default function InternalBaysTab({
                         {minutes !== undefined && (
                           <span
                             className={`block text-[11px] tabular-nums leading-tight ${
-                              isSlow ? 'text-amber-700 font-semibold' : isCurrent ? 'text-orange-600 font-semibold' : 'text-slate-500'
+                              isSlow ? 'text-orange-700 font-bold' : isCurrent ? 'text-orange-600 font-semibold' : 'text-slate-500'
                             }`}
                             title={isSlow ? `In ${st.name} for over ${SLOW_STAGE_MINUTES / 60} open hours` : `Time in ${st.name}`}
                           >
@@ -409,14 +499,11 @@ export default function InternalBaysTab({
                     </span>
                     <span className="truncate">{mechanic || 'No mechanic'}</span>
                   </span>
-                  {/* Stage changes happen in the Queue; here staff can fix the job's details */}
-                  <button
-                    type="button"
-                    onClick={() => onOpenDispatch(ticket)}
-                    className="px-3 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer shrink-0"
-                  >
-                    {ticket.stage <= 1 ? 'Assign workstation' : 'Update ticket'}
-                  </button>
+                  {/* More tools in the menu; the button is the one next step */}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <MoreMenu items={tools.menuItemsFor(ticket, true)} />
+                    {nextStepButton(ticket)}
+                  </div>
                 </div>
               </div>
             );
@@ -461,10 +548,7 @@ export default function InternalBaysTab({
               <div className="h-full p-[1.125rem] flex flex-col">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-semibold text-slate-500">Workstation {bay.bayNumber}</span>
-                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    Free
-                  </span>
+                  <span className="text-xs font-medium text-slate-500">Free</span>
                 </div>
                 <div className="flex-1 flex items-center justify-center">
                   <span className="font-display text-7xl font-bold text-slate-300 group-hover:text-orange-200 leading-none transition">
@@ -509,6 +593,8 @@ export default function InternalBaysTab({
         })}
       </div>
 
+      {tools.modals}
+
       {/* Owner: confirm removing the last bay */}
       {confirmRemove &&
         createPortal(
@@ -520,8 +606,8 @@ export default function InternalBaysTab({
               </span>
               <h3 className="mt-4 font-display text-lg font-bold tracking-tight text-slate-900">Remove {bayName(bayCount)}?</h3>
               <p className="mt-1 text-sm text-slate-500">
-                The workshop will have {bayCount - 1} {bayCount - 1 === 1 ? 'workstation' : 'workstations'}, and riders can book up to{' '}
-                {bayCount - 1} a day. Bookings already made stay as they are.
+                The workshop will have {bayCount - 1} {bayCount - 1 === 1 ? 'workstation' : 'workstations'}, so fewer jobs that
+                need a lift can be booked each day. Bookings already made stay as they are.
               </p>
               <div className="mt-5 flex justify-end gap-2">
                 <button
@@ -572,7 +658,7 @@ export default function InternalBaysTab({
                   <div className="px-4 py-8 text-center">
                     <Wrench className="w-6 h-6 text-slate-300 mx-auto" />
                     <p className="mt-2 text-sm text-slate-500">No motorcycles waiting for a workstation.</p>
-                    <p className="text-xs text-slate-400">Check one in or create a walk-in from the Queue first.</p>
+                    <p className="text-xs text-slate-400">Check one in from the Queue, or create a walk-in.</p>
                   </div>
                 ) : (
                   queueTickets.map((t) => (

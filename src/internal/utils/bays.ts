@@ -1,3 +1,5 @@
+import { isQuickJobTicket } from '../../utils/workshopBays';
+
 /**
  * Turns any stored bay label ("Bay 01", "bay-3", "Lift #7") into its bay number,
  * so occupancy checks agree across the Bays page, Dashboard, and Update Job.
@@ -20,6 +22,7 @@ const OFF_FLOOR_STATUSES = ['COMPLETED', 'CANCELLED', 'CANCELLED_BY_ADMIN', 'MIS
  * pickup area, so its bay is free for the next job. The ticket still keeps the bay it used.
  */
 export function occupiesBay(t: { status: string; stage?: number | null; assigned_bay?: string | null }): boolean {
-  if (!t.assigned_bay || OFF_FLOOR_STATUSES.includes(t.status)) return false;
+  // A quick job is done off the workstations
+  if (!t.assigned_bay || isQuickJobTicket(t) || OFF_FLOOR_STATUSES.includes(t.status)) return false;
   return (t.stage ?? 1) < 5;
 }

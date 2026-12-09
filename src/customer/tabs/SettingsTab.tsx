@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { MessageSquare, ChevronRight } from '../../components/icons';
 import { TabType } from '../../types/dashboard';
 import { TIME_SLOTS } from '../../utils/bookingLifecycle';
-import { useBayCount } from '../../utils/workshopBays';
 import { useShopInfo } from '../../utils/shopInfo';
 import LegalTermsModal from '../../components/legal/LegalTermsModal';
 import type { ThemePreference } from '../../utils/theme';
@@ -76,7 +75,6 @@ export default function SettingsTab({
   onChangeTheme,
 }: SettingsTabProps) {
   const shop = useShopInfo();
-  const dailyCapacity = useBayCount();
   const [activeSection, setActiveSection] = useState<SettingsSection>('warranty');
   const [legalTab, setLegalTab] = useState<'terms' | 'privacy' | null>(null);
 
@@ -215,8 +213,9 @@ export default function SettingsTab({
               title="Booking rules"
               subtitle="The same rules the booking calendar follows."
             >
-              <Rule title={`Monday to Saturday, up to ${dailyCapacity} bookings a day`}>
-                We&apos;re closed on Sundays. Once a day has {dailyCapacity} bookings, it shows as Full.
+              <Rule title="Monday to Saturday, until the day is full">
+                We&apos;re closed on Sundays. Each service takes its own time, so a day fills up by the work booked, not by
+                a fixed number. Quick services like a change oil still fit on busy days.
               </Rule>
               <Rule title="Pick an arrival window">
                 <span className="flex flex-wrap gap-1.5 mt-1.5">

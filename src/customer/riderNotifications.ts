@@ -1,7 +1,8 @@
 import { ServiceTicket, TabType } from '../types/dashboard';
 import { HardcopyRequest } from '../lib/hardcopyService';
 import { bikeStateOf } from '../utils/riderBookingState';
-import { riderStageName } from '../utils/serviceStages';
+import { riderStageName, riderStepOf } from '../utils/serviceStages';
+import { isQuickJobTicket } from '../utils/workshopBays';
 import { formatShortDate } from '../utils/dates';
 
 export type RiderNotificationKind = 'waiting' | 'booked' | 'in_shop' | 'ready' | 'hardcopy' | 'hardcopy_ready' | 'done';
@@ -60,11 +61,12 @@ export function buildRiderNotifications(
         targetTab: 'overview',
       });
     } else {
+      const step = riderStepOf(t.stage || 1, isQuickJobTicket(t));
       list.push({
         ...base,
         kind: 'in_shop',
         title: `In the shop: ${riderStageName(t.stage)}`,
-        desc: `${bikeOf(t)}${plateOf(t)} · step ${t.stage || 1} of 5.`,
+        desc: `${bikeOf(t)}${plateOf(t)} · step ${step.step} of ${step.total}.`,
         targetTab: 'overview',
       });
     }

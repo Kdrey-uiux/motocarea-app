@@ -10,13 +10,18 @@ import {
 } from '../../utils/motorcycleCatalog';
 import { X, User, Gauge, Loader2, CheckCircle2, Search, AlertTriangle, Bike } from '../../components/icons';
 import { getSharedServiceCatalog } from '../../utils/serviceCatalog';
-import { getWorkshopCapacity, isSundayDate } from '../../utils/workshopCapacity';
+import { isSundayDate } from '../../utils/workshopCapacity';
 import { toast } from '../utils/toast';
 import ServicePicker from '../components/ServicePicker';
 import WalkInClaimSlipModal, { WalkInSlipInfo } from './WalkInClaimSlipModal';
 import { newWalkInCode } from '../../utils/ticketCode';
 import { validatePersonName, validatePHMobile, phMobileDigits, formatPHMobile, toPHMobileInput, validatePlate, type FieldError } from '../../utils/validators';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
+import { readSharedSetting, SHARED_SETTINGS } from '../../lib/sharedSettings';
+import { useShopInfo } from '../../utils/shopInfo';
+import { parseOpenHours } from '../../utils/shopHours';
+import { bayDisplay, getBayCount, QUICK_JOB_BAY } from '../../utils/workshopBays';
+import { placeOnFloor } from '../utils/floorPlacement';
 
 interface NewWalkInTicketModalProps {
   isOpen: boolean;
@@ -62,6 +67,7 @@ export default function NewWalkInTicketModal({
   onTicketCreated,
   currentStaffName = 'Service Advisor',
 }: NewWalkInTicketModalProps) {
+  const shop = useShopInfo();
   const serviceCatalog = useMemo(() => getSharedServiceCatalog(), []);
   const availableServices = useMemo(() => serviceCatalog.map((s) => s.title || s.name), [serviceCatalog]);
 
@@ -187,22 +193,11 @@ export default function NewWalkInTicketModal({
 
     setLoading(true);
     try {
-      // 0. Workshop rules: closed on Sundays, max daily capacity (local date, not UTC)
+      // 0. Closed on Sundays (local date, not UTC). Walk-ins are not limited by the online
+      //    booking capacity: the shop takes them when a mechanic can do the job.
       const todayStr = localDateString();
       if (isSundayDate(todayStr)) {
         setErrorMessage('The workshop is closed on Sundays. Walk-in tickets cannot be created today.');
-        return;
-      }
-      const { count: todayCount } = await db()
-        .from('service_tickets')
-        .select('id', { count: 'exact', head: true })
-        .eq('dropoff_date', todayStr)
-        .not('status', 'in', '("CANCELLED","CANCELLED_BY_ADMIN","MISSED","NO_SHOW")');
-      const dailyCapacity = getWorkshopCapacity();
-      if (typeof todayCount === 'number' && todayCount >= dailyCapacity) {
-        setErrorMessage(
-          `Today is fully booked (${dailyCapacity} of ${dailyCapacity} slots). No more walk-ins can be accepted today.`
-        );
         return;
       }
 
@@ -249,7 +244,21 @@ export default function NewWalkInTicketModal({
         .filter(Boolean)
         .join(' | ');
 
-      // 3. Create the ticket, retrying with a new code if one is already taken
+      // 3. Put it on the floor like a checked-in booking: quick jobs list, else the first free workstation
+      const { data: floor } = await db()
+        .from('service_tickets')
+        .select('id, status, stage, assigned_bay')
+        .eq('status', 'IN_PROGRESS');
+      const placement = placeOnFloor(
+        { id: '', service_type: selectedService },
+        floor ?? [],
+        getBayCount(),
+        readSharedSetting<Record<string, boolean>>(SHARED_SETTINGS.bayMaintenance, {}),
+        new Date().getTime(),
+        parseOpenHours(shop.openHours)
+      );
+
+      // 4. Create the ticket, retrying with a new code if one is already taken
       let ticketCode = '';
       let createdAt = new Date().toISOString();
       for (let attempt = 1; attempt <= MAX_CODE_ATTEMPTS; attempt++) {
@@ -263,6 +272,7 @@ export default function NewWalkInTicketModal({
           dropoff_date: todayStr,
           notes: notesPayload,
           is_walk_in: true,
+          ...(placement ?? {}),
         }).select('created_at').single();
         if (!ticketError) {
           if (createdRow?.created_at) createdAt = createdRow.created_at;
@@ -276,11 +286,14 @@ export default function NewWalkInTicketModal({
         action: 'WALK_IN_TICKET_CREATED',
         actor: currentStaffName,
         details: `Walk-in ticket created for ${cleanName} (${cleanModel} - ${cleanPlate}). Service: ${selectedService}`,
-        newValue: 'Stage 1 (Checked in)',
+        newValue: placement ? `${bayDisplay(placement.assigned_bay)}, Stage ${placement.stage}` : 'Stage 1 (Checked in)',
       });
       broadcastTicketSync({ ticket_code: ticketCode, action: 'walk_in_created' });
 
-      toast.success(`Walk-in #${ticketCode} created for ${cleanName}. Give the customer their ticket slip.`);
+      const where = !placement
+        ? 'All workstations are taken, so it waits for one in the Workshop.'
+        : `Put on ${placement.assigned_bay === QUICK_JOB_BAY ? 'the quick jobs' : bayDisplay(placement.assigned_bay)}.${placement.estimated_pickup ? ` Ready around ${placement.estimated_pickup}.` : ''}`;
+      toast.success(`Walk-in #${ticketCode} created for ${cleanName}. ${where} Give the customer their ticket slip.`);
       resetForm();
       setCreatedSlip({
         ticketCode,
@@ -316,7 +329,7 @@ export default function NewWalkInTicketModal({
               <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900 leading-tight">
                 New walk-in
               </h2>
-              <p className="text-xs sm:text-sm text-slate-500">The customer is here now. The service starts at Stage 1.</p>
+              <p className="text-xs sm:text-sm text-slate-500">The customer is here now. It goes on a free workstation, or the quick jobs list.</p>
             </div>
           </div>
           <button

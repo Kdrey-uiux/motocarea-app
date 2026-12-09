@@ -3,25 +3,11 @@ import { db } from '../../lib/supabase';
 import { readSharedSetting, saveSharedSetting, SHARED_SETTINGS } from '../../lib/sharedSettings';
 import { InternalTicket, UserRole } from '../types/internal';
 import { recordAuditLog } from '../utils/databaseAuditLogger';
-import {
-  MessageSquare,
-  Send,
-  Loader2,
-  RefreshCw,
-  CheckCheck,
-  Archive,
-  Inbox,
-  Search,
-  ArrowLeft,
-  Bell,
-  Phone,
-  ShieldCheck,
-  UserX,
-  UserCheck,
-} from '../../components/icons';
+import { MessageSquare, Send, Loader2, Search, ArrowLeft } from '../../components/icons';
+import { BTN_PRIMARY, BTN_SECONDARY } from '../../components/ui/buttonStyles';
 import { toast } from '../utils/toast';
 import { SkeletonGroup, SkeletonRow } from '../../components/ui/Skeleton';
-import { findWaitingMessage, isSystemMessage, summarizeMessage } from '../../utils/systemMessages';
+import { AUTO_REPLY_LABEL, findWaitingMessage, isAutoReply, isSystemMessage, summarizeMessage } from '../../utils/systemMessages';
 import { fetchMissedSummary, formatPauseDate, MISSED_POLICY, MissedSummary } from '../../lib/missedPolicy';
 import { staffQuickReplies } from '../utils/staffQuickReplies';
 import { useShopInfo } from '../../utils/shopInfo';
@@ -426,7 +412,8 @@ export default function InternalMessagesTab({
   }, [currentConvo]);
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-12 gap-4 h-[calc(100dvh-9rem)] min-h-[32rem]">
+    // Fills the screen below the top bar and the page title (InternalConsole)
+    <div className="grid grid-cols-1 md:grid-cols-12 gap-4 h-[calc(100dvh-11rem)] sm:h-[calc(100dvh-13.5rem)] lg:h-[calc(100dvh-12rem)] min-h-[32rem]">
       {/* Left: conversations (hidden on phones while a chat is open) */}
       <div
         className={`md:col-span-5 lg:col-span-4 bg-white border border-slate-200/70 rounded-2xl sm:rounded-[1.75rem] card-elevated flex-col overflow-hidden min-h-0 ${
@@ -434,26 +421,14 @@ export default function InternalMessagesTab({
         }`}
       >
         <div className="px-4 pt-4 pb-3 space-y-3 border-b border-slate-100">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-lg font-bold tracking-tight text-slate-900">Conversations</h2>
-            <button
-              type="button"
-              onClick={fetchMessages}
-              className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
-              title="Refresh"
-              aria-label="Refresh conversations"
-            >
-              <RefreshCw className="w-4 h-4" />
-            </button>
-          </div>
+          {/* Open and resolved chats (the list updates by itself) */}
           <div className="flex items-center p-1 bg-slate-100 rounded-full">
             {(
               [
-                { id: 'ACTIVE', label: 'Active', icon: Inbox, count: activeConversations.length },
-                { id: 'ARCHIVED', label: 'Resolved', icon: Archive, count: archivedConversations.length },
+                { id: 'ACTIVE', label: 'Open', count: activeConversations.length },
+                { id: 'ARCHIVED', label: 'Resolved', count: archivedConversations.length },
               ] as const
             ).map((tab) => {
-              const Icon = tab.icon;
               const selected = activeSubTab === tab.id;
               return (
                 <button
@@ -465,7 +440,6 @@ export default function InternalMessagesTab({
                     selected ? 'bg-white text-slate-900 font-semibold shadow-xs' : 'text-slate-500 hover:text-slate-900 font-medium'
                   }`}
                 >
-                  <Icon className={`w-4 h-4 ${selected ? 'text-orange-500' : 'text-slate-400'}`} />
                   {tab.label}
                   <span className="text-xs text-slate-400 tabular-nums">{tab.count}</span>
                 </button>
@@ -505,8 +479,13 @@ export default function InternalMessagesTab({
           ) : (
             listedConversations.map((c) => {
               const isSelected = selectedUserId === c.userId;
-              const lastIsSystem = isSystemMessage(c.latestMessage);
-              const lastFromCustomer = findWaitingMessage([...c.messages].reverse()) !== null;
+              const last = c.messages[c.messages.length - 1];
+              const waiting = !c.isResolved && findWaitingMessage([...c.messages].reverse()) !== null;
+              const preview = last
+                ? isAutoReply(last)
+                  ? `${AUTO_REPLY_LABEL}: ${summarizeMessage(last.message)}`
+                  : `${last.sender_role === 'customer' ? '' : 'You: '}${summarizeMessage(last.message)}`
+                : 'No message yet';
               return (
                 <button
                   key={c.userId}
@@ -525,22 +504,15 @@ export default function InternalMessagesTab({
                   </span>
                   <span className="flex-1 min-w-0">
                     <span className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-sm text-slate-900 truncate">{c.customerName}</span>
-                      <span className="text-[11px] text-slate-400 shrink-0">{shortTime(c.latestTime)}</span>
+                      <span className={`text-sm text-slate-900 truncate ${waiting ? 'font-bold' : 'font-semibold'}`}>{c.customerName}</span>
+                      {/* Orange time = waiting for your reply */}
+                      <span className={`text-[11px] shrink-0 ${waiting ? 'text-orange-600 font-semibold' : 'text-slate-400'}`}>
+                        {shortTime(c.latestTime)}
+                      </span>
                     </span>
                     <span className="block text-xs text-slate-400 truncate">{c.bikeModel}</span>
-                    <span className="mt-0.5 flex items-center gap-1.5 min-w-0">
-                      {lastFromCustomer && !c.isResolved && (
-                        <span className="w-2 h-2 rounded-full bg-orange-500 shrink-0" title="Waiting for your reply" />
-                      )}
-                      {lastIsSystem && <Bell className="w-3 h-3 text-slate-400 shrink-0" />}
-                      <span
-                        className={`text-sm truncate ${
-                          lastFromCustomer && !c.isResolved ? 'text-slate-900 font-medium' : 'text-slate-500'
-                        }`}
-                      >
-                        {summarizeMessage(c.latestMessage) || 'No message yet'}
-                      </span>
+                    <span className={`mt-0.5 block text-sm truncate ${waiting ? 'text-slate-900 font-medium' : 'text-slate-500'}`}>
+                      {preview}
                     </span>
                   </span>
                 </button>
@@ -583,10 +555,9 @@ export default function InternalMessagesTab({
                         <span className="text-slate-300">·</span>
                         <a
                           href={`tel:${currentConvo.customerPhone}`}
-                          className="inline-flex items-center gap-1 hover:text-orange-600 shrink-0"
+                          className="hover:text-orange-600 shrink-0"
                           title="Call the customer"
                         >
-                          <Phone className="w-3 h-3" />
                           {currentConvo.customerPhone}
                         </a>
                       </>
@@ -594,9 +565,8 @@ export default function InternalMessagesTab({
                     {currentConvo.blocked ? (
                       <span className="shrink-0 font-semibold text-rose-600">Blocked</span>
                     ) : currentConvo.phoneVerified === true ? (
-                      <span className="shrink-0 inline-flex items-center gap-0.5 font-semibold text-emerald-600" title="Mobile number verified by text code">
-                        <ShieldCheck className="w-3 h-3" />
-                        Verified
+                      <span className="shrink-0 text-slate-400" title="Mobile number verified by text code">
+                        · Verified
                       </span>
                     ) : null}
                   </p>
@@ -604,43 +574,29 @@ export default function InternalMessagesTab({
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-              {isOwner && currentConvo.userId !== 'guest-rider' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBlockReason('');
-                    setBlockPanelFor(blockPanelFor === currentConvo.userId ? null : currentConvo.userId);
-                  }}
-                  aria-expanded={blockPanelFor === currentConvo.userId}
-                  className={`shrink-0 px-3.5 py-2 rounded-full text-sm font-semibold transition cursor-pointer flex items-center gap-1.5 border ${
-                    currentConvo.blocked
-                      ? 'border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50'
-                      : 'border-rose-200 bg-white text-rose-600 hover:bg-rose-50'
-                  }`}
-                  title={currentConvo.blocked ? 'Let this rider book and chat again' : 'Stop this rider from booking and chatting'}
-                >
-                  {currentConvo.blocked ? <UserCheck className="w-4 h-4" /> : <UserX className="w-4 h-4" />}
-                  <span className="hidden sm:inline">{currentConvo.blocked ? 'Unblock' : 'Block rider'}</span>
+                {isOwner && currentConvo.userId !== 'guest-rider' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBlockReason('');
+                      setBlockPanelFor(blockPanelFor === currentConvo.userId ? null : currentConvo.userId);
+                    }}
+                    aria-expanded={blockPanelFor === currentConvo.userId}
+                    className={`${BTN_SECONDARY} ${currentConvo.blocked ? '' : '!text-rose-600'}`}
+                    title={currentConvo.blocked ? 'Let this rider book and chat again' : 'Stop this rider from booking and chatting'}
+                  >
+                    {currentConvo.blocked ? 'Unblock' : 'Block'}
+                  </button>
+                )}
+                <button type="button" onClick={() => toggleResolved(currentConvo.userId)} className={BTN_SECONDARY}>
+                  {resolvedIds.includes(currentConvo.userId) ? 'Reopen' : 'Resolve'}
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => toggleResolved(currentConvo.userId)}
-                className={`shrink-0 px-3.5 py-2 rounded-full text-sm font-semibold transition cursor-pointer flex items-center gap-1.5 ${
-                  resolvedIds.includes(currentConvo.userId)
-                    ? 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                    : 'border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                }`}
-              >
-                <CheckCheck className="w-4 h-4" />
-                <span className="hidden sm:inline">{resolvedIds.includes(currentConvo.userId) ? 'Reopen' : 'Mark resolved'}</span>
-              </button>
               </div>
             </div>
 
             {/* Owner: block / unblock this rider */}
             {isOwner && blockPanelFor === currentConvo.userId && (
-              <div className="px-4 sm:px-6 py-3 border-b border-slate-100 bg-rose-50/50 space-y-2">
+              <div className="px-4 sm:px-6 py-3 border-b border-slate-100 bg-slate-50/60 space-y-2">
                 {currentConvo.blocked ? (
                   <>
                     <p className="text-sm text-slate-700">
@@ -669,23 +625,20 @@ export default function InternalMessagesTab({
                   </>
                 )}
                 <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    disabled={blockSaving}
-                    onClick={() => setBlockPanelFor(null)}
-                    className="h-9 px-3.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-sm font-medium text-slate-700 cursor-pointer disabled:opacity-50"
-                  >
+                  <button type="button" disabled={blockSaving} onClick={() => setBlockPanelFor(null)} className={BTN_SECONDARY}>
                     Cancel
                   </button>
                   <button
                     type="button"
                     disabled={blockSaving}
                     onClick={() => setRiderBlocked(currentConvo, !currentConvo.blocked)}
-                    className={`h-9 px-3.5 rounded-full text-white text-sm font-semibold cursor-pointer disabled:opacity-50 flex items-center gap-1.5 ${
-                      currentConvo.blocked ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
-                    }`}
+                    className={
+                      currentConvo.blocked
+                        ? BTN_PRIMARY
+                        : 'inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold transition active:scale-95 cursor-pointer disabled:opacity-50'
+                    }
                   >
-                    {blockSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    {blockSaving && <Loader2 className="w-4 h-4 animate-spin" />}
                     {currentConvo.blocked ? 'Yes, unblock' : 'Yes, block rider'}
                   </button>
                 </div>
@@ -706,7 +659,7 @@ export default function InternalMessagesTab({
                     type="button"
                     disabled={liftingPause}
                     onClick={() => liftBookingPause(currentConvo)}
-                    className="h-9 px-3.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 cursor-pointer disabled:opacity-50 shrink-0"
+                    className={BTN_SECONDARY}
                   >
                     {liftingPause ? 'Lifting…' : 'Lift pause'}
                   </button>
@@ -727,35 +680,26 @@ export default function InternalMessagesTab({
                   {group.messages.map((msg) => {
                     const time = new Date(msg.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
-                    // Automatic notices (reminders, hardcopy updates, reschedules): a quiet line, not a chat bubble
-                    if (isSystemMessage(msg.message)) {
-                      return (
-                        <div key={msg.id} className="flex justify-center">
-                          <span className="inline-flex items-start gap-2 max-w-[90%] px-3.5 py-2 rounded-2xl bg-white border border-slate-200/80 text-xs text-slate-500">
-                            <Bell className="w-3.5 h-3.5 text-orange-400 shrink-0 mt-px" />
-                            <span>
-                              {summarizeMessage(msg.message)}
-                              <span className="text-slate-300"> · {time}</span>
-                            </span>
-                          </span>
-                        </div>
-                      );
-                    }
-
-                    const isStaff = msg.sender_role === 'staff' || msg.sender_role === 'admin';
+                    // Every automatic message from the shop (chat auto-replies, reminders, missed booking,
+                    // reschedules) is a shop bubble labelled "Auto reply"; staff messages are solid orange
+                    const auto = isAutoReply(msg);
+                    const isShop = msg.sender_role === 'staff' || msg.sender_role === 'admin';
+                    const text = isSystemMessage(msg.message) ? summarizeMessage(msg.message) : msg.message;
                     return (
-                      <div key={msg.id} className={`flex flex-col ${isStaff ? 'items-end' : 'items-start'}`}>
+                      <div key={msg.id} className={`flex flex-col ${isShop ? 'items-end' : 'items-start'}`}>
                         <div
-                          className={`max-w-[80%] px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words ${
-                            isStaff
-                              ? 'bg-orange-500 text-white rounded-2xl rounded-br-md shadow-sm shadow-orange-500/20'
-                              : 'bg-white text-slate-900 border border-slate-200/80 rounded-2xl rounded-bl-md'
+                          className={`max-w-[80%] px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words rounded-2xl ${
+                            auto
+                              ? 'bg-orange-50 text-slate-800 border border-orange-200/80 rounded-br-md'
+                              : isShop
+                              ? 'bg-orange-500 text-white rounded-br-md shadow-sm shadow-orange-500/20'
+                              : 'bg-white text-slate-900 border border-slate-200/80 rounded-bl-md'
                           }`}
                         >
-                          {msg.message}
+                          {text}
                         </div>
                         <span className="text-[11px] text-slate-400 mt-1 px-1">
-                          {isStaff ? msg.sender_name || 'Workshop staff' : currentConvo.customerName} · {time}
+                          {auto ? AUTO_REPLY_LABEL : isShop ? msg.sender_name || 'Workshop staff' : currentConvo.customerName} · {time}
                         </span>
                       </div>
                     );

@@ -12,7 +12,8 @@ import {
 import MotoCareLogo from '../components/brand/MotoCareLogo';
 import { BTN_PRIMARY } from '../components/ui/buttonStyles';
 import { normalizeTicketCode } from '../utils/ticketCode';
-import { RIDER_STAGES } from '../utils/serviceStages';
+import { riderStagesFor, riderStepOf } from '../utils/serviceStages';
+import { isQuickJobTicket, riderWorkstationText } from '../utils/workshopBays';
 
 interface PublicTicket {
   id: string;
@@ -279,8 +280,9 @@ export default function TrackStatus() {
     }
   };
 
-  // Same stages and words as the rider dashboard (src/utils/serviceStages.ts)
-  const stages = RIDER_STAGES.map((s) => ({ step: s.step, name: s.name, guidance: s.desc }));
+  // Same stages and words as the rider dashboard (src/utils/serviceStages.ts); quick jobs show 3 steps
+  const isQuickJob = Boolean(ticket && isQuickJobTicket(ticket));
+  const stages = riderStagesFor(isQuickJob).map((s) => ({ step: s.step, name: s.name, guidance: s.desc }));
 
   const isCompleted = ticket?.status === 'COMPLETED';
   const isCancelled = ticket?.status === 'CANCELLED' || ticket?.status === 'CANCELLED_BY_ADMIN';
@@ -292,6 +294,8 @@ export default function TrackStatus() {
     !isCompleted && !isCancelled && !isMissed && !isWalkIn && ticket?.stage === 1 && !ticket?.assigned_bay;
   const isClosedEarly = isCancelled || isMissed;
   const effectiveStage = isCompleted ? 5 : (ticket?.stage || 1);
+  const stepNow = riderStepOf(effectiveStage, isQuickJob);
+  const currentStage = stages[stepNow.step - 1];
 
   // Still coming in or in the shop (details like bay and mechanic only matter then)
   const isActive = !isCompleted && !isClosedEarly;
@@ -306,7 +310,7 @@ export default function TrackStatus() {
     ? 'Ready for pickup'
     : isWaitingForIntake
     ? 'Waiting for drop-off'
-    : stages[effectiveStage - 1]?.name || 'In the shop';
+    : currentStage?.name || 'In the shop';
 
   const phaseText = isCompleted
     ? 'All done. The motorcycle was released to its owner.'
@@ -316,7 +320,7 @@ export default function TrackStatus() {
     ? 'The drop-off time passed without a check-in.'
     : isWaitingForIntake
     ? "Bring the motorcycle during your arrival time. The repair starts once it's checked in."
-    : stages[effectiveStage - 1]?.guidance;
+    : currentStage?.guidance;
 
   return (
     <div className="min-h-screen bg-slate-100/60 text-slate-800 flex flex-col font-sans antialiased selection:bg-orange-500 selection:text-white">
@@ -469,13 +473,13 @@ export default function TrackStatus() {
               <div className="flex items-baseline justify-between gap-3">
                 <p className="text-base sm:text-lg font-bold text-slate-900">{statusTitle}</p>
                 {isActive && !isWaitingForIntake && (
-                  <span className="text-xs sm:text-sm text-slate-500 whitespace-nowrap">Step {effectiveStage} of 5</span>
+                  <span className="text-xs sm:text-sm text-slate-500 whitespace-nowrap">Step {stepNow.step} of {stepNow.total}</span>
                 )}
               </div>
 
               {/* Bars: only while the motorcycle is (or will be) in the shop, or once it's released */}
               {!isClosedEarly && (
-                <ol className="grid grid-cols-5 gap-1.5 sm:gap-2" aria-label="Repair steps">
+                <ol className={`grid ${isQuickJob ? 'grid-cols-3' : 'grid-cols-5'} gap-1.5 sm:gap-2`} aria-label="Repair steps">
                   {stages.map((st) => {
                     const isDone = isCompleted || (!isWaitingForIntake && st.step < effectiveStage);
                     const isCurrent = !isCompleted && !isWaitingForIntake && st.step === effectiveStage;
@@ -526,8 +530,8 @@ export default function TrackStatus() {
                     <dd className="mt-0.5 font-semibold text-slate-800">{ticket.assigned_mechanic || 'Not yet assigned'}</dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-slate-400">Bay</dt>
-                    <dd className="mt-0.5 font-semibold text-slate-800">{ticket.assigned_bay || 'Not yet assigned'}</dd>
+                    <dt className="text-xs text-slate-400">Workstation</dt>
+                    <dd className="mt-0.5 font-semibold text-slate-800">{riderWorkstationText(ticket)}</dd>
                   </div>
                 </>
               )}

@@ -34,8 +34,10 @@ import {
   suggestBikeToBook,
 } from '../../utils/serviceSchedule';
 import { CARD } from '../ui';
+import StatusStrip from '../../components/ui/StatusStrip';
 import { formatDayDate, formatArrivalWindow } from '../../utils/dates';
-import { RIDER_STAGES, riderStageName } from '../../utils/serviceStages';
+import { riderStageName, riderStagesFor, riderStepOf } from '../../utils/serviceStages';
+import { isQuickJobTicket, riderWorkstationText } from '../../utils/workshopBays';
 
 /** A missed drop-off stays on the dashboard this many days */
 const MISSED_NOTICE_DAYS = 14;
@@ -225,13 +227,15 @@ export default function OverviewTab({
     }
   };
 
-  const stages = RIDER_STAGES;
+  // Quick jobs (an hour or less, no lift) skip Inspection and Testing, so the rider sees 3 steps
+  const isQuickJob = Boolean(activeTicket && isQuickJobTicket(activeTicket));
+  const stages = riderStagesFor(isQuickJob);
 
   const inspectedStage = stages.find((s) => s.step === inspectedStageStep) || stages[0];
 
   // "What's next": the status, a short title, and one short line (details are in the cards below)
   // Shown only when there is something to tell (no card for "no booking": the menu has Book Service)
-  const whatsNext: { status: string; statusTone: string; title: string; detail: string } | null = (() => {
+  const whatsNext: { status: string; tone: 'action' | 'info'; title: string; detail: string } | null = (() => {
     if (activeTicket) {
       const day = formatDropoffDay(activeTicket.dropoff_date);
       const arrival = parseTicketNotes(activeTicket.notes).arrivalWindow;
@@ -240,21 +244,21 @@ export default function OverviewTab({
         case 'waiting':
           return {
             status: 'Waiting for approval',
-            statusTone: 'bg-slate-100 text-slate-700',
+            tone: 'info',
             title: when ? `Drop-off ${when.startsWith('today') ? '' : 'on '}${when}` : '',
             detail: "We'll email you once it's accepted.",
           };
         case 'booked':
           return {
             status: 'Accepted',
-            statusTone: 'bg-orange-100 text-orange-800',
+            tone: 'action',
             title: when ? `Bring it in ${when.startsWith('today') ? '' : 'on '}${when}` : 'Bring it in',
             detail: 'Show your ticket code at the counter.',
           };
         case 'ready':
           return {
             status: 'Ready for pickup',
-            statusTone: 'bg-orange-100 text-orange-800',
+            tone: 'action',
             title: 'Come pick it up',
             detail: 'Pay cash at the counter.',
           };
@@ -262,8 +266,8 @@ export default function OverviewTab({
           const stage = stages.find((st) => st.step === activeTicket.stage);
           return {
             status: 'In the shop',
-            statusTone: 'bg-orange-100 text-orange-800',
-            title: stage ? `${stage.name} · step ${stage.step} of 5` : '',
+            tone: 'action',
+            title: stage ? `${stage.name} · step ${riderStepOf(stage.step, isQuickJob).step} of ${stages.length}` : '',
             detail: "We'll tell you when it's ready.",
           };
         }
@@ -274,7 +278,7 @@ export default function OverviewTab({
       const left = primaryNextService.daysLeft ?? 0;
       return {
         status: overdue ? 'Check-up overdue' : 'Check-up soon',
-        statusTone: 'bg-orange-100 text-orange-800',
+        tone: 'action',
         title: primaryBike.model,
         detail: overdue
           ? `${Math.abs(left)} day${Math.abs(left) === 1 ? '' : 's'} late.`
@@ -296,23 +300,20 @@ export default function OverviewTab({
       {/* 1.2 What's next: status, short title, one short line. Phones: stacked; bigger screens: one line.
           Same height with or without the Cancel button, so switching bookings doesn't make it jump. */}
       {whatsNext && (
-        <div className={`${CARD} px-4 py-3.5 sm:px-5 sm:min-h-[4.5rem] flex flex-col sm:flex-row sm:items-center gap-3`}>
-          <div className="min-w-0 flex-1 flex flex-col items-start gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2.5">
-            <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap ${whatsNext.statusTone}`}>
-              {whatsNext.status}
-            </span>
-            {whatsNext.title && (
-              <span className="text-[15px] font-bold text-slate-900 leading-snug break-words">{whatsNext.title}</span>
-            )}
-            <span className="text-sm text-slate-500 leading-snug">{whatsNext.detail}</span>
-          </div>
-          {/* Cancel sits with the booking it cancels; only before work starts */}
-          {activeTicket && onRequestCancelTicket && (activeTicket.stage === 1 || isPending) && (
-            <button type="button" onClick={() => onRequestCancelTicket(activeTicket)} className={`${BTN_SECONDARY} self-start sm:self-auto`}>
-              Cancel booking
-            </button>
-          )}
-        </div>
+        <StatusStrip
+          status={whatsNext.status}
+          tone={whatsNext.tone}
+          title={whatsNext.title}
+          detail={whatsNext.detail}
+          actions={
+            // Cancel sits with the booking it cancels; only before work starts
+            activeTicket && onRequestCancelTicket && (activeTicket.stage === 1 || isPending) ? (
+              <button type="button" onClick={() => onRequestCancelTicket(activeTicket)} className={BTN_SECONDARY}>
+                Cancel booking
+              </button>
+            ) : undefined
+          }
+        />
       )}
 
       {/* 1.5 More than one booking: pick which one the cards below show */}
@@ -552,8 +553,8 @@ export default function OverviewTab({
               </div>
               {activeTicket && (
                 <div className="text-right min-w-0">
-                  <span className="text-white/85 text-xs block mb-0.5">Bay</span>
-                  <span className="text-base sm:text-lg font-bold truncate block">{activeTicket.assigned_bay || 'Not yet'}</span>
+                  <span className="text-white/85 text-xs block mb-0.5">Workstation</span>
+                  <span className="text-base sm:text-lg font-bold truncate block">{riderWorkstationText(activeTicket)}</span>
                 </div>
               )}
             </div>
@@ -609,7 +610,7 @@ export default function OverviewTab({
           {/* Interactive Milestone Pillars (Clickable!) */}
           <div className="pt-2 sm:pt-3">
             <div className="flex items-end justify-between gap-1.5 sm:gap-2.5 h-28 sm:h-36 px-0.5 sm:px-2 pb-2">
-              {stages.map((st) => {
+              {stages.map((st, i) => {
                 // Only a real job gets the orange "current stage" pillar
                 const isActivePillar = Boolean(activeTicket) && st.step === currentStage;
                 const isPassedPillar = activeTicket ? st.step < currentStage : false;
@@ -651,7 +652,7 @@ export default function OverviewTab({
                       <span className={`text-[10px] font-bold ${
                         isActivePillar || isPassedPillar ? 'text-white' : 'text-slate-400'
                       }`}>
-                        {isPassedPillar ? '✓' : st.step}
+                        {isPassedPillar ? '✓' : i + 1}
                       </span>
 
                       {/* Faint subtle pillar accent */}

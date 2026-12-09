@@ -5,7 +5,6 @@ import { acceptOnlineBooking, isAwaitingArrival, isPendingOnlineBooking } from '
 import { toast } from '../utils/toast';
 import { useNow } from '../hooks/useNow';
 import { InternalTicket, UserRole, InternalTab } from '../types/internal';
-import type { OperationalView } from './InternalQueueTab';
 import { 
   Plus, 
   ArrowUpRight, 
@@ -17,15 +16,16 @@ import {
   Users,
   Star
 } from '../../components/icons';
-import {
-  getDailyCapacityLimit
-} from '../../utils/workshopCapacity';
+import { bookedWorkOn, dayLimits, isSundayDate, useBookingCapacity } from '../../utils/workshopCapacity';
+import { getSharedServiceCatalog } from '../../utils/serviceCatalog';
 import NewWalkInTicketModal from '../modals/NewWalkInTicketModal';
 import CancelTicketModal from '../modals/CancelTicketModal';
 import PhoneRequestsCard from '../components/PhoneRequestsCard';
 import { normalizeBayNumber, occupiesBay } from '../utils/bays';
 import { useBayCount, bayList, bayDisplay } from '../../utils/workshopBays';
 import { stageName } from '../../utils/serviceStages';
+import { BTN_PRIMARY, BTN_SECONDARY } from '../../components/ui/buttonStyles';
+import StatusStrip from '../../components/ui/StatusStrip';
 
 // ============================================================================
 // TypeScript Interfaces (Strict Mode)
@@ -81,8 +81,6 @@ export interface WorkshopDashboardProps {
   loading?: boolean;
   onRefresh?: () => void;
   setActiveTab?: (tab: InternalTab) => void;
-  /** Opens the Queue on a specific view (e.g. pending online bookings) */
-  onOpenQueueView?: (view: OperationalView) => void;
   currentRole?: UserRole;
   currentUserName?: string;
 }
@@ -116,7 +114,6 @@ export function WorkshopDashboard({
   loading: _loading,
   onRefresh,
   setActiveTab,
-  onOpenQueueView,
   currentRole,
   currentUserName = 'Admin',
 }: WorkshopDashboardProps) {
@@ -132,15 +129,18 @@ export function WorkshopDashboard({
   const [updatingTicketId, setUpdatingTicketId] = useState<string | null>(null);
   const [declineTarget, setDeclineTarget] = useState<InternalTicket | null>(null);
 
-  // Daily booking capacity (6 slots, closed Sundays)
+  // Today's work time: how much of what the day can take online is booked (closed Sundays)
+  const bookingCapacity = useBookingCapacity();
   const todayDateStr = useMemo(() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }, []);
-
-  const todayCapacityLimit = useMemo(() => {
-    return getDailyCapacityLimit(todayDateStr);
-  }, [todayDateStr]);
+  const isClosedToday = isSundayDate(todayDateStr);
+  const todayWorkPct = useMemo(() => {
+    const limit = dayLimits(bookingCapacity, bayCount).work;
+    const booked = bookedWorkOn(tickets, todayDateStr, getSharedServiceCatalog()).work;
+    return limit > 0 ? Math.round((booked / limit) * 100) : 0;
+  }, [tickets, todayDateStr, bookingCapacity, bayCount]);
 
   // Dynamic Workshop Bay Maintenance Sync
   const [maintenanceBays, setMaintenanceBays] = useState<Record<string, boolean>>(() => {
@@ -205,21 +205,9 @@ export function WorkshopDashboard({
     );
   }, [tickets]);
 
-  // 2. Header Status Counters: In Queue & Scheduled Today
+  // 2. Header Status Counter: In Queue
   // Only motorcycles really at the shop (not bookings that haven't arrived, not missed ones)
   const inQueueCount = useMemo(() => activeFloorTickets.filter((t) => t.stage === 1).length, [activeFloorTickets]);
-
-  const scheduledTodayCount = useMemo(() => {
-    return tickets.filter(
-      (t) =>
-        !t.is_walk_in &&
-        isToday(t.dropoff_date || t.created_at) &&
-        t.status !== 'CANCELLED' &&
-        t.status !== 'CANCELLED_BY_ADMIN' &&
-        t.status !== 'MISSED' &&
-        t.status !== 'NO_SHOW'
-    ).length;
-  }, [tickets]);
 
   // 3. Bay status for the workshop's bays
   const bayStatusList: BayStatus[] = useMemo(() => {
@@ -328,6 +316,8 @@ export function WorkshopDashboard({
       .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
   }, [tickets]);
   const pendingRequestsCount = pendingRequests.length;
+  // Shown one at a time: the oldest first
+  const nextRequest = pendingRequests[0];
 
   const handleAcceptRequest = async (ticket: InternalTicket) => {
     setUpdatingTicketId(ticket.id);
@@ -500,7 +490,7 @@ export function WorkshopDashboard({
   return (
     <div className="space-y-5 pb-12">
       {/* 1. Greeting + quick status (same layout as the rider "Welcome back" header) */}
-      {/* Compact: the header bar above already names the page */}
+      {/* This greeting is the page's title (the console shows no "Dashboard" title above it) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-1.5 sm:px-1">
         <div className="min-w-0">
           <h2 className="font-display text-2xl sm:text-[1.75rem] font-extrabold text-slate-900 tracking-[-0.03em] leading-tight truncate">
@@ -511,7 +501,7 @@ export function WorkshopDashboard({
             <span className="text-slate-300">·</span>
             <button
               type="button"
-              onClick={() => handleNavigate('queue')}
+              onClick={() => handleNavigate('bays')}
               className="hover:text-slate-900 transition cursor-pointer"
               title="Motorcycles at Check-in, waiting for a workstation"
             >
@@ -522,16 +512,13 @@ export function WorkshopDashboard({
               type="button"
               onClick={() => handleNavigate('queue')}
               className="hover:text-slate-900 transition cursor-pointer"
-              title="Online bookings for today"
+              title={`Bookings and walk-ins for today. Online bookings stop at 100% (${bookingCapacity.mechanics} mechanics, ${bookingCapacity.workHours} hrs).`}
             >
-              {todayCapacityLimit === 0 ? (
+              {isClosedToday ? (
                 'Closed today'
               ) : (
                 <>
-                  <strong className="font-semibold text-slate-800">
-                    {scheduledTodayCount} of {todayCapacityLimit}
-                  </strong>{' '}
-                  booking slots taken today
+                  <strong className="font-semibold text-slate-800">{todayWorkPct}%</strong> of today&apos;s work time booked
                 </>
               )}
             </button>
@@ -548,72 +535,43 @@ export function WorkshopDashboard({
         </button>
       </div>
 
-      {/* Online booking requests: accept or decline right here */}
-      {pendingRequestsCount > 0 && (
-        <section className={`${card} p-4 sm:p-5 space-y-3 animate-in fade-in duration-200`}>
-          <div className="flex items-center gap-3 min-w-0">
-            {/* Same orange icon tile as the sidebar */}
-            <div className="w-11 h-11 rounded-[12px] bg-orange-500 text-white flex items-center justify-center shrink-0 shadow-sm shadow-orange-500/30">
-              <Clock className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="font-display font-bold text-base text-slate-900">
-                {pendingRequestsCount} new booking request{pendingRequestsCount > 1 ? 's' : ''}
-              </h3>
-              <p className="text-xs sm:text-sm text-slate-500">Accept or decline. Riders are waiting for your answer.</p>
-            </div>
-          </div>
-
-          <ul className="divide-y divide-slate-100 border-t border-slate-100">
-            {pendingRequests.slice(0, 3).map((t) => (
-              <li key={t.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-slate-900 flex flex-wrap items-center gap-x-2">
-                    {t.motorcycles?.model || 'Motorcycle'}
-                    <span className="font-mono text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600">
-                      {t.motorcycles?.plate_number || 'No plate'}
-                    </span>
-                  </p>
-                  <p className="text-xs sm:text-sm text-slate-500">
-                    {t.customer_name || 'Rider'} · {t.service_type}
-                    {t.dropoff_date
-                      ? ` · ${new Date(`${t.dropoff_date}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
-                      : ''}
-                  </p>
-                </div>
-                <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    disabled={updatingTicketId === t.id}
-                    onClick={() => setDeclineTarget(t)}
-                    className="px-4 py-2 rounded-full border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 text-slate-700 text-sm font-semibold transition cursor-pointer disabled:opacity-50"
-                  >
-                    Decline
-                  </button>
-                  <button
-                    type="button"
-                    disabled={updatingTicketId === t.id}
-                    onClick={() => handleAcceptRequest(t)}
-                    className={`px-4 py-2 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition cursor-pointer active:scale-95 disabled:opacity-50 ${orangeButtonShadow}`}
-                  >
-                    Accept
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-
-          {pendingRequestsCount > 3 && (
-            <button
-              type="button"
-              onClick={() => (onOpenQueueView ? onOpenQueueView('PENDING') : setActiveTab?.('queue'))}
-              className="text-sm font-semibold text-orange-600 hover:text-orange-700 flex items-center gap-1 cursor-pointer transition"
-            >
-              See all {pendingRequestsCount} in the Queue
-              <ArrowUpRight className="w-4 h-4" />
-            </button>
-          )}
-        </section>
+      {/* Online booking requests: a quick action, one at a time (oldest first), in a slim card like the rider's "What's next" */}
+      {nextRequest && (
+        <StatusStrip
+          status="Booking request"
+          title={`${nextRequest.service_type || 'Service'} · ${nextRequest.motorcycles?.model || 'Motorcycle'}`}
+          detail={[
+            nextRequest.customer_name || 'Rider',
+            nextRequest.dropoff_date &&
+              `drop-off ${new Date(`${nextRequest.dropoff_date}T00:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}`,
+          ]
+            .filter(Boolean)
+            .join(', ')}
+          actions={
+            <>
+              {/* Quick action, one at a time: once answered, the next request takes its place */}
+              {pendingRequestsCount > 1 && (
+                <span className="px-1 text-sm text-slate-400 tabular-nums whitespace-nowrap">1 of {pendingRequestsCount}</span>
+              )}
+              <button
+                type="button"
+                disabled={updatingTicketId === nextRequest.id}
+                onClick={() => setDeclineTarget(nextRequest)}
+                className={BTN_SECONDARY}
+              >
+                Decline
+              </button>
+              <button
+                type="button"
+                disabled={updatingTicketId === nextRequest.id}
+                onClick={() => handleAcceptRequest(nextRequest)}
+                className={BTN_PRIMARY}
+              >
+                Accept
+              </button>
+            </>
+          }
+        />
       )}
 
       {/* Owner: riders asking to change their mobile number (hidden when none) */}
@@ -661,7 +619,7 @@ export function WorkshopDashboard({
               value: kpis.readyForRelease,
               hint: 'Waiting for the owner',
               icon: KeyRound,
-              onClick: () => (onOpenQueueView ? onOpenQueueView('READY_RELEASE') : handleNavigate('queue')),
+              onClick: () => handleNavigate('bays'),
             },
             {
               label: 'Customer rating',
@@ -863,10 +821,10 @@ export function WorkshopDashboard({
             </div>
             <button
               type="button"
-              onClick={() => handleNavigate('queue')}
+              onClick={() => handleNavigate('bays')}
               className="text-sm font-semibold text-orange-600 hover:text-orange-700 flex items-center gap-1 cursor-pointer transition shrink-0"
             >
-              Open Queue
+              Open Workshop
               <ArrowUpRight className="w-4 h-4" />
             </button>
           </div>
@@ -952,7 +910,7 @@ export function WorkshopDashboard({
                 <Users className="w-6 h-6 text-slate-400 mx-auto" />
                 <p className="text-xs font-bold text-slate-700">No mechanic assigned yet</p>
                 <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
-                  Mechanics show up here once their name is set on a ticket in the Queue.
+                  Mechanics show up here once their name is set on a ticket.
                 </p>
               </div>
             ) : (
@@ -1026,7 +984,8 @@ export function WorkshopDashboard({
         onClose={() => setIsWalkInModalOpen(false)}
         onTicketCreated={() => {
           if (onRefresh) onRefresh();
-          handleNavigate('queue');
+          // A walk-in goes straight into the shop
+          handleNavigate('bays');
         }}
         currentStaffName={currentUserName}
       />

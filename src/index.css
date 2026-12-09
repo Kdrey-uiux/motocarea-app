@@ -435,6 +435,91 @@ html.dark:has(.loading-screen) body {
   gap: 2px;
 }
 
+/* Gate pass: a small ticket (80 mm wide), with a dashed edge to cut along on normal paper */
+.gate-pass {
+  width: 80mm;
+  box-sizing: border-box;
+  padding: 5mm 5mm 4mm;
+  border: 1px dashed #94a3b8;
+  font-family: 'Rethink Sans', Arial, sans-serif;
+  color: #0f172a;
+  font-size: 9pt;
+  line-height: 1.35;
+  background: #ffffff;
+}
+.gate-pass__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 3mm;
+  border-bottom: 1.5px solid #0f172a;
+}
+.gate-pass__logo {
+  display: block;
+  height: 26px;
+  width: auto;
+  color: #0f172a;
+}
+.gate-pass__title {
+  font-family: 'Bricolage Grotesque', Arial, sans-serif;
+  font-size: 12pt;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.gate-pass__bike {
+  padding: 3.5mm 0 3mm;
+  text-align: center;
+  border-bottom: 1px dashed #cbd5e1;
+}
+.gate-pass__plate {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 18pt;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.1;
+}
+.gate-pass__model {
+  margin-top: 1mm;
+  font-size: 10pt;
+  font-weight: 600;
+}
+.gate-pass__rows {
+  margin: 0;
+  padding: 2.5mm 0;
+  border-bottom: 1px dashed #cbd5e1;
+}
+.gate-pass__rows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0.6mm 0;
+}
+.gate-pass__rows dt {
+  color: #64748b;
+}
+.gate-pass__rows dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+}
+.gate-pass__mono {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+.gate-pass__note {
+  margin: 2.5mm 0 0;
+  font-size: 8.5pt;
+  font-weight: 600;
+  text-align: center;
+}
+.gate-pass__shop {
+  margin: 1mm 0 0;
+  font-size: 7.5pt;
+  color: #64748b;
+  text-align: center;
+}
+
 @media print {
   @page {
     size: portrait;

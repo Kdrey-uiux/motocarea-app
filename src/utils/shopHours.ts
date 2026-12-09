@@ -68,3 +68,34 @@ export function openMinutesBetween(startMs: number, endMs: number, hours: OpenHo
   }
   return Math.floor(total / 60000);
 }
+
+/**
+ * The moment `minutes` of open-hours work after `startMs` is done (nights and Sundays skipped).
+ * Starting before opening or after closing counts from the next opening.
+ */
+export function addOpenMinutes(startMs: number, minutes: number, hours: OpenHours = DEFAULT_OPEN_HOURS): number {
+  let left = Math.max(0, minutes) * 60000;
+  let cursor = startMs;
+  // A year of days is far more than any job; stops a bad input from looping forever
+  for (let guard = 0; guard < 400; guard++) {
+    const day = phDayStart(cursor);
+    const open = day + hours.openMinute * 60000;
+    const close = day + hours.closeMinute * 60000;
+    if (phWeekday(day) === SUNDAY || cursor >= close) {
+      cursor = day + DAY_MS + hours.openMinute * 60000;
+      continue;
+    }
+    if (cursor < open) cursor = open;
+    const room = close - cursor;
+    if (left <= room) return cursor + left;
+    left -= room;
+    cursor = day + DAY_MS + hours.openMinute * 60000;
+  }
+  return cursor;
+}
+
+/** Rounds a moment up to the next quarter hour (2:07 PM → 2:15 PM) */
+export function roundUpToQuarter(ms: number): number {
+  const quarter = 15 * 60000;
+  return Math.ceil(ms / quarter) * quarter;
+}

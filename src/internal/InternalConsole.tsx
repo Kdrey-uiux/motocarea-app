@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useSidebarCollapsed } from '../hooks/useSidebarCollapsed';
+import PageGlow from '../components/ui/PageGlow';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { db } from '../lib/supabase';
 import { 
@@ -12,7 +14,7 @@ import { getInternalSession, clearInternalSession } from './utils/internalAuth';
 
 import { canAccessTab } from './utils/permissions';
 import { normalizeBayNumber, occupiesBay } from './utils/bays';
-import { internalTabFromSlug, internalTabPath } from './utils/tabTitles';
+import { INTERNAL_TAB_INFO, internalTabFromSlug, internalTabPath } from './utils/tabTitles';
 import { fetchDatabaseStaffMembers } from './utils/databaseStaffManager';
 import { runMissedBookingScanInBackground } from '../utils/bookingLifecycle';
 import { parseTicketNotes } from '../utils/ticketNotesParser';
@@ -39,7 +41,7 @@ import { HardcopyRequest, fetchHardcopyRequests, HARDCOPY_BROADCAST_CHANNEL } fr
 // Tabs
 import { useActionCenterData } from './hooks/useActionCenterData';
 import InternalDashboardTab from './tabs/InternalDashboardTab';
-import InternalQueueTab, { type OperationalView } from './tabs/InternalQueueTab';
+import InternalQueueTab from './tabs/InternalQueueTab';
 import InternalBaysTab from './tabs/InternalBaysTab';
 import InternalStaffTab from './tabs/InternalStaffTab';
 import InternalAuditTab from './tabs/InternalAuditTab';
@@ -239,12 +241,10 @@ export default function InternalConsole() {
     if (urlTab !== activeTab) navigate(internalTabPath(activeTab), { replace: true });
   }, [urlTab, activeTab, navigate]);
   // One-shot focus targets used when the Dashboard deep-links into another tab
-  const [queueFocusView, setQueueFocusView] = useState<OperationalView | undefined>(undefined);
   const [messagesFocusUserId, setMessagesFocusUserId] = useState<string | undefined>(undefined);
 
   // Regular navigation (sidebar/header) always opens tabs in their default state
   const navigateToTab = useCallback((tab: InternalTab) => {
-    setQueueFocusView(undefined);
     setMessagesFocusUserId(undefined);
     setRequestedTab(tab);
   }, [setRequestedTab]);
@@ -256,6 +256,8 @@ export default function InternalConsole() {
   const showPageSkeleton = !ticketsLoaded && ['dashboard', 'queue', 'bays', 'history'].includes(activeTab);
   const [ticketsError, setTicketsError] = useState<string | null>(null);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  // Desktop sidebar open/closed to icons only, like the rider portal (remembered on this device)
+  const [isSidebarCollapsed, toggleSidebar] = useSidebarCollapsed('motocare_console_sidebar_collapsed');
   // Sign out from the sidebar or the account menu asks first
   const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
   const closeLogoutConfirm = useCallback(() => setIsLogoutConfirmOpen(false), []);
@@ -573,16 +575,8 @@ export default function InternalConsole() {
 
   return (
     <div className="theme-page isolate min-h-screen bg-page text-slate-800 font-sans antialiased selection:bg-orange-500 selection:text-white relative">
-      {/* Soft color fades so the gray background isn't flat (no shapes in the work console).
-          Dark mode uses its own violet haze instead (theme.css .theme-page) */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed -z-10 -top-40 -right-40 w-[42rem] h-[42rem] rounded-full bg-[radial-gradient(circle,rgba(249,115,22,0.10)_0%,rgba(249,115,22,0)_65%)] print:hidden dark:hidden"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed -z-10 -bottom-48 left-24 lg:left-[16rem] w-[40rem] h-[40rem] rounded-full bg-[radial-gradient(circle,rgba(251,191,36,0.10)_0%,rgba(251,191,36,0)_65%)] print:hidden dark:hidden"
-      />
+      {/* Soft blurred glows behind every tab, same as the rider portal */}
+      <PageGlow />
 
       {/* Slim Floating Left Dock (Fixed on Desktop) */}
       <InternalSidebar
@@ -596,32 +590,40 @@ export default function InternalConsole() {
         onLogout={() => setIsLogoutConfirmOpen(true)}
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
+        isCollapsed={isSidebarCollapsed}
+        onToggleCollapsed={toggleSidebar}
       />
 
       {/* Main Content Area (offset for the fixed desktop sidebar) */}
-      <div className="lg:pl-[17rem] flex flex-col min-h-screen">
-        {/* Floating Capsule Top Navbar */}
+      <div className={`${isSidebarCollapsed ? 'lg:pl-[5.5rem]' : 'lg:pl-[17rem]'} flex flex-col min-h-screen transition-[padding] duration-200`}>
+        {/* Top bar, same as the rider portal (phones: menu + logo; desktops: small toolbar on the right) */}
         <InternalHeader
-          loading={loading}
-          onRefresh={refreshTickets}
-          onLogout={() => setIsLogoutConfirmOpen(true)}
           onToggleMobileMenu={() => setIsMobileSidebarOpen(true)}
-          currentRole={currentRole}
-          currentUserName={currentUserName}
-          activeTab={activeTab}
           setActiveTab={navigateToTab}
           notifications={notifications}
           onMarkNotificationRead={handleMarkNotifRead}
           onClearNotifications={handleClearNotifs}
           pendingHardcopyCount={pendingHardcopyCount}
           onOpenHardcopyModal={openHardcopyCount > 0 ? () => setIsHardcopyOpen(true) : undefined}
-          themePreference={themePreference}
           isDarkTheme={isDarkTheme}
           onChangeTheme={setThemePreference}
+          isSidebarCollapsed={isSidebarCollapsed}
         />
 
         {/* Content View */}
-        <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 lg:px-8 pb-12">
+        <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 lg:px-8 lg:pt-24 pb-12">
+          {/* Page title, at the top of the page like the rider portal (the desktop toolbar floats above it).
+              The Dashboard has its own greeting instead, like the rider's "Welcome back". */}
+          {activeTab !== 'dashboard' && (
+          <div className="mb-4 sm:mb-6 px-1">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-[-0.03em] leading-tight">
+              {INTERNAL_TAB_INFO[activeTab].title}
+            </h1>
+            <p className="mt-1 text-sm text-slate-500">
+              {(currentRole !== 'admin' && INTERNAL_TAB_INFO[activeTab].staffSubtitle) || INTERNAL_TAB_INFO[activeTab].subtitle}
+            </p>
+          </div>
+          )}
           {ticketsError && (
             <div className="mb-4 p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 flex items-center justify-between gap-3 text-xs animate-in fade-in">
               <div className="flex items-center gap-2 min-w-0">
@@ -654,10 +656,6 @@ export default function InternalConsole() {
               loading={loading}
               onRefresh={refreshTickets}
               setActiveTab={navigateToTab}
-              onOpenQueueView={(view) => {
-                setQueueFocusView(view);
-                setRequestedTab('queue');
-              }}
               currentRole={currentRole}
               currentUserName={currentUserName}
             />
@@ -678,7 +676,6 @@ export default function InternalConsole() {
                 setRequestedTab('messages');
               }}
               staffList={staffList}
-              initialView={queueFocusView}
             />
           )}
 
@@ -686,8 +683,15 @@ export default function InternalConsole() {
             <InternalBaysTab
               tickets={tickets}
               onOpenDispatch={handleOpenDispatch}
+              onOpenStage5Billing={handleOpenStage5Billing}
+              onOpenJobOrderPrint={handleOpenJobOrderPrint}
+              onOpenChat={(userId) => {
+                setMessagesFocusUserId(userId);
+                setRequestedTab('messages');
+              }}
+              onRefresh={refreshTickets}
+              currentRole={currentRole}
               currentStaffName={currentUserName}
-              isOwner={currentRole === 'admin'}
             />
           )}
 
