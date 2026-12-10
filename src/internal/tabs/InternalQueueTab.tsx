@@ -24,6 +24,7 @@ import { QUICK_JOB_STAGES, SERVICE_STAGES, stageName } from '../../utils/service
 import { Search, Wrench, ChevronRight, Check, Plus, KeyRound, CheckCircle2, UserCheck, X, CalendarClock, Inbox } from '../../components/icons';
 import NewWalkInTicketModal from '../modals/NewWalkInTicketModal';
 import { parseTicketNotes } from '../../utils/ticketNotesParser';
+import { matchesTicketSearch } from '../../utils/ticketSearch';
 import { InternalStaffMember } from '../types/internal';
 import { toast } from '../utils/toast';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
@@ -273,18 +274,14 @@ export function InternalQueueTab({
   // Search across every section
   const matchesSearch = useCallback(
     (t: InternalTicket) => {
-      const q = searchQuery.toLowerCase().trim();
-      if (!q) return true;
-      return [
+      return matchesTicketSearch(searchQuery, [
         t.ticket_code,
         t.customer_name,
         t.customer_phone,
-        t.motorcycles?.model,
         t.motorcycles?.plate_number,
-        t.assigned_bay,
-        t.assigned_mechanic,
+        t.motorcycles?.model,
         t.service_type,
-      ].some((field) => (field || '').toLowerCase().includes(q));
+      ]);
     },
     [searchQuery]
   );
@@ -882,7 +879,8 @@ export function InternalQueueTab({
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Search ticket, customer, phone or plate"
+              placeholder="Search name, plate or ticket"
+              aria-label="Search by name, plate, ticket code, phone or motorcycle"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full bg-slate-50 focus:bg-white border border-slate-200 rounded-full pl-10 pr-9 py-2.5 text-sm text-slate-900 placeholder:not-italic placeholder:text-slate-400 focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 transition"

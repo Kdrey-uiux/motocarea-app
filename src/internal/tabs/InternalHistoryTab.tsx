@@ -4,6 +4,7 @@ import { lateCheckIn } from '../utils/ticketActions';
 import { parseTicketNotes, formatPhoneNumber } from '../../utils/ticketNotesParser';
 import { Printer, Search, X } from '../../components/icons';
 import { toast } from '../utils/toast';
+import { matchesTicketSearch } from '../../utils/ticketSearch';
 
 interface InternalHistoryTabProps {
   tickets: InternalTicket[];
@@ -85,11 +86,9 @@ export default function InternalHistoryTab({
   }, [closedTickets]);
 
   const shownTickets = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
     return closedTickets.filter((t) => {
       if (filter !== 'ALL' && historyKind(t) !== filter) return false;
-      if (!q) return true;
-      return [
+      return matchesTicketSearch(searchQuery, [
         t.ticket_code,
         t.customer_name,
         t.customer_phone,
@@ -97,7 +96,7 @@ export default function InternalHistoryTab({
         t.motorcycles?.plate_number,
         t.assigned_mechanic,
         t.service_type,
-      ].some((field) => (field || '').toLowerCase().includes(q));
+      ]);
     });
   }, [closedTickets, filter, searchQuery]);
 
@@ -186,8 +185,8 @@ export default function InternalHistoryTab({
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
-            placeholder="Search ticket, customer, phone or plate"
-            aria-label="Search history"
+            placeholder="Search name, plate or ticket"
+            aria-label="Search history by name, plate, ticket code, phone, motorcycle or mechanic"
             value={searchQuery}
             onChange={(e) => {
               setSearchQuery(e.target.value);
