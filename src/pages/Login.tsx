@@ -25,6 +25,7 @@ import TurnstileWidget, { type TurnstileHandle } from '../components/auth/Turnst
 import GoogleSignInButton from '../components/auth/GoogleSignInButton';
 import { phMobileDigits, validateFirstName, validateLastName } from '../utils/validators';
 import { TERMS_VERSION } from '../utils/riderProfile';
+import Checkbox from '../components/ui/Checkbox';
 
 type AuthMode = 'signin' | 'register' | 'forgot_password';
 
@@ -1129,8 +1130,7 @@ export default function Login() {
                       }
                     }}
                   >
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={agreedToTerms}
                       onChange={(e) => {
                         if (!hasReviewedTerms) {
@@ -1141,7 +1141,7 @@ export default function Login() {
                         }
                         setAgreedToTerms(e.target.checked);
                       }}
-                      className="mt-0.5 w-4 h-4 rounded border-slate-300 accent-orange-500 cursor-pointer"
+                      className="mt-0.5"
                     />
                     <span className="leading-relaxed">
                       I agree to the{' '}

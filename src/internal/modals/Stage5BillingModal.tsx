@@ -7,6 +7,7 @@ import { X, CheckCircle2, Printer, AlertTriangle, Loader2 } from '../../componen
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
 import { isPlaceholderMechanic } from '../../utils/workshopMechanics';
 import { bayDisplay } from '../../utils/workshopBays';
+import Checkbox from '../../components/ui/Checkbox';
 
 interface Stage5BillingModalProps {
   ticket: InternalTicket | null;
@@ -229,14 +230,12 @@ export default function Stage5BillingModal({
                         key={item.label}
                         className="flex items-center gap-3 px-3 py-2.5 rounded-2xl bg-slate-50 hover:bg-slate-100 text-sm text-slate-800 transition cursor-pointer"
                       >
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           checked={item.checked}
                           onChange={(e) => {
                             item.set(e.target.checked);
                             setErrorMsg(null);
                           }}
-                          className="w-[18px] h-[18px] shrink-0 accent-orange-500 cursor-pointer"
                         />
                         {item.label}
                       </label>

@@ -27,6 +27,7 @@ import {
 } from '../../components/icons';
 import { toast } from '../utils/toast';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
+import Checkbox from '../../components/ui/Checkbox';
 
 interface InternalServicesTabProps {
   currentRole?: UserRole;
@@ -491,20 +492,16 @@ export default function InternalServicesTab({
                     longer end.
                   </p>
                   <label className="mt-2 flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={formWorkstation}
                       onChange={(e) => setFormWorkstation(e.target.checked)}
-                      className="w-4 h-4 accent-orange-500"
                     />
                     Needs a workstation (lift)
                   </label>
                   <label className="mt-2 flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={formAutoAccept}
                       onChange={(e) => setFormAutoAccept(e.target.checked)}
-                      className="w-4 h-4 accent-orange-500"
                     />
                     Accept online bookings automatically
                   </label>
@@ -534,11 +531,9 @@ export default function InternalServicesTab({
                     />
                   </div>
                   <label className="mt-2 flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={formPriceFrom}
                       onChange={(e) => setFormPriceFrom(e.target.checked)}
-                      className="w-4 h-4 accent-orange-500"
                     />
                     Starts at this price (depends on the work)
                   </label>

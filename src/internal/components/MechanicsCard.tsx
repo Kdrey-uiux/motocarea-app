@@ -12,6 +12,7 @@ import { InternalTicket } from '../types/internal';
 import MechanicHistoryModal from '../modals/MechanicHistoryModal';
 import { recordAuditLog } from '../utils/databaseAuditLogger';
 import { broadcastTicketSync } from '../../lib/realtimeSync';
+import Checkbox from '../../components/ui/Checkbox';
 import {
   addMechanicsToRoster,
   cleanMechanicName,
@@ -135,12 +136,11 @@ function PhotoPanel({
 
       {photo && (
         <label htmlFor={consentId} className="flex items-start gap-2 text-sm text-slate-700 cursor-pointer">
-          <input
+          <Checkbox
             id={consentId}
-            type="checkbox"
             checked={consent}
             onChange={(e) => setConsent(e.target.checked)}
-            className="mt-0.5 w-4 h-4 accent-orange-500 cursor-pointer"
+            className="mt-0.5"
           />
           <span>{mechanic.name} agreed that riders can see this photo.</span>
         </label>

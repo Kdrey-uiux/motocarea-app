@@ -13,6 +13,7 @@ import { recordAuditLog } from '../utils/databaseAuditLogger';
 import { toast } from '../utils/toast';
 import { PrintPreviewModal } from '../../components/print/PrintTemplate';
 import { MechanicServiceRecordDocument } from '../../components/print/MotoCareDocuments';
+import Checkbox from '../../components/ui/Checkbox';
 
 interface MechanicHistoryModalProps {
   mechanic: WorkshopMechanic;
@@ -525,11 +526,9 @@ export default function MechanicHistoryModal({ mechanic, tickets, currentStaffNa
               ))}
             </select>
             <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer select-none">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={cameBackOnly}
                 onChange={(e) => setCameBackOnly(e.target.checked)}
-                className="w-4 h-4 accent-orange-500"
               />
               Came back only
             </label>

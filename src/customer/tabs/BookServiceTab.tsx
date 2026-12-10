@@ -71,6 +71,7 @@ import { newTicketCode } from '../../utils/ticketCode';
 import { MISSED_POLICY_TEXT } from '../../lib/missedPolicy';
 import { CARD } from '../ui';
 import { formatDayDate, formatFullDayDate, formatArrivalWindow } from '../../utils/dates';
+import { CheckboxMark } from '../../components/ui/Checkbox';
 
 export { SERVICE_CATEGORIES };
 export type { ServiceCategoryKey, ServiceCategoryOption };
@@ -1232,14 +1233,7 @@ export default function BookServiceTab({
                     }`}
                   >
                     <div className="flex items-start gap-3 h-full">
-                      <span
-                        className={`mt-0.5 w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 transition ${
-                          isSelected ? 'border-orange-500 bg-orange-500 text-white' : 'border-slate-300 bg-white'
-                        }`}
-                        aria-hidden="true"
-                      >
-                        {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                      </span>
+                      <CheckboxMark checked={isSelected} className="mt-0.5" />
                       <div className="min-w-0 flex-1 h-full flex flex-col">
                         <h3 className="font-semibold text-sm text-slate-900 leading-snug">{pkg.title}</h3>
                         {/* How long it usually takes, and how many jobs a package has */}

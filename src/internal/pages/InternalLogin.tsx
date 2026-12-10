@@ -17,6 +17,7 @@ import { useThemePreference, getLastConsoleScope } from '../../utils/theme';
 import { CAPTCHA_ENABLED } from '../../lib/captcha';
 import TurnstileWidget, { type TurnstileHandle } from '../../components/auth/TurnstileWidget';
 import MotoCareLogo from '../../components/brand/MotoCareLogo';
+import Checkbox from '../../components/ui/Checkbox';
 
 export default function InternalLogin() {
   const navigate = useNavigate();
@@ -179,11 +180,9 @@ export default function InternalLogin() {
           {/* Remember Workstation Checkbox */}
           <div className="flex items-center justify-between pt-1">
             <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-600 select-none">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={rememberMe}
                 onChange={(e) => setRememberMe(e.target.checked)}
-                className="rounded border-slate-300 text-orange-600 focus:ring-orange-500 h-3.5 w-3.5 cursor-pointer"
               />
               <span>Remember this workstation</span>
             </label>
