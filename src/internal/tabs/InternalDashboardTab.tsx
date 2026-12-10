@@ -501,7 +501,7 @@ export function WorkshopDashboard({
             <span className="text-slate-300">·</span>
             <button
               type="button"
-              onClick={() => handleNavigate('bays')}
+              onClick={() => handleNavigate('/internal/queue?view=inshop')}
               className="hover:text-slate-900 transition cursor-pointer"
               title="Motorcycles at Check-in, waiting for a workstation"
             >
@@ -605,7 +605,7 @@ export function WorkshopDashboard({
               value: kpis.activeBikesOnFloor,
               hint: 'Being inspected, repaired, or tested',
               icon: Bike,
-              onClick: () => handleNavigate('bays'),
+              onClick: () => handleNavigate('/internal/queue?view=inshop'),
             },
             {
               label: kpis.periodLabel || 'Completed today',
@@ -619,7 +619,7 @@ export function WorkshopDashboard({
               value: kpis.readyForRelease,
               hint: 'Waiting for the owner',
               icon: KeyRound,
-              onClick: () => handleNavigate('bays'),
+              onClick: () => handleNavigate('/internal/queue?view=ready'),
             },
             {
               label: 'Customer rating',
@@ -755,7 +755,7 @@ export function WorkshopDashboard({
                 <button
                   key={bay.id}
                   type="button"
-                  onClick={() => handleNavigate('bays')}
+                  onClick={() => handleNavigate('/internal/queue?view=inshop')}
                   title={
                     isMaintenance
                       ? `${bay.name}: under maintenance`
@@ -791,7 +791,7 @@ export function WorkshopDashboard({
 
           <button
             type="button"
-            onClick={() => handleNavigate('bays')}
+            onClick={() => handleNavigate('/internal/queue?view=inshop')}
             className="mt-auto w-full py-2.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition cursor-pointer flex items-center justify-center gap-1.5"
           >
             <Wrench className="w-4 h-4 text-orange-500" />
@@ -821,7 +821,7 @@ export function WorkshopDashboard({
             </div>
             <button
               type="button"
-              onClick={() => handleNavigate('bays')}
+              onClick={() => handleNavigate('/internal/queue?view=inshop')}
               className="text-sm font-semibold text-orange-600 hover:text-orange-700 flex items-center gap-1 cursor-pointer transition shrink-0"
             >
               Open Workshop
@@ -985,7 +985,7 @@ export function WorkshopDashboard({
         onTicketCreated={() => {
           if (onRefresh) onRefresh();
           // A walk-in goes straight into the shop
-          handleNavigate('bays');
+          handleNavigate('/internal/queue?view=inshop');
         }}
         currentStaffName={currentUserName}
       />

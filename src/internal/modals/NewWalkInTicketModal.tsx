@@ -291,7 +291,7 @@ export default function NewWalkInTicketModal({
       broadcastTicketSync({ ticket_code: ticketCode, action: 'walk_in_created' });
 
       const where = !placement
-        ? 'All workstations are taken, so it waits for one in the Workshop.'
+        ? 'All workstations are taken, so it waits for one (Queue › In the shop).'
         : `Put on ${placement.assigned_bay === QUICK_JOB_BAY ? 'the quick jobs' : bayDisplay(placement.assigned_bay)}.${placement.estimated_pickup ? ` Ready around ${placement.estimated_pickup}.` : ''}`;
       toast.success(`Walk-in #${ticketCode} created for ${cleanName}. ${where} Give the customer their ticket slip.`);
       resetForm();

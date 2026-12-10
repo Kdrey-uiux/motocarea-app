@@ -13,7 +13,6 @@ import {
 import { getInternalSession, clearInternalSession } from './utils/internalAuth';
 
 import { canAccessTab } from './utils/permissions';
-import { normalizeBayNumber, occupiesBay } from './utils/bays';
 import { INTERNAL_TAB_INFO, internalTabFromSlug, internalTabPath } from './utils/tabTitles';
 import { fetchDatabaseStaffMembers } from './utils/databaseStaffManager';
 import { runMissedBookingScanInBackground } from '../utils/bookingLifecycle';
@@ -42,7 +41,6 @@ import { HardcopyRequest, fetchHardcopyRequests, HARDCOPY_BROADCAST_CHANNEL } fr
 import { useActionCenterData } from './hooks/useActionCenterData';
 import InternalDashboardTab from './tabs/InternalDashboardTab';
 import InternalQueueTab from './tabs/InternalQueueTab';
-import InternalBaysTab from './tabs/InternalBaysTab';
 import InternalStaffTab from './tabs/InternalStaffTab';
 import InternalAuditTab from './tabs/InternalAuditTab';
 import InternalReportsTab from './tabs/InternalReportsTab';
@@ -234,11 +232,14 @@ export default function InternalConsole() {
   const requestedTab: InternalTab = urlTab ?? homeTab;
   const setRequestedTab = useCallback((tab: InternalTab) => navigate(internalTabPath(tab)), [navigate]);
   // Tab Guard: staff asking for an admin-only tab see the queue instead
-  const activeTab: InternalTab = canAccessTab(currentRole, requestedTab) ? requestedTab : 'queue';
+  // The old Workshop page (/internal/bays) is now Queue › In the shop
+  const activeTab: InternalTab =
+    requestedTab === 'bays' ? 'queue' : canAccessTab(currentRole, requestedTab) ? requestedTab : 'queue';
 
   // Bare /internal, unknown pages and blocked pages get the URL of the page actually shown
   useEffect(() => {
-    if (urlTab !== activeTab) navigate(internalTabPath(activeTab), { replace: true });
+    if (urlTab === 'bays') navigate(`${internalTabPath('queue')}?view=inshop`, { replace: true });
+    else if (urlTab !== activeTab) navigate(internalTabPath(activeTab), { replace: true });
   }, [urlTab, activeTab, navigate]);
   // One-shot focus targets used when the Dashboard deep-links into another tab
   const [messagesFocusUserId, setMessagesFocusUserId] = useState<string | undefined>(undefined);
@@ -507,16 +508,6 @@ export default function InternalConsole() {
   }, [tickets]);
 
 
-  const occupiedBaysCount = useMemo(() => {
-    const bays = new Set<number>();
-    tickets
-      .filter(occupiesBay)
-      .forEach((t) => {
-        const bayNum = normalizeBayNumber(t.assigned_bay);
-        if (bayNum) bays.add(bayNum);
-      });
-    return bays.size;
-  }, [tickets]);
 
   const pendingHardcopyCount = useMemo(() => {
     return hardcopyRequests.filter((r) => r.status === 'PENDING').length;
@@ -583,7 +574,6 @@ export default function InternalConsole() {
         activeTab={activeTab}
         setActiveTab={navigateToTab}
         queueCount={queueCount}
-        occupiedBaysCount={occupiedBaysCount}
         messagesCount={actionData.chatsToAnswer.length}
         pendingReviewsCount={actionData.pendingReviews.length}
         currentRole={currentRole}
@@ -679,21 +669,6 @@ export default function InternalConsole() {
             />
           )}
 
-          {!showPageSkeleton && activeTab === 'bays' && (
-            <InternalBaysTab
-              tickets={tickets}
-              onOpenDispatch={handleOpenDispatch}
-              onOpenStage5Billing={handleOpenStage5Billing}
-              onOpenJobOrderPrint={handleOpenJobOrderPrint}
-              onOpenChat={(userId) => {
-                setMessagesFocusUserId(userId);
-                setRequestedTab('messages');
-              }}
-              onRefresh={refreshTickets}
-              currentRole={currentRole}
-              currentStaffName={currentUserName}
-            />
-          )}
 
 
           {activeTab === 'staff' && canAccessTab(currentRole, 'staff') && (

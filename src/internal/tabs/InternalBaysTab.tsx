@@ -7,7 +7,7 @@ import { useTicketTools } from '../hooks/useTicketTools';
 import MoreMenu from '../components/MoreMenu';
 import StatusStrip from '../../components/ui/StatusStrip';
 import { BTN_PRIMARY } from '../../components/ui/buttonStyles';
-import { Wrench, Plus, X, ShieldAlert, ArrowRight, Clock, Pause, UserCheck, Power, Trash2, Loader2 } from '../../components/icons';
+import { Wrench, Plus, X, ShieldAlert, ArrowRight, Clock, Pause, UserCheck, Power, Trash2, Loader2, KeyRound } from '../../components/icons';
 import { toast } from '../utils/toast';
 import { normalizeBayNumber, occupiesBay } from '../utils/bays';
 import { SERVICE_STAGES, stageName } from '../../utils/serviceStages';
@@ -37,6 +37,8 @@ interface InternalBaysTabProps {
   onRefresh: () => void;
   currentRole: UserRole;
   currentStaffName?: string;
+  /** Part shown inside the Queue: the shop floor, or the motorcycles ready for pickup */
+  view?: 'floor' | 'ready';
 }
 
 // A motorcycle this long on a bay gets a darker time badge
@@ -55,6 +57,7 @@ export default function InternalBaysTab({
   onRefresh,
   currentRole,
   currentStaffName = 'Workshop Staff',
+  view = 'floor',
 }: InternalBaysTabProps) {
   // The owner can add and remove workstations
   const isOwner = currentRole === 'admin';
@@ -274,6 +277,7 @@ export default function InternalBaysTab({
   return (
     <div className="space-y-4">
       {/* 1. Slim summary: how full the floor is */}
+      {view === 'floor' && (
       <div className={`${CARD} px-5 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6`}>
         <div className="flex items-baseline gap-2 shrink-0">
           <span className="font-display text-3xl font-bold text-slate-900 tabular-nums">{occupiedLiftsCount}</span>
@@ -301,9 +305,10 @@ export default function InternalBaysTab({
           </button>
         )}
       </div>
+      )}
 
       {/* 2. Waiting for a bay (only when there are some) */}
-      {queueTickets.length > 0 && (
+      {view === 'floor' && queueTickets.length > 0 && (
         <section className="rounded-2xl sm:rounded-[1.75rem] border border-slate-200/70 bg-white card-elevated px-4 sm:px-5 py-4 flex flex-col lg:flex-row lg:items-center gap-3">
           <div className="flex items-center gap-3 shrink-0">
             <span className="w-10 h-10 rounded-[12px] bg-orange-500 text-white flex items-center justify-center shrink-0 shadow-sm shadow-orange-500/30">
@@ -345,7 +350,16 @@ export default function InternalBaysTab({
       )}
 
       {/* 3. Ready for pickup: done, waiting for the rider. Release gives the gate pass */}
-      {readyTickets.length > 0 && (
+      {view === 'ready' && readyTickets.length === 0 && (
+        <div className={`${CARD} px-6 py-12 text-center`}>
+          <div className="w-12 h-12 rounded-2xl bg-emerald-50 flex items-center justify-center mx-auto">
+            <KeyRound className="w-6 h-6 text-emerald-600" />
+          </div>
+          <h3 className="font-display text-base font-bold text-slate-900 mt-4">Nothing waiting for pickup</h3>
+          <p className="text-sm text-slate-500 mt-1">Motorcycles marked Ready show up here until you release them.</p>
+        </div>
+      )}
+      {view === 'ready' && readyTickets.length > 0 && (
         <div className="space-y-2">
           {readyTickets.map((t) => (
             <StatusStrip
@@ -367,7 +381,7 @@ export default function InternalBaysTab({
       )}
 
       {/* 4. Quick jobs (an hour or less, no lift): not on a workstation, so each one gets a slim card here */}
-      {quickJobs.length > 0 && (
+      {view === 'floor' && quickJobs.length > 0 && (
         <div className="space-y-2">
           {quickJobs.map((t) => (
             <StatusStrip
@@ -393,6 +407,7 @@ export default function InternalBaysTab({
       )}
 
       {/* 5. Floor plan: the bays as equal slots, like the real shop floor */}
+      {view === 'floor' && (
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 auto-rows-fr">
         {baysData.map((bay) => {
           const ticket = bay.status === 'OCCUPIED' ? bay.activeTicket : undefined;
@@ -592,6 +607,7 @@ export default function InternalBaysTab({
           );
         })}
       </div>
+      )}
 
       {tools.modals}
 

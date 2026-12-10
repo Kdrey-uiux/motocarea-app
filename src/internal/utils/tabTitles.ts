@@ -2,8 +2,8 @@ import { InternalTab } from '../types/internal';
 
 /** Page title + one-line description shown at the top of each console page (and the browser tab) */
 export const INTERNAL_TAB_INFO: Record<InternalTab, { title: string; subtitle: string; staffSubtitle?: string }> = {
-  queue: { title: 'Queue', subtitle: 'Booking requests, arrivals to check in, and upcoming appointments.' },
-  bays: { title: 'Workshop', subtitle: 'Every motorcycle inside the shop: waiting, on a workstation, quick jobs, and ready for pickup.' },
+  queue: { title: 'Queue', subtitle: 'Every booking and motorcycle in one place: to do, in the shop, ready for pickup, and upcoming.' },
+  bays: { title: 'Queue', subtitle: 'Every booking and motorcycle in one place: to do, in the shop, ready for pickup, and upcoming.' },
   messages: { title: 'Customer Messages', subtitle: 'Chat with customers about their bookings and repairs.' },
   reviews: { title: 'Customer Reviews', subtitle: 'Choose which reviews show on the website, and reply as MotoCare.' },
   history: { title: 'History', subtitle: 'Released motorcycles and closed bookings.' },

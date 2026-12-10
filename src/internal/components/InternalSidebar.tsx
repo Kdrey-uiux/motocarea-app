@@ -2,7 +2,6 @@ import {
   BarChart,
   LayoutGrid,
   Inbox,
-  Wrench,
   MessageSquare,
   Bike,
   Layers,
@@ -18,7 +17,6 @@ import {
 } from '../../components/icons';
 import { InternalTab, UserRole } from '../types/internal';
 import { canAccessTab } from '../utils/permissions';
-import { useBayCount } from '../../utils/workshopBays';
 import MotoCareLogo from '../../components/brand/MotoCareLogo';
 import { useLockBodyScroll } from '../../hooks/useLockBodyScroll';
 
@@ -26,7 +24,6 @@ interface InternalSidebarProps {
   activeTab: InternalTab;
   setActiveTab: (tab: InternalTab) => void;
   queueCount: number;
-  occupiedBaysCount: number;
   /** Conversations waiting for a reply from the shop */
   messagesCount: number;
   /** Reviews waiting for approval */
@@ -158,7 +155,6 @@ export default function InternalSidebar({
   activeTab,
   setActiveTab,
   queueCount,
-  occupiedBaysCount,
   messagesCount,
   pendingReviewsCount = 0,
   currentRole,
@@ -168,7 +164,6 @@ export default function InternalSidebar({
   isCollapsed,
   onToggleCollapsed,
 }: InternalSidebarProps) {
-  const bayCount = useBayCount();
   // The page behind the phone drawer stays still
   useLockBodyScroll(isMobileOpen);
   // Badges only for things that need attention (or quick capacity info)
@@ -184,13 +179,6 @@ export default function InternalSidebar({
           icon: Inbox,
           badge: queueCount > 0 ? queueCount : undefined,
           badgeTone: 'alert',
-        },
-        {
-          id: 'bays',
-          label: 'Workshop',
-          icon: Wrench,
-          badge: `${occupiedBaysCount}/${bayCount}`,
-          badgeTone: 'info',
         },
         {
           id: 'messages',
