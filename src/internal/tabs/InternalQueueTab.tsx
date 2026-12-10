@@ -129,7 +129,7 @@ export function InternalQueueTab({
     (tab: QueueTab) => setSearchParams(tab === 'todo' ? {} : { view: tab }, { replace: true }),
     [setSearchParams]
   );
-  // Filters inside To do and Upcoming
+  // Filters inside Needs action and Upcoming
   const [todoFilter, setTodoFilter] = useState<TodoFilter>('all');
   const [upcomingFilter, setUpcomingFilter] = useState<UpcomingFilter>('all');
 
@@ -868,7 +868,7 @@ export function InternalQueueTab({
     [tickets]
   );
 
-  // To do filter: all, or one kind of work
+  // Needs action filter: all, or one kind of work
   const todoOptions: { id: TodoFilter; label: string; list: InternalTicket[] }[] = [
     { id: 'all', label: 'All', list: sections.needsAction },
     { id: 'pending', label: 'New requests', list: sections.pending },
@@ -908,7 +908,7 @@ export function InternalQueueTab({
     count: number;
     tone: 'orange' | 'green';
   }[] = [
-    { id: 'todo', label: 'To do', fullLabel: 'To do', icon: Inbox, count: sections.needsAction.length, tone: 'orange' },
+    { id: 'todo', label: 'Needs action', fullLabel: 'Needs action', icon: Inbox, count: sections.needsAction.length, tone: 'orange' },
     { id: 'inshop', label: 'In the shop', fullLabel: 'In the shop', icon: Wrench, count: inShopCount, tone: 'orange' },
     { id: 'ready', label: 'Ready', fullLabel: 'Ready for pickup', icon: KeyRound, count: readyCount, tone: 'green' },
     { id: 'upcoming', label: 'Upcoming', fullLabel: 'Upcoming', icon: CalendarClock, count: sections.upcoming.length, tone: 'orange' },
@@ -927,7 +927,7 @@ export function InternalQueueTab({
           choose: (id: string) => setUpcomingFilter(id as UpcomingFilter),
         }
       : {
-          title: 'To do',
+          title: 'Needs action',
           hint:
             [
               sections.pending.length > 0 && `${sections.pending.length} to accept or decline`,
@@ -935,7 +935,7 @@ export function InternalQueueTab({
               sections.missedToday.length > 0 && `${sections.missedToday.length} missed today`,
             ]
               .filter(Boolean)
-              .join(' · ') || 'Nothing to do right now',
+              .join(' · ') || 'No bookings need action right now',
           emptyTitle: 'All caught up',
           emptyHint: 'New booking requests and riders arriving today show up here.',
           options: todoOptions,
@@ -1012,7 +1012,7 @@ export function InternalQueueTab({
                     }`}
                   >
                     {tab.count}
-                    {/* To do waiting while you look at another list: a small pulse so it isn't missed */}
+                    {/* Needs action waiting while you look at another list: a small pulse so it isn't missed */}
                     {tab.id === 'todo' && hasItems && !isActive && (
                       <span className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5" aria-hidden="true">
                         <span className="absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75 motion-safe:animate-ping" />
