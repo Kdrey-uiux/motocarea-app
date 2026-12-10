@@ -23,6 +23,7 @@ import {
 import { readBookingDraft, saveBookingDraft, clearBookingDraft, cleanBookingDraft } from '../../utils/bookingDraft';
 import { BTN_PRIMARY, BTN_SECONDARY, BTN_SECONDARY_SM } from '../../components/ui/buttonStyles';
 import BookingRulesModal from '../modals/BookingRulesModal';
+import { reportGuide, onBookStepRequest } from '../../lib/guideSignals';
 import { TabType } from '../../types/dashboard';
 import { dayStatus, isSundayDate, DayWork } from '../../utils/workshopCapacity';
 import { getBayCount } from '../../utils/workshopBays';
@@ -274,6 +275,20 @@ export default function BookServiceTab({
       otherRequest,
     });
   }, [userId, activeReschedule, currentStep, bikeMode, selectedBikeId, newBikeModel, newBikePlate, newBikeYear, pickedServices, dropoffDate, selectedTimeWindow, notes, otherRequest]);
+
+  // Tell the guide what is done here, so it moves on by itself (lib/guideSignals.ts)
+  const pickedCount = pickedServices.length + (otherRequest.trim() ? 1 : 0);
+  useEffect(() => {
+    reportGuide({ bookStep: currentStep, services: pickedCount, date: dropoffDate, booked: false });
+  }, [currentStep, pickedCount, dropoffDate]);
+  // The guide's Back button can bring the form back to an earlier step
+  useEffect(
+    () =>
+      onBookStepRequest((step) => {
+        if (step >= 1 && step <= 3) setCurrentStep(step as 1 | 2 | 3);
+      }),
+    []
+  );
 
   // Guards against a double tap on Confirm sending two bookings
   const submittingRef = useRef(false);
@@ -640,20 +655,13 @@ export default function BookServiceTab({
     });
   };
 
-  // Each popup gets a new number so the same message shows again when tapped again
-  const toastSeq = useRef(0);
-  /** Popup about exactly what stopped the rider (its own title, then what to do) */
-  const showMissing = (found: { title: string; msg: string }) => {
-    toastSeq.current += 1;
-    setToast({ key: toastSeq.current, tone: 'problem', title: found.title, message: found.msg });
-  };
 
   const handleNextStep = () => {
     setErrorMsg(null);
     const found = stepProblem();
     if (found) {
       setShowProblems(true);
-      showMissing(found);
+      setToast(null); // the field itself shows what is missing (red outline and message)
       goToProblem(found.field);
       return;
     }
@@ -674,7 +682,7 @@ export default function BookServiceTab({
       if (found) {
         if (s !== currentStep) setCurrentStep(s);
         setShowProblems(true);
-        showMissing(found);
+        setToast(null); // the field itself shows what is missing (red outline and message)
         goToProblem(found.field);
         return;
       }
@@ -852,6 +860,7 @@ export default function BookServiceTab({
       broadcastTicketSync({ action: 'NEW_BOOKING', ticket_code: randomCode });
 
       // Sent: the draft must not come back after a refresh
+      reportGuide({ booked: true });
       finishDraft();
       setNewBikeModel('');
       setNewBikePlate('');
@@ -981,9 +990,10 @@ export default function BookServiceTab({
       {/* ========================================================================= */}
       {currentStep === 1 && (
         <div className="space-y-4">
-          <div className={`${CARD} p-4 sm:p-7 space-y-4 sm:space-y-6`}>
+          <div id="book-bike" className={`${CARD} p-4 sm:p-7 space-y-4 sm:space-y-6`}>
             <StepTitle
               title="Your motorcycle"
+              required
               subtitle="Pick the motorcycle you'll bring in."
               aside={
                 motorcycles.length > 0 && (
@@ -1013,6 +1023,7 @@ export default function BookServiceTab({
                 )
               }
             />
+            {problem?.field === 'bike' && <MissingNote problem={problem} />}
 
             {/* Motorcycle Selector */}
             {bikeMode === 'existing' && motorcycles.length > 0 ? (
@@ -1075,10 +1086,7 @@ export default function BookServiceTab({
                     setNewBikeYear(next.year);
                   }}
                   idPrefix="book-bike"
-                  errors={{
-                    model: problem?.field === 'bike-model' ? 'Type your motorcycle model' : undefined,
-                    plate: problem?.field === 'bike-plate' ? 'Add your plate number (or TEMP)' : undefined,
-                  }}
+                  showMissing={showProblems}
                 />
               </div>
             )}
@@ -1137,6 +1145,7 @@ export default function BookServiceTab({
           >
             <StepTitle
               title="Choose a service"
+              required
               subtitle={
                 <>
                   Pick one or more. Not sure what&apos;s wrong? Pick{' '}
@@ -1144,6 +1153,7 @@ export default function BookServiceTab({
                 </>
               }
             />
+            {(problem?.field === 'service' || problem?.field === 'other') && <MissingNote problem={problem} />}
 
             {/* Search: finds services by name, and by the jobs a package includes */}
             <div className="relative">
@@ -1376,6 +1386,7 @@ export default function BookServiceTab({
               }
             >
               <button
+                id="book-next-1"
                 type="button"
                 onClick={handleNextStep}
                 className={PRIMARY_BTN}
@@ -1393,9 +1404,10 @@ export default function BookServiceTab({
       {/* ========================================================================= */}
       {currentStep === 2 && (
         <div className="space-y-4">
-          <div className={`${CARD} p-4 sm:p-7 space-y-4 sm:space-y-6`}>
+          <div id="book-step-2" className={`${CARD} p-4 sm:p-7 space-y-4 sm:space-y-6`}>
             <StepTitle
               title="Pick a drop-off day and time"
+              required
               subtitle="Choose a day on the calendar, then the time you will arrive."
               aside={
                 dropoffDate && (
@@ -1421,6 +1433,7 @@ export default function BookServiceTab({
                 )
               }
             />
+            {(problem?.field === 'date' || problem?.field === 'window') && <MissingNote problem={problem} />}
 
             {/* Calendar */}
             <div
@@ -1567,7 +1580,8 @@ export default function BookServiceTab({
               }`}
             >
               <h3 className="text-sm font-bold text-slate-900">
-                {dropoffDate ? `Arrival time on ${formatDayDate(dropoffDate)}` : 'Arrival time'}
+                {dropoffDate ? `Arrival time on ${formatDayDate(dropoffDate)}` : 'Arrival time'}{' '}
+                <span className="text-rose-500">*</span>
                 {!dropoffDate && <span className="ml-2 text-xs font-normal text-slate-500">Pick a day first.</span>}
               </h3>
 
@@ -1623,7 +1637,7 @@ export default function BookServiceTab({
             </div>
 
             <StepActions onBack={() => goBack(1)}>
-              <button type="button" onClick={handleNextStep} className={PRIMARY_BTN}>
+              <button id="book-next-2" type="button" onClick={handleNextStep} className={PRIMARY_BTN}>
                 <span>Next<span className="hidden min-[400px]:inline">: check booking</span></span>
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -1641,7 +1655,7 @@ export default function BookServiceTab({
             <StepTitle title="Check your booking" subtitle="Make sure everything is right before you confirm." />
 
             {/* One summary list; "Change" jumps back to that step */}
-            <dl className="rounded-2xl border border-slate-200 divide-y divide-slate-100 text-sm">
+            <dl id="book-summary" className="rounded-2xl border border-slate-200 divide-y divide-slate-100 text-sm">
               {[
                 {
                   label: 'Service',
@@ -1739,6 +1753,7 @@ export default function BookServiceTab({
 
             <StepActions onBack={() => goBack(2)}>
               <button
+                id="book-confirm"
                 type="button"
                 disabled={loading}
                 onClick={() => handleSubmit()}
@@ -1772,15 +1787,45 @@ const PRIMARY_BTN =
   'shrink-0 h-11 px-5 sm:px-6 bg-orange-500 hover:bg-orange-600 text-white font-semibold text-sm whitespace-nowrap rounded-full flex items-center justify-center gap-1.5 shadow-md shadow-orange-500/25 transition active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
 
 /** Heading of each step's card, with an optional item on the right */
-function StepTitle({ title, subtitle, aside }: { title: string; subtitle?: ReactNode; aside?: ReactNode }) {
+function StepTitle({
+  title,
+  subtitle,
+  aside,
+  required = false,
+}: {
+  title: string;
+  subtitle?: ReactNode;
+  aside?: ReactNode;
+  /** Red * : this part must be filled in */
+  required?: boolean;
+}) {
   return (
     <div className="flex items-start sm:items-center justify-between pb-3 sm:pb-4 border-b border-slate-100 gap-3">
       <div className="min-w-0">
-        <h2 className="text-[17px] sm:text-xl font-bold text-slate-900 tracking-[-0.02em] leading-snug">{title}</h2>
+        <h2 className="text-[17px] sm:text-xl font-bold text-slate-900 tracking-[-0.02em] leading-snug">
+          {title}
+          {required && (
+            <span className="text-rose-500" aria-label="required">
+              {' '}*
+            </span>
+          )}
+        </h2>
         {subtitle && <p className="text-[13px] sm:text-sm text-slate-500 mt-0.5 sm:mt-1">{subtitle}</p>}
       </div>
       {aside}
     </div>
+  );
+}
+
+/** Red line under a section title: what is missing there and what to do */
+function MissingNote({ problem }: { problem: { title: string; msg: string } }) {
+  return (
+    <p role="alert" className="flex items-start gap-1.5 text-sm font-medium text-rose-600">
+      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+      <span>
+        {problem.title}. {problem.msg}
+      </span>
+    </p>
   );
 }
 

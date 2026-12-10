@@ -13,10 +13,13 @@ interface MotorcycleModalProps {
   motorcycles: Motorcycle[];
   /** Motorcycle to edit; leave out to add a new one */
   editing?: Motorcycle | null;
-  /** First visit after sign-up: friendlier wording and a "Skip for now" button */
-  welcome?: boolean;
+  /**
+   * The rider has no motorcycle yet: one is needed before booking, so the popup can't be
+   * closed or skipped. Sign out is the only other way out.
+   */
+  required?: boolean;
   onClose: () => void;
-  onSkip?: () => void;
+  onSignOut?: () => void;
   onSaved: (bike: Motorcycle | null) => void;
 }
 
@@ -28,7 +31,7 @@ export default function MotorcycleModal(props: MotorcycleModalProps) {
   return createPortal(<MotorcycleModalBody {...props} key={props.editing?.id ?? 'new'} />, document.body);
 }
 
-function MotorcycleModalBody({ userId, motorcycles, editing, welcome, onClose, onSkip, onSaved }: MotorcycleModalProps) {
+function MotorcycleModalBody({ userId, motorcycles, editing, required, onClose, onSignOut, onSaved }: MotorcycleModalProps) {
   const [value, setValue] = useState<MotorcycleInput>({
     model: editing?.model ?? '',
     plate: editing?.plate_number ?? '',
@@ -36,9 +39,17 @@ function MotorcycleModalBody({ userId, motorcycles, editing, welcome, onClose, o
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showMissing, setShowMissing] = useState(false);
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Required fields first: mark every missing one red, put the cursor in the first, save nothing
+    const missing = !value.model.trim() ? 'bike-modal-model' : !value.plate.trim() ? 'bike-modal-plate' : null;
+    if (missing) {
+      setShowMissing(true);
+      document.getElementById(missing)?.focus();
+      return;
+    }
     setSaving(true);
     setError(null);
     if (editing) {
@@ -54,19 +65,21 @@ function MotorcycleModalBody({ userId, motorcycles, editing, welcome, onClose, o
     }
   };
 
-  const title = editing ? 'Edit motorcycle' : welcome ? 'What do you ride?' : 'Add a motorcycle';
+  const title = editing ? 'Edit motorcycle' : required ? 'Add your motorcycle' : 'Add a motorcycle';
   const subtitle = editing
     ? 'Fix the model, plate or year.'
-    : welcome
-    ? 'Add your motorcycle now so booking a service only takes a few taps.'
+    : required
+    ? 'You need one to book a service. You only do this once.'
     : 'It will be saved to your account for your next booking.';
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="bike-modal-title">
+    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="bike-modal-title">
       <ScrollLock />
       <form
+        id="tour-bike-form"
         onSubmit={save}
-        className="bg-white border border-slate-200/90 rounded-[2rem] max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-xl animate-in fade-in zoom-in-95 duration-200"
+        noValidate
+        className="modal-surface bg-white border border-slate-200/90 rounded-3xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-xl animate-in fade-in zoom-in-95 duration-200"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -75,7 +88,7 @@ function MotorcycleModalBody({ userId, motorcycles, editing, welcome, onClose, o
             </h3>
             <p className="text-sm text-slate-500 mt-0.5">{subtitle}</p>
           </div>
-          {!welcome && (
+          {!required && (
             <button
               type="button"
               onClick={onClose}
@@ -88,7 +101,7 @@ function MotorcycleModalBody({ userId, motorcycles, editing, welcome, onClose, o
           )}
         </div>
 
-        <MotorcycleFields value={value} onChange={setValue} idPrefix="bike-modal" />
+        <MotorcycleFields value={value} onChange={setValue} idPrefix="bike-modal" showMissing={showMissing} />
 
         {error && (
           <p role="alert" className="flex items-start gap-2 text-sm text-rose-700">
@@ -97,26 +110,25 @@ function MotorcycleModalBody({ userId, motorcycles, editing, welcome, onClose, o
           </p>
         )}
 
-        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
-          {welcome && onSkip && (
-            <button
-              type="button"
-              onClick={onSkip}
-              disabled={saving}
-              className="h-10 px-5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition cursor-pointer disabled:opacity-50"
-            >
-              Skip for now
-            </button>
-          )}
+        <div className="pt-1">
           <button
             type="submit"
             disabled={saving}
-            className="h-10 px-6 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2"
+            className="w-full h-10 px-6 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2"
           >
             {saving && <Loader2 className="w-4 h-4 animate-spin" />}
             {editing ? 'Save changes' : 'Save motorcycle'}
           </button>
         </div>
+
+        {required && onSignOut && (
+          <p className="text-center text-xs text-slate-500">
+            Not now?{' '}
+            <button type="button" onClick={onSignOut} className="font-semibold text-slate-700 hover:text-slate-900 underline underline-offset-2 cursor-pointer">
+              Sign out
+            </button>
+          </p>
+        )}
       </form>
     </div>
   );

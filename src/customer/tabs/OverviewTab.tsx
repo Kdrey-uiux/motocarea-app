@@ -294,7 +294,8 @@ export default function OverviewTab({
     <div className="space-y-6 pb-8">
       {/* 1. Greeting: one line on most phones; grows smoothly with the screen; long names wrap */}
       <h2 className="px-1 pt-1 sm:pt-2 text-[clamp(1.5rem,5.5vw,2.5rem)] font-extrabold text-slate-900 tracking-[-0.03em] leading-tight break-words">
-        Welcome back, <span className="text-orange-500">{userProfile?.full_name?.trim().split(/\s+/)[0] || 'Rider'}</span>
+        {/* New riders (nothing booked yet) get a plain welcome, not "welcome back" */}
+        {activeTickets.length === 0 && serviceHistory.length === 0 ? 'Welcome' : 'Welcome back'}, <span className="text-orange-500">{userProfile?.full_name?.trim().split(/\s+/)[0] || 'Rider'}</span>
       </h2>
 
       {/* 1.2 What's next: status, short title, one short line. Phones: stacked; bigger screens: one line.

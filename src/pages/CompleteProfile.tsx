@@ -18,6 +18,8 @@ import LegalTermsModal from '../components/legal/LegalTermsModal';
 import {
   validateFirstName,
   validateLastName,
+  toNameInput,
+  tidyName,
   validatePHMobile,
   phMobileDigits,
   toPHMobileInput,
@@ -170,7 +172,7 @@ export default function CompleteProfile() {
     if (!userId) return;
 
     setSaving(true);
-    const fullName = `${firstName.trim().replace(/\s+/g, ' ')} ${lastName.trim().replace(/\s+/g, ' ')}`;
+    const fullName = `${tidyName(firstName)} ${tidyName(lastName)}`;
     const canonicalPhone = `+63${phone}`; // same format as the normal sign-up
     try {
       const { error } = await supabase.from('profiles').upsert(
@@ -342,7 +344,7 @@ export default function CompleteProfile() {
             <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-4 min-[420px]:gap-3">
               <div className="min-w-0">
                 <label htmlFor="cp-first" className={labelClass}>
-                  First name <span className="text-orange-500">*</span>
+                  First name <span className="text-rose-500">*</span>
                 </label>
                 <input
                   id="cp-first"
@@ -350,8 +352,11 @@ export default function CompleteProfile() {
                   autoComplete="given-name"
                   maxLength={40}
                   value={firstName}
-                  onChange={(e) => setFirstName(e.target.value)}
-                  onBlur={() => setTouched((t) => ({ ...t, first: true }))}
+                  onChange={(e) => setFirstName(toNameInput(e.target.value))}
+                  onBlur={() => {
+                    setFirstName(tidyName(firstName));
+                    setTouched((t) => ({ ...t, first: true }));
+                  }}
                   aria-invalid={Boolean(firstError)}
                   aria-describedby={firstError ? 'cp-first-error' : undefined}
                   placeholder="Juan"
@@ -361,7 +366,7 @@ export default function CompleteProfile() {
               </div>
               <div className="min-w-0">
                 <label htmlFor="cp-last" className={labelClass}>
-                  Last name <span className="text-orange-500">*</span>
+                  Last name <span className="text-rose-500">*</span>
                 </label>
                 <input
                   id="cp-last"
@@ -369,8 +374,11 @@ export default function CompleteProfile() {
                   autoComplete="family-name"
                   maxLength={40}
                   value={lastName}
-                  onChange={(e) => setLastName(e.target.value)}
-                  onBlur={() => setTouched((t) => ({ ...t, last: true }))}
+                  onChange={(e) => setLastName(toNameInput(e.target.value))}
+                  onBlur={() => {
+                    setLastName(tidyName(lastName));
+                    setTouched((t) => ({ ...t, last: true }));
+                  }}
                   aria-invalid={Boolean(lastError)}
                   aria-describedby={lastError ? 'cp-last-error' : undefined}
                   placeholder="Dela Cruz"
@@ -383,7 +391,7 @@ export default function CompleteProfile() {
             {/* Mobile: fixed +63, 10 digits after it (same as the normal sign-up) */}
             <div>
               <label htmlFor="cp-phone" className={labelClass}>
-                Mobile number <span className="text-orange-500">*</span>
+                Mobile number <span className="text-rose-500">*</span>
               </label>
               <div className="relative">
                 <span className="absolute left-1.5 inset-y-1.5 flex items-center gap-1.5 px-3 rounded-xl bg-white border border-slate-200/80 text-sm font-semibold text-slate-700 pointer-events-none select-none">

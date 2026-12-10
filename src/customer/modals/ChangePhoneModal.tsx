@@ -107,7 +107,7 @@ export default function ChangePhoneModal({ isOpen, onClose, userId, currentPhone
 
           <div>
             <label htmlFor="cpm-phone" className="block text-sm font-semibold text-slate-700 mb-1.5">
-              New mobile number <span className="text-orange-500">*</span>
+              New mobile number <span className="text-rose-500">*</span>
             </label>
             <div className="relative">
               <span className="absolute left-1.5 inset-y-1.5 flex items-center px-3 rounded-xl bg-white border border-slate-200/80 text-sm font-semibold text-slate-700 pointer-events-none select-none">
@@ -139,7 +139,7 @@ export default function ChangePhoneModal({ isOpen, onClose, userId, currentPhone
 
           <div>
             <label htmlFor="cpm-reason" className="block text-sm font-semibold text-slate-700 mb-1.5">
-              Reason <span className="text-orange-500">*</span>
+              Reason <span className="text-rose-500">*</span>
             </label>
             <textarea
               id="cpm-reason"

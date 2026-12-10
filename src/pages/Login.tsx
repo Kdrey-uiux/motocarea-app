@@ -6,15 +6,12 @@ import {
   LogIn,
   UserPlus,
   AlertCircle,
-  CheckCircle2,
   Loader2,
   Mail,
   Eye,
   EyeOff,
   ArrowLeft,
-  KeyRound,
   Check,
-  X,
   RefreshCw
 } from 'lucide-react';
 import { motion } from 'motion/react';
@@ -23,7 +20,9 @@ import MotoCareLogo from '../components/brand/MotoCareLogo';
 import { CAPTCHA_ENABLED, getCaptchaToken } from '../lib/captcha';
 import TurnstileWidget, { type TurnstileHandle } from '../components/auth/TurnstileWidget';
 import GoogleSignInButton from '../components/auth/GoogleSignInButton';
-import { phMobileDigits, validateFirstName, validateLastName } from '../utils/validators';
+import PasswordHint from '../components/auth/PasswordHint';
+import FieldNote from '../components/ui/FieldNote';
+import { passwordChecks, phMobileDigits, validateFirstName, validateLastName, toNameInput, tidyName } from '../utils/validators';
 import { TERMS_VERSION } from '../utils/riderProfile';
 
 type AuthMode = 'signin' | 'register' | 'forgot_password';
@@ -37,11 +36,28 @@ const getAuthRedirectUrl = (path: string = '/login?verified=true') => {
 const AUTH_TIMEOUT_MS = 25000;
 
 /** A failed Google sign-in comes back as ?error_description=... (or in the #hash) */
-function readOAuthError(): string | null {
+/** Supabase sends errors back in the URL (?error_description=... or #error_description=...) */
+function readUrlAuthError(): { description: string; code: string | null } | null {
   const params = new URLSearchParams(window.location.search);
   const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
   const description = params.get('error_description') || hashParams.get('error_description');
-  return description ? `Google sign-in failed: ${description.replace(/\+/g, ' ')}` : null;
+  if (!description) return null;
+  return { description: description.replace(/\+/g, ' '), code: params.get('error_code') || hashParams.get('error_code') };
+}
+
+/**
+ * The message for an error that came back in the URL. Only a Google sign-in (?oauth=google)
+ * is called a Google error; an old or used email link gets its own plain message.
+ */
+function readOAuthError(): string | null {
+  const error = readUrlAuthError();
+  if (!error) return null;
+  const fromGoogle = new URLSearchParams(window.location.search).get('oauth') === 'google';
+  if (fromGoogle) return `${GOOGLE_SIGN_IN_FAILED_MESSAGE} ${error.description}`;
+  if (error.code === 'otp_expired' || /invalid or has expired/i.test(error.description)) {
+    return 'This email link has expired or was already used. If you already confirmed your email, just sign in.';
+  }
+  return error.description;
 }
 
 function GoogleIcon({ className }: { className?: string }) {
@@ -105,6 +121,7 @@ export default function Login() {
     setShowConfirmPassword(false);
     setErrorMessage(null);
     setSuccessMessage(null);
+    setRecoverySentTo(null);
     setTouched((prev) => ({
       ...prev,
       loginIdentifier: false,
@@ -136,6 +153,8 @@ export default function Login() {
   const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(readOAuthError);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  // Forgot password: the (masked) email the reset link went to, shown on its own "check your email" screen
+  const [recoverySentTo, setRecoverySentTo] = useState<string | null>(null);
   const [verificationSent, setVerificationSent] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [isResending, setIsResending] = useState(false);
@@ -212,14 +231,9 @@ export default function Login() {
   };
 
   // 5. Strict Password Criteria (Register Only)
-  const passwordCriteria = useMemo(() => [
-    { id: 'length', label: 'At least 8 characters', valid: registerPassword.length >= 8 },
-    { id: 'uppercase', label: '1 uppercase letter (A-Z)', valid: /[A-Z]/.test(registerPassword) },
-    { id: 'lowercase', label: '1 lowercase letter (a-z)', valid: /[a-z]/.test(registerPassword) },
-    { id: 'number', label: '1 number (0-9)', valid: /[0-9]/.test(registerPassword) },
-    { id: 'special', label: '1 special character (@$!%*?&#)', valid: /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?~]/.test(registerPassword) },
-    { id: 'nospace', label: 'No spaces allowed', valid: !/\s/.test(registerPassword) && registerPassword.length > 0 },
-  ], [registerPassword]);
+  // The password can't contain the rider's own name or email
+  const passwordOwner = useMemo(() => ({ names: [firstName, lastName], email }), [firstName, lastName, email]);
+  const passwordCriteria = useMemo(() => passwordChecks(registerPassword, passwordOwner), [registerPassword, passwordOwner]);
 
   const passwordScore = useMemo(() => {
     return passwordCriteria.filter((c) => c.valid).length;
@@ -233,6 +247,8 @@ export default function Login() {
   const lastNameValidation = useMemo(() => validateLastName(lastName), [lastName]);
   const phoneValidation = useMemo(() => validatePhone(phone), [phone]);
   const emailValidation = useMemo(() => validateEmail(email), [email]);
+  // Sign-up said this email already has an account (shown under the Email field, not as a banner)
+  const emailTaken = mode === 'register' && Boolean(errorMessage?.includes('already exists'));
   // Sign in: email or a verified PH mobile number. Password reset: email only.
   const loginPhoneDigits = mode === 'signin' && !loginIdentifier.includes('@') ? phMobileDigits(loginIdentifier) : null;
   const loginIdentifierValidation = useMemo(() => {
@@ -273,14 +289,20 @@ export default function Login() {
     const hash = window.location.hash;
     const authChannel = new BroadcastChannel('motocare_auth_sync');
 
-    if (
+    // A used or expired confirmation link also comes back with ?verified=true, but with an error:
+    // then only the error is shown, not "confirmed"
+    if (readUrlAuthError()) {
+      window.history.replaceState(null, '', '/login');
+    } else if (
       searchParams.get('verified') === 'true' ||
       hash.includes('type=signup') ||
       hash.includes('type=email_verification')
     ) {
       supabase.auth.signOut().then(() => {
-        setSuccessMessage('Email confirmed successfully! You may now sign in.');
+        setSuccessMessage('Email confirmed. You can sign in now.');
         setMode('signin');
+        // Fresh sign-in form: no red fields before the rider has typed anything
+        setTouched((prev) => ({ ...prev, loginIdentifier: false, password: false }));
         authChannel.postMessage({ action: 'EMAIL_VERIFIED_SUCCESS' });
         window.history.replaceState(null, '', '/login');
       });
@@ -290,11 +312,11 @@ export default function Login() {
       if (event.data?.action === 'EMAIL_VERIFIED_SUCCESS') {
         setVerificationSent(false);
         setMode('signin');
-        setSuccessMessage('Email confirmed successfully! You may now sign in.');
+        setSuccessMessage('Email confirmed. You can sign in now.');
       } else if (event.data?.action === 'PASSWORD_RESET_SUCCESS') {
         setMode('signin');
         setErrorMessage(null);
-        setSuccessMessage('Password successfully updated from your email! You may now sign in.');
+        setSuccessMessage('Password changed. Sign in with your new password.');
       }
     };
 
@@ -454,6 +476,28 @@ export default function Login() {
       return;
     }
 
+    // Register: every required field is checked first. Missing or wrong ones turn red with their
+    // own message, the first one gets the cursor, and nothing is sent.
+    if (mode === 'register') {
+      const firstBad = [
+        ['register-first-name', !firstNameValidation.isValid],
+        ['register-last-name', !lastNameValidation.isValid],
+        ['register-phone', !phoneValidation.isValid],
+        ['register-email', !emailValidation.isValid],
+        ['auth-password', !isPasswordValid],
+        ['auth-confirm-password', !confirmPassword || registerPassword !== confirmPassword],
+      ].find(([, bad]) => bad)?.[0] as string | undefined;
+      if (firstBad) {
+        setTouched({ firstName: true, lastName: true, phone: true, email: true, loginIdentifier: true, password: true, confirmPassword: true });
+        setErrorMessage(null);
+        setSuccessMessage(null);
+        const el = document.getElementById(firstBad);
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el?.focus({ preventScroll: true });
+        return;
+      }
+    }
+
     if (CAPTCHA_ENABLED && !captchaToken) {
       setErrorMessage('Please finish the security check above the button.');
       return;
@@ -508,7 +552,7 @@ export default function Login() {
         const clean10Phone = phone.replace(/\D/g, '').slice(0, 10);
         const canonicalPhone = `+63${clean10Phone}`;
         const cleanEmail = email.trim().toLowerCase();
-        const fullName = `${firstName.trim()} ${lastName.trim()}`;
+        const fullName = `${tidyName(firstName)} ${tidyName(lastName)}`;
 
         // Create Account via Supabase (with the Cloudflare check when it is set up)
         const { data: signUpData, error: signUpError } = await withAuthTimeout(supabase.auth.signUp({
@@ -517,8 +561,8 @@ export default function Login() {
           options: {
             captchaToken: tokenForRequest,
             data: {
-              first_name: firstName.trim(),
-              last_name: lastName.trim(),
+              first_name: tidyName(firstName),
+              last_name: tidyName(lastName),
               full_name: fullName,
               phone_number: canonicalPhone,
               // They ticked "I agree" above; the database saves when (migration 19)
@@ -618,9 +662,7 @@ export default function Login() {
         }));
 
         if (error) throw error;
-        setSuccessMessage(
-          `Password recovery link sent to your registered email (${maskEmail(recoveryEmail)})! Please check your inbox.`
-        );
+        setRecoverySentTo(maskEmail(recoveryEmail));
       }
     } catch (err: unknown) {
       setErrorMessage((err instanceof Error && err.message) || 'An unexpected authentication error occurred.');
@@ -657,13 +699,25 @@ export default function Login() {
         <Link to="/" className="group" aria-label="MotoCare home">
           <MotoCareLogo className="h-11 sm:h-14 w-auto text-slate-900 transition-transform group-hover:scale-[1.03]" />
         </Link>
-        <Link
-          to="/"
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 transition"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to Home</span>
-        </Link>
+        {/* One back button: on Forgot password it goes back to sign in, otherwise home */}
+        {mode === 'forgot_password' ? (
+          <button
+            type="button"
+            onClick={() => switchMode('signin')}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to sign in</span>
+          </button>
+        ) : (
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 transition"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Home</span>
+          </Link>
+        )}
       </header>
 
       <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 sm:px-6 pb-12 pt-4">
@@ -712,27 +766,49 @@ export default function Login() {
               Back to Sign In
             </button>
           </div>
+        ) : mode === 'forgot_password' && recoverySentTo ? (
+          /* Forgot password: link sent */
+          <div className="text-center py-2">
+            <div className="w-14 h-14 bg-orange-50 text-orange-600 rounded-full flex items-center justify-center mx-auto">
+              <Mail className="w-7 h-7" />
+            </div>
+            <h2 className="mt-4 text-2xl font-extrabold tracking-[-0.02em] text-slate-900">Check your email</h2>
+            <p className="mt-2 text-sm text-slate-600 leading-relaxed">
+              If <span className="font-semibold text-slate-900 break-all">{recoverySentTo}</span> has a MotoCare account, we sent it
+              a link to choose a new password.
+            </p>
+            <p className="mt-2 text-xs text-slate-500">Not in your inbox? Check Spam or Promotions. The link works once.</p>
+            <div className="mt-6 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => switchMode('signin')}
+                className="w-full bg-orange-500 hover:bg-orange-600 text-white font-semibold py-3 rounded-full transition shadow-sm shadow-orange-500/20 active:scale-[0.98] cursor-pointer"
+              >
+                Back to sign in
+              </button>
+              <button
+                type="button"
+                onClick={() => setRecoverySentTo(null)}
+                className="w-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold py-3 rounded-full transition cursor-pointer"
+              >
+                Use a different email
+              </button>
+            </div>
+          </div>
         ) : (
           <>
             {/* Header Titles */}
             <div className="text-center mb-6">
               {mode === 'forgot_password' ? (
                 <div>
-                  <button
-                    type="button"
-                    onClick={() => switchMode('signin')}
-                    className="text-xs text-orange-600 hover:text-orange-700 flex items-center gap-1 mx-auto mb-2 font-semibold cursor-pointer"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" /> Back to Sign In
-                  </button>
                   <span className="inline-flex items-center px-3.5 py-1 rounded-full text-xs font-medium bg-orange-100/70 text-orange-700">
-                    Account Recovery
+                    Forgot password
                   </span>
                   <h2 className="mt-3 text-3xl sm:text-4xl font-extrabold tracking-[-0.03em] text-slate-900">
                     Reset <span className="text-orange-500">password</span>
                   </h2>
                   <p className="text-slate-500 text-sm mt-2">
-                    Enter your registered email to receive recovery instructions
+                    Enter the email you signed up with. We'll send you a link to choose a new password.
                   </p>
                 </div>
               ) : (
@@ -758,28 +834,17 @@ export default function Login() {
 
             {/* Success Alert */}
             {successMessage && (
-              <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-2 text-emerald-700 text-xs font-medium animate-in fade-in">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>{successMessage}</span>
-              </div>
+              <p role="status" className="mb-4 flex items-center justify-center gap-1.5 text-sm text-slate-700 animate-in fade-in">
+                <Check className="w-4 h-4 text-orange-500 shrink-0" />
+                {successMessage}
+              </p>
             )}
 
             {/* Error Alert */}
-            {errorMessage && (
+            {errorMessage && !errorMessage.includes('already exists') && (
               <div role="alert" className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2 text-rose-700 text-xs font-medium animate-in fade-in">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <div className="flex-1">
-                  <span>{errorMessage}</span>
-                  {errorMessage.includes('already exists') && (
-                    <button
-                      type="button"
-                      onClick={() => switchMode('signin')}
-                      className="block mt-1 font-bold underline hover:text-rose-800 cursor-pointer"
-                    >
-                      Click here to Sign In with this email →
-                    </button>
-                  )}
-                </div>
+                <span className="flex-1">{errorMessage}</span>
               </div>
             )}
 
@@ -793,13 +858,18 @@ export default function Login() {
                     {/* First Name */}
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        First Name <span className="text-orange-500">*</span>
+                        First Name <span className="text-rose-500">*</span>
                       </label>
                       <input
+                        id="register-first-name"
                         type="text"
                         value={firstName}
-                        onBlur={() => setTouched((p) => ({ ...p, firstName: true }))}
-                        onChange={(e) => setFirstName(e.target.value)}
+                        autoComplete="given-name"
+                        onBlur={() => {
+                          setFirstName(tidyName(firstName));
+                          setTouched((p) => ({ ...p, firstName: true }));
+                        }}
+                        onChange={(e) => setFirstName(toNameInput(e.target.value))}
                         placeholder=""
                         className={`w-full bg-slate-50 border rounded-xl px-3.5 py-2.5 text-slate-900 focus:outline-none focus:bg-white text-xs sm:text-sm transition ${
                           touched.firstName && !firstNameValidation.isValid
@@ -808,22 +878,25 @@ export default function Login() {
                         }`}
                       />
                       {touched.firstName && !firstNameValidation.isValid && (
-                        <p className="text-[11px] text-rose-500 mt-1 flex items-center gap-1 font-medium leading-tight">
-                          <AlertCircle className="w-3 h-3 shrink-0" /> {firstNameValidation.error}
-                        </p>
+                        <FieldNote tone="error">{firstNameValidation.error}</FieldNote>
                       )}
                     </div>
 
                     {/* Last Name */}
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Last Name <span className="text-orange-500">*</span>
+                        Last Name <span className="text-rose-500">*</span>
                       </label>
                       <input
+                        id="register-last-name"
                         type="text"
                         value={lastName}
-                        onBlur={() => setTouched((p) => ({ ...p, lastName: true }))}
-                        onChange={(e) => setLastName(e.target.value)}
+                        autoComplete="family-name"
+                        onBlur={() => {
+                          setLastName(tidyName(lastName));
+                          setTouched((p) => ({ ...p, lastName: true }));
+                        }}
+                        onChange={(e) => setLastName(toNameInput(e.target.value))}
                         placeholder=""
                         className={`w-full bg-slate-50 border rounded-xl px-3.5 py-2.5 text-slate-900 focus:outline-none focus:bg-white text-xs sm:text-sm transition ${
                           touched.lastName && !lastNameValidation.isValid
@@ -832,9 +905,7 @@ export default function Login() {
                         }`}
                       />
                       {touched.lastName && !lastNameValidation.isValid && (
-                        <p className="text-[11px] text-rose-500 mt-1 flex items-center gap-1 font-medium leading-tight">
-                          <AlertCircle className="w-3 h-3 shrink-0" /> {lastNameValidation.error}
-                        </p>
+                        <FieldNote tone="error">{lastNameValidation.error}</FieldNote>
                       )}
                     </div>
                   </div>
@@ -842,7 +913,7 @@ export default function Login() {
                   {/* Philippine Mobile Number (Register: Integrated +63 Badge, 10 Digits) */}
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Mobile Number <span className="text-orange-500">*</span>
+                      Mobile Number <span className="text-rose-500">*</span>
                     </label>
                     <div
                       className={`flex items-center bg-slate-50 border rounded-xl overflow-hidden focus-within:bg-white transition ${
@@ -856,6 +927,7 @@ export default function Login() {
                         <span>+63</span>
                       </div>
                       <input
+                        id="register-phone"
                         type="tel"
                         value={phone}
                         onBlur={() => setTouched((p) => ({ ...p, phone: true }))}
@@ -873,9 +945,7 @@ export default function Login() {
                       />
                     </div>
                     {touched.phone && !phoneValidation.isValid ? (
-                      <p className="text-[11px] text-rose-500 mt-1 flex items-center gap-1 font-medium leading-tight">
-                        <AlertCircle className="w-3 h-3 shrink-0" /> {phoneValidation.error}
-                      </p>
+                      <FieldNote tone="error">{phoneValidation.error}</FieldNote>
                     ) : (
                       <p className="text-[11px] text-slate-400 mt-1">
                         10 digits starting with 9 (e.g. 9171234567)
@@ -886,29 +956,48 @@ export default function Login() {
                   {/* Email Address (Register: Supports Gmail, Yahoo, Outlook, iCloud, PH domains, etc.) */}
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Email Address <span className="text-orange-500">*</span>
+                      Email Address <span className="text-rose-500">*</span>
                     </label>
                     <div className="relative">
                       <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
                         <Mail className="w-3.5 h-3.5" />
                       </div>
                       <input
+                        id="register-email"
                         type="email"
                         value={email}
                         onBlur={() => setTouched((p) => ({ ...p, email: true }))}
-                        onChange={(e) => setEmail(e.target.value)}
+                        onChange={(e) => {
+                          setEmail(e.target.value);
+                          if (emailTaken) setErrorMessage(null);
+                        }}
                         placeholder=""
                         className={`w-full bg-slate-50 border rounded-xl pl-9 pr-3.5 py-2.5 text-slate-900 focus:outline-none focus:bg-white text-xs sm:text-sm transition ${
-                          touched.email && !emailValidation.isValid
+                          (touched.email && !emailValidation.isValid) || emailTaken
                             ? 'border-rose-300 bg-rose-50/20 focus:border-rose-500 focus:ring-4 focus:ring-rose-500/10'
                             : 'border-slate-200 focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10'
                         }`}
                       />
                     </div>
                     {touched.email && !emailValidation.isValid && (
-                      <p className="text-[11px] text-rose-500 mt-1 flex items-center gap-1 font-medium leading-tight">
-                        <AlertCircle className="w-3 h-3 shrink-0" /> {emailValidation.error}
-                      </p>
+                      <FieldNote tone="error">{emailValidation.error}</FieldNote>
+                    )}
+                    {/* Already signed up: say so right under the field, with a way to sign in */}
+                    {emailValidation.isValid && emailTaken && (
+                      <FieldNote tone="error"><span>
+                          This email already has an account.{' '}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const existing = email.trim().toLowerCase();
+                              switchMode('signin');
+                              setLoginIdentifier(existing);
+                            }}
+                            className="font-semibold text-orange-600 hover:text-orange-700 hover:underline cursor-pointer"
+                          >
+                            Sign in
+                          </button>
+                        </span></FieldNote>
                     )}
                   </div>
                 </>
@@ -918,7 +1007,7 @@ export default function Login() {
               {mode !== 'register' && (
                 <div>
                   <label htmlFor="login-identifier" className="block text-xs font-semibold text-slate-700 mb-1">
-                    {mode === 'signin' ? 'Email or mobile number' : 'Email Address'} <span className="text-orange-500">*</span>
+                    {mode === 'signin' ? 'Email or mobile number' : 'Email Address'} <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
                     <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
@@ -944,9 +1033,7 @@ export default function Login() {
                     />
                   </div>
                   {touched.loginIdentifier && !loginIdentifierValidation.isValid && (
-                    <p className="text-[11px] text-rose-500 mt-1 flex items-center gap-1 font-medium leading-tight">
-                      <AlertCircle className="w-3 h-3 shrink-0" /> {loginIdentifierValidation.error}
-                    </p>
+                    <FieldNote tone="error">{loginIdentifierValidation.error}</FieldNote>
                   )}
                 </div>
               )}
@@ -956,7 +1043,7 @@ export default function Login() {
                 <div>
                   <div className="flex justify-between items-center mb-1">
                     <label className="text-xs font-semibold text-slate-700">
-                      Password <span className="text-orange-500">*</span>
+                      Password <span className="text-rose-500">*</span>
                     </label>
                     {mode === 'signin' && (
                       <button
@@ -970,6 +1057,7 @@ export default function Login() {
                   </div>
                   <div className="relative">
                     <input
+                      id="auth-password"
                       type={showPassword ? 'text' : 'password'}
                       autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                       value={mode === 'register' ? registerPassword : signInPassword}
@@ -999,79 +1087,11 @@ export default function Login() {
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
-                  {mode === 'signin' && touched.password && !signInPassword && (
-                    <p className="text-[11px] text-rose-500 mt-1 flex items-center gap-1 font-medium leading-tight">
-                      <AlertCircle className="w-3 h-3 shrink-0" /> Password is required.
-                    </p>
+                  {touched.password && (mode === 'register' ? !registerPassword : !signInPassword) && (
+                    <FieldNote tone="error">Password is required.</FieldNote>
                   )}
 
-                  {/* Password Strength Meter & Interactive Checklist (Register Only) */}
-                  {mode === 'register' && registerPassword.length > 0 && (
-                    <div className="mt-2.5 p-3 bg-slate-50/90 border border-slate-200/80 rounded-xl space-y-2 text-xs">
-                      {/* Strength Bar */}
-                      <div>
-                        <div className="flex justify-between items-center text-[11px] mb-1">
-                          <span className="text-slate-500">Password Strength:</span>
-                          <span
-                            className={`font-bold ${
-                              passwordScore <= 2
-                                ? 'text-rose-500'
-                                : passwordScore <= 4
-                                ? 'text-amber-500'
-                                : passwordScore === 5
-                                ? 'text-sky-600'
-                                : 'text-emerald-600'
-                            }`}
-                          >
-                            {passwordScore <= 2
-                              ? 'Weak'
-                              : passwordScore <= 4
-                              ? 'Moderate'
-                              : passwordScore === 5
-                              ? 'Good'
-                              : 'Strong'}
-                          </span>
-                        </div>
-                        <div className="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden flex gap-0.5">
-                          {[1, 2, 3, 4, 5, 6].map((step) => (
-                            <div
-                              key={step}
-                              className={`h-full flex-1 transition-all duration-300 ${
-                                step <= passwordScore
-                                  ? passwordScore <= 2
-                                    ? 'bg-rose-500'
-                                    : passwordScore <= 4
-                                    ? 'bg-amber-500'
-                                    : passwordScore === 5
-                                    ? 'bg-sky-500'
-                                    : 'bg-emerald-500'
-                                  : 'bg-slate-200'
-                              }`}
-                            />
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Criteria Checklist */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 text-[11px]">
-                        {passwordCriteria.map((criterion) => (
-                          <div
-                            key={criterion.id}
-                            className={`flex items-center gap-1.5 transition-colors ${
-                              criterion.valid ? 'text-emerald-700 font-medium' : 'text-slate-400'
-                            }`}
-                          >
-                            {criterion.valid ? (
-                              <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                            ) : (
-                              <div className="w-3.5 h-3.5 rounded-full border border-slate-300 shrink-0" />
-                            )}
-                            <span className="leading-tight">{criterion.label}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                  {mode === 'register' && <PasswordHint password={registerPassword} owner={passwordOwner} />}
                 </div>
               )}
 
@@ -1079,17 +1099,18 @@ export default function Login() {
               {mode === 'register' && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Confirm Password <span className="text-orange-500">*</span>
+                    Confirm Password <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
                     <input
+                      id="auth-confirm-password"
                       type={showConfirmPassword ? 'text' : 'password'}
                       value={confirmPassword}
                       onBlur={() => setTouched((p) => ({ ...p, confirmPassword: true }))}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder=""
                       className={`w-full bg-slate-50 border rounded-xl pl-3.5 pr-10 py-2.5 text-slate-900 focus:outline-none focus:bg-white text-xs sm:text-sm transition ${
-                        touched.confirmPassword && confirmPassword.length > 0 && !isPasswordsMatch
+                        touched.confirmPassword && (!confirmPassword || !isPasswordsMatch)
                           ? 'border-rose-300 bg-rose-50/20 focus:border-rose-500 focus:ring-4 focus:ring-rose-500/10'
                           : 'border-slate-200 focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10'
                       }`}
@@ -1103,15 +1124,14 @@ export default function Login() {
                       {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
+                  {touched.confirmPassword && !confirmPassword && (
+                    <FieldNote tone="error">Type your password again.</FieldNote>
+                  )}
                   {confirmPassword.length > 0 && !isPasswordsMatch && (
-                    <p className="text-[11px] text-rose-500 mt-1 flex items-center gap-1 font-medium leading-tight">
-                      <X className="w-3 h-3 shrink-0" /> Passwords do not match.
-                    </p>
+                    <FieldNote tone="error">Passwords do not match.</FieldNote>
                   )}
                   {confirmPassword.length > 0 && isPasswordsMatch && (
-                    <p className="text-[11px] text-emerald-600 mt-1 flex items-center gap-1 font-medium leading-tight">
-                      <Check className="w-3 h-3 shrink-0" /> Passwords match.
-                    </p>
+                    <FieldNote tone="ok">Passwords match</FieldNote>
                   )}
                 </div>
               )}
@@ -1141,8 +1161,19 @@ export default function Login() {
                         }
                         setAgreedToTerms(e.target.checked);
                       }}
-                      className="mt-0.5 w-4 h-4 rounded border-slate-300 accent-orange-500 cursor-pointer"
+                      className="peer sr-only"
                     />
+                    {/* Our own box so the check is white (the browser draws it black): orange with a white check when ticked */}
+                    <span
+                      aria-hidden="true"
+                      className={`mt-px w-[18px] h-[18px] rounded-[5px] flex items-center justify-center shrink-0 transition peer-focus-visible:ring-2 peer-focus-visible:ring-orange-400 peer-focus-visible:ring-offset-2 ${
+                        agreedToTerms
+                          ? 'bg-orange-500 text-[#fff]'
+                          : 'bg-white border-[1.5px] border-slate-300 hover:border-slate-400'
+                      }`}
+                    >
+                      {agreedToTerms && <Check className="w-3 h-3" strokeWidth={3} />}
+                    </span>
                     <span className="leading-relaxed">
                       I agree to the{' '}
                       <button
@@ -1198,9 +1229,7 @@ export default function Login() {
                     <UserPlus className="w-4 h-4" /> Create Account
                   </>
                 ) : mode === 'forgot_password' ? (
-                  <>
-                    <KeyRound className="w-4 h-4" /> Send Recovery Link
-                  </>
+                  'Send reset link'
                 ) : (
                   <>
                     <LogIn className="w-4 h-4" /> Sign In

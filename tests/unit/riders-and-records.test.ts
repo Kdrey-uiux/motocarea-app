@@ -61,7 +61,8 @@ describe('Mobile numbers, plates, names and passwords', () => {
 
   it('checks the password rules', () => {
     const allOk = (p: string) => passwordChecks(p).every((c) => c.valid);
-    expect(allOk('Motocare#2026')).toBe(true);
+    expect(allOk('Bright#Road42')).toBe(true);
+    expect(allOk('Motocare#2026')).toBe(false); // the site's name is too easy to guess
     expect(allOk('motocare2026')).toBe(false); // no capital, no symbol
     expect(allOk('Moto care#26')).toBe(false); // space
     expect(allOk('Mc#1')).toBe(false); // too short

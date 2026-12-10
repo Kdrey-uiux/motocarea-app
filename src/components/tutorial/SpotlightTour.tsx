@@ -1,92 +1,105 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
-import { TabType } from '../../types/dashboard';
-import { ScrollLock } from '../../hooks/useLockBodyScroll';
+import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
+import { GUIDE_PARTS, readGuide, requestBookStep, subscribeGuide, type GuideState } from '../../lib/guideSignals';
 
-type Lang = 'en' | 'tl';
-
-interface TourStep {
-  /** First one that is visible on this screen size wins */
-  targets: string[];
-  tab: TabType;
-  title: Record<Lang, string>;
-  body: Record<Lang, string>;
+interface Target {
+  selector: string;
+  /** Said instead of the step's body when this target is the one highlighted (phone menu) */
+  body?: string;
 }
 
-const TOUR_STEPS: TourStep[] = [
+interface TourStep {
+  /** Which of the three parts (GUIDE_PARTS) this step belongs to: 0, 1 or 2 */
+  part: number;
+  /** First one that is on screen wins (sidebar on big screens; menu on phones) */
+  targets: Target[];
+  title: string;
+  /** What to do. Names of buttons go in **bold**, so the rider can find them on screen. */
+  body: string;
+  /** The rider uses the highlighted part (taps, types). No Continue until it is done. */
+  action?: boolean;
+  /** Moves on by itself once this becomes true while the step is open */
+  done?: (s: GuideState) => boolean;
+  /** Already true when the step opens: skip it (e.g. a rider who already has a motorcycle) */
+  skipIfDone?: boolean;
+  /** Open this dashboard page first (needed when coming back with Back) */
+  tab?: string;
+  /** Book Service step this part is on (1 what, 2 when, 3 check); Back takes the form there too */
+  formStep?: number;
+  /** A button the rider must tap that may sit outside the highlighted part (the page's Next bar on
+   *  phones): it stays tappable and the panel never covers it */
+  keepClear?: string;
+}
+
+/** Six steps, one per screen. The rider taps the real buttons; only the last two are look-only. */
+const STEPS: TourStep[] = [
   {
-    // Tablets and desktops: the left sidebar. Phones: the menu button.
-    targets: ['#tour-side-nav', '#tour-menu-button'],
-    tab: 'overview',
-    title: { en: 'Getting around', tl: 'Paglipat ng page' },
-    body: {
-      en: 'Switch between your Dashboard, Book Service, Service History and Messages here.',
-      tl: 'Dito ka lilipat sa Dashboard, Book Service, Service History at Messages.',
-    },
+    part: 0,
+    targets: [{ selector: '#tour-bike-form' }],
+    title: 'Add your motorcycle',
+    body: 'Type the model and plate number, then tap **Save motorcycle**.',
+    action: true,
+    done: (s) => s.hasBike,
+    skipIfDone: true,
   },
   {
-    targets: ['#tour-active-tracker'],
-    tab: 'overview',
-    title: { en: 'Repair status', tl: 'Nasaan na ang motor mo' },
-    body: {
-      en: 'While your motorcycle is in the shop, this shows where it is: Check-in, Inspection, Repair, Testing, then Ready. It updates on its own.',
-      tl: 'Habang nasa shop ang motor mo, makikita mo rito kung nasaan na ito: Check-in, Inspection, Repair, Testing, tapos Ready. Kusa itong nag-a-update.',
-    },
+    part: 1,
+    targets: [
+      { selector: '#tour-nav-book' },
+      { selector: '#tour-drawer-book' },
+      { selector: '#tour-menu-button', body: 'Tap the **menu button** at the top, then **Book Service**.' },
+    ],
+    title: 'Open Book Service',
+    body: 'Tap **Book Service** in the menu.',
+    action: true,
+    done: (s) => s.tab === 'book',
+    skipIfDone: true,
   },
   {
-    targets: ['#tour-maintenance'],
-    tab: 'overview',
-    title: { en: 'Maintenance schedule', tl: 'Kailan ang susunod na PMS' },
-    body: {
-      en: 'Each motorcycle is due for preventive maintenance 6 months after its last service. We email you a week before and on the due date.',
-      tl: 'Kada 6 na buwan mula sa huling service ang susunod na PMS ng bawat motor. Mag-e-email kami isang linggo bago at sa mismong araw.',
-    },
-  },
-  {
-    targets: ['#tour-booking-packages'],
+    part: 1,
+    targets: [{ selector: '#tour-booking-packages' }],
     tab: 'book',
-    title: { en: 'Booking a service', tl: 'Pag-book ng service' },
-    body: {
-      en: 'Pick a service, a drop-off day and an arrival time. Days fill up by the work booked, and we are closed on Sundays. Prices are estimates; you pay cash at the counter.',
-      tl: 'Pumili ng service, araw ng drop-off at oras ng dating. Napupuno ang araw ayon sa dami ng trabaho, at sarado kami tuwing Linggo. Estimate lang ang presyo; cash sa counter ang bayad.',
-    },
+    formStep: 1,
+    title: 'Pick a service',
+    body: 'Tap the service your motorcycle needs, then tap **Next**. Not sure what’s wrong? Pick **Check-up / Diagnose**.',
+    action: true,
+    done: (s) => s.bookStep > 1,
+    keepClear: '#book-next-1',
   },
   {
-    targets: ['#tour-records-header'],
-    tab: 'history',
-    title: { en: 'Service History', tl: 'Mga nagawa sa motor mo' },
-    body: {
-      en: 'Every service we have done on your motorcycle is listed here. Need it on paper? Request a printed copy and pick it up at the shop.',
-      tl: 'Nandito ang lahat ng nagawa namin sa motor mo. Kailangan mo ng papel? Mag-request ng printed copy at kunin sa shop.',
-    },
+    part: 1,
+    targets: [{ selector: '#book-step-2' }],
+    tab: 'book',
+    formStep: 2,
+    title: 'Pick a day and time',
+    body: 'Tap a day on the calendar and the time you’ll arrive, then tap **Next**.',
+    action: true,
+    done: (s) => s.bookStep > 2,
+    keepClear: '#book-next-2',
   },
   {
-    targets: ['#tour-helpdesk-chat'],
+    part: 1,
+    targets: [{ selector: '#book-summary' }],
+    tab: 'book',
+    formStep: 3,
+    title: 'Check your booking',
+    body: 'This is your booking: service, motorcycle and drop-off. In a real booking you tap **Confirm booking**. This is practice, so nothing is sent.',
+  },
+  {
+    part: 2,
+    targets: [{ selector: '#tour-active-tracker' }],
     tab: 'overview',
-    title: { en: 'Message the shop', tl: 'Mag-message sa shop' },
-    body: {
-      en: 'Questions about your booking or repair? Tap here or open Messages in the menu. You can open this guide again from the Guide button at the top.',
-      tl: 'May tanong sa booking o sa gawa? Pindutin ito o buksan ang Messages sa menu. Mabubuksan mo ulit ang guide na ito sa Guide button sa itaas.',
-    },
+    title: 'Follow your repair',
+    body: 'Once the shop checks in your motorcycle, this shows where it is: Check-in, Inspection, Repair, Testing, then Ready. It updates on its own.',
   },
 ];
 
-const UI: Record<Lang, { of: string; back: string; next: string; done: string; close: string; other: string }> = {
-  en: { of: 'of', back: 'Back', next: 'Next', done: 'Done', close: 'Close guide', other: 'Tagalog' },
-  tl: { of: 'sa', back: 'Bumalik', next: 'Susunod', done: 'Tapos na', close: 'Isara ang guide', other: 'English' },
-};
-
 /** Space between the highlighted part and its outline */
-const PAD = 6;
-/** Space between the outline and the card (room for the arrow) */
-const GAP = 14;
-/** Card never touches the screen edge */
+const PAD = 12;
+/** Space around the panel */
 const EDGE = 12;
-const CARD_WIDTH = 360;
-/** Below this width the card sits at the top or bottom of the screen with no arrow */
-const MOBILE_BREAKPOINT = 640;
-
-type Side = 'bottom' | 'top' | 'right' | 'left';
+/** Half the panel's width on bigger screens (it is 560px wide) */
+const PANEL_HALF = 280;
 
 interface Box {
   top: number;
@@ -96,41 +109,33 @@ interface Box {
   radius: number;
 }
 
-interface Placement {
-  top: number;
-  left: number;
-  side: Side | null;
-  /** Arrow position along the card edge, in px */
-  arrow: number;
-}
-
 function isShown(el: Element): el is HTMLElement {
   if (!(el instanceof HTMLElement)) return false;
   const rect = el.getBoundingClientRect();
   if (rect.width === 0 || rect.height === 0) return false;
-  // Collapsed sidebars slide off screen instead of hiding
+  // The phone menu slides off screen instead of hiding
   if (rect.right <= 0 || rect.left >= window.innerWidth) return false;
   const style = window.getComputedStyle(el);
   return style.visibility !== 'hidden' && style.display !== 'none';
 }
 
-function findTarget(step: TourStep): HTMLElement | null {
-  for (const selector of step.targets) {
-    const el = document.querySelector(selector);
-    if (el && isShown(el)) return el;
+function findTarget(step: TourStep): { el: HTMLElement; index: number } | null {
+  for (let i = 0; i < step.targets.length; i++) {
+    const el = document.querySelector(step.targets[i].selector);
+    if (el && isShown(el)) return { el, index: i };
   }
   return null;
 }
 
-function measure(el: HTMLElement): Box {
+function measure(el: HTMLElement, pad = PAD): Box {
   const rect = el.getBoundingClientRect();
   const radius = parseFloat(window.getComputedStyle(el).borderTopLeftRadius) || 12;
   return {
-    top: rect.top - PAD,
-    left: rect.left - PAD,
-    width: rect.width + PAD * 2,
-    height: rect.height + PAD * 2,
-    radius: Math.min(radius + PAD, 32),
+    top: rect.top - pad,
+    left: rect.left - pad,
+    width: rect.width + pad * 2,
+    height: rect.height + pad * 2,
+    radius: Math.min(radius + pad, 32),
   };
 }
 
@@ -144,367 +149,432 @@ function sameBox(a: Box | null, b: Box | null) {
   );
 }
 
-/** Next to the highlighted part: below, above, right, then left; a corner if none fits */
-function place(box: Box, card: { width: number; height: number }, vw: number, vh: number): Placement {
-  const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
-  const centerX = box.left + box.width / 2;
-  const centerY = box.top + box.height / 2;
-  const fitsX = (left: number) => left >= EDGE && left + card.width <= vw - EDGE;
-  const fitsY = (top: number) => top >= EDGE && top + card.height <= vh - EDGE;
-
-  const horizontalLeft = clamp(centerX - card.width / 2, EDGE, vw - card.width - EDGE);
-  const verticalTop = clamp(centerY - card.height / 2, EDGE, vh - card.height - EDGE);
-
-  const options: Placement[] = [
-    { side: 'bottom', top: box.top + box.height + GAP, left: horizontalLeft, arrow: centerX - horizontalLeft },
-    { side: 'top', top: box.top - GAP - card.height, left: horizontalLeft, arrow: centerX - horizontalLeft },
-    { side: 'right', top: verticalTop, left: box.left + box.width + GAP, arrow: centerY - verticalTop },
-    { side: 'left', top: verticalTop, left: box.left - GAP - card.width, arrow: centerY - verticalTop },
-  ];
-
-  for (const option of options) {
-    if (!fitsX(option.left) || !fitsY(option.top)) continue;
-    const edgeLength = option.side === 'bottom' || option.side === 'top' ? card.width : card.height;
-    return { ...option, arrow: clamp(option.arrow, 22, edgeLength - 22) };
-  }
-
-  // Highlighted part fills the screen: bottom-right corner, no arrow
-  return { side: null, top: vh - card.height - EDGE - 72, left: vw - card.width - EDGE - 8, arrow: 0 };
+function overlaps(a: Box, b: { top: number; bottom: number; left: number; right: number }) {
+  return a.top < b.bottom && a.top + a.height > b.top && a.left < b.right && a.left + a.width > b.left;
 }
 
-function prefersReducedMotion() {
+function edges(b: Box) {
+  return { top: b.top, bottom: b.top + b.height, left: b.left, right: b.left + b.width };
+}
+
+/** One box around both (so two holes that touch never cancel each other out) */
+function union(a: Box, b: Box): Box {
+  const top = Math.min(a.top, b.top);
+  const left = Math.min(a.left, b.left);
+  return {
+    top,
+    left,
+    width: Math.max(a.left + a.width, b.left + b.width) - left,
+    height: Math.max(a.top + a.height, b.top + b.height) - top,
+    radius: Math.min(a.radius, b.radius),
+  };
+}
+
+function roundedRect(b: Box) {
+  const { top: y, left: x, width: w, height: h } = b;
+  const r = Math.max(0, Math.min(b.radius, w / 2, h / 2));
+  return (
+    `M${x + r} ${y}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${y + r}V${y + h - r}` +
+    `A${r} ${r} 0 0 1 ${x + w - r} ${y + h}H${x + r}A${r} ${r} 0 0 1 ${x} ${y + h - r}` +
+    `V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`
+  );
+}
+
+/** The whole screen minus rounded holes (for clip-path, even-odd; the holes never overlap) */
+function holePath(holes: Box[], vw: number, vh: number) {
+  return `path(evenodd, "M0 0H${vw}V${vh}H0Z ${holes.map(roundedRect).join(' ')}")`;
+}
+
+function reducedMotion() {
   return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+}
+
+/** Replays the short orange ring on a part (see .tour-nudge in theme.css) */
+function playNudge(el: HTMLElement | null) {
+  if (!el) return;
+  el.classList.remove('tour-nudge');
+  void el.offsetWidth; // restart the animation
+  el.classList.add('tour-nudge');
+}
+
+/** The step text, with the names of buttons in bold */
+function StepText({ text }: { text: string }) {
+  return (
+    <>
+      {text.split('**').map((piece, i) =>
+        i % 2 === 1 ? (
+          <strong key={i} className="font-bold text-slate-900">
+            {piece}
+          </strong>
+        ) : (
+          <Fragment key={i}>{piece}</Fragment>
+        )
+      )}
+    </>
+  );
 }
 
 interface SpotlightTourProps {
   isOpen: boolean;
-  onClose: () => void;
-  userId?: string | null;
-  activeTab: TabType;
-  onTabChange: (tab: TabType) => void;
+  /** finished: the last step was reached (Done); false when exited */
+  onClose: (finished: boolean) => void;
+  /** For steps that show another dashboard page */
+  onTabChange: (tab: string) => void;
 }
 
-export default function SpotlightTour({ isOpen, onClose, userId, activeTab, onTabChange }: SpotlightTourProps) {
+/**
+ * The guide, learn-by-doing: each step highlights one real part of the app. On action steps the
+ * rider uses it (saves the motorcycle, taps Book Service, picks a service...) and the guide moves on
+ * by itself; look-only steps have Continue. The text and every button live in one panel that is
+ * always at the bottom of the screen, so the rider always looks in the same place. Tapping outside
+ * the highlight flashes it (or Continue), to show where to tap.
+ */
+export default function SpotlightTour({ isOpen, onClose, onTabChange }: SpotlightTourProps) {
   const [stepIdx, setStepIdx] = useState(0);
-  const [lang, setLang] = useState<Lang>(() => {
-    try {
-      return localStorage.getItem('motocare_tour_lang') === 'tl' ? 'tl' : 'en';
-    } catch {
-      return 'en';
-    }
-  });
   const [box, setBox] = useState<Box | null>(null);
-  /** False while the tab switches and the page scrolls to the next part */
+  const [clearBox, setClearBox] = useState<Box | null>(null);
+  const [targetIndex, setTargetIndex] = useState(0);
+  /** The highlighted part is in a popup, so it can't be scrolled out from under the panel */
+  const [inPopup, setInPopup] = useState(false);
+  /** False while the page moves to the next part */
   const [settled, setSettled] = useState(false);
   const [viewport, setViewport] = useState(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 1024,
     height: typeof window !== 'undefined' ? window.innerHeight : 768,
   }));
-  const [cardSize, setCardSize] = useState({ width: CARD_WIDTH, height: 190 });
+  const [panelHeight, setPanelHeight] = useState(180);
 
-  const cardRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
-  const targetRef = useRef<HTMLElement | null>(null);
+  const outlineRef = useRef<HTMLDivElement>(null);
 
-  const step = TOUR_STEPS[stepIdx];
-  const isFirst = stepIdx === 0;
-  const isLast = stepIdx === TOUR_STEPS.length - 1;
-  const text = UI[lang];
-  const isMobile = viewport.width < MOBILE_BREAKPOINT;
+  const step = STEPS[Math.min(stepIdx, STEPS.length - 1)];
+  const isLast = stepIdx === STEPS.length - 1;
 
-  // Go to the step's tab, wait for its part to appear, then scroll it into view
+  const close = useCallback(
+    (finished: boolean) => {
+      setStepIdx(0);
+      setSettled(false);
+      setBox(null);
+      setClearBox(null);
+      onClose(finished);
+    },
+    [onClose]
+  );
+
+  /** Came to this step with Back: don't skip ahead by itself just because it is already done */
+  const cameBackRef = useRef(false);
+  const advance = useCallback(() => {
+    if (isLast) return close(true);
+    cameBackRef.current = false;
+    setSettled(false);
+    setStepIdx((i) => i + 1);
+  }, [isLast, close]);
+  const goBack = useCallback(() => {
+    if (stepIdx === 0) return;
+    cameBackRef.current = true;
+    setSettled(false);
+    setStepIdx((i) => i - 1);
+  }, [stepIdx]);
+  // What the rider has done so far; an action step that is already done (after Back) gets Continue
+  const guide = useSyncExternalStore(subscribeGuide, readGuide);
+  const alreadyDone = Boolean(step.done?.(guide));
+
+  // A new step: open its page if it has one, wait for its part, scroll it above the panel
   useEffect(() => {
     if (!isOpen) return;
-    targetRef.current = null;
-    if (activeTab !== step.tab) {
-      onTabChange(step.tab);
-    }
-
+    if (step.tab) onTabChange(step.tab);
     let cancelled = false;
     let tries = 0;
     let timer: number | undefined;
-
     const look = () => {
       if (cancelled) return;
-      const el = findTarget(step);
-      if (!el && tries++ < 30) {
-        timer = window.setTimeout(look, 50);
+      // Book Service may still be loading after a page change: ask again until it is on that step
+      if (step.formStep && readGuide().bookStep !== step.formStep) requestBookStep(step.formStep);
+      const found = findTarget(step);
+      if (!found) {
+        // Still loading: try again for a few seconds
+        if (tries++ < 80) timer = window.setTimeout(look, 50);
+        else setSettled(true); // the panel then offers Continue so the rider is never stuck
         return;
       }
-      targetRef.current = el;
-      if (el) {
-        const behavior: ScrollBehavior = prefersReducedMotion() ? 'auto' : 'smooth';
-        const rect = el.getBoundingClientRect();
-        const header = document.querySelector('#tour-header-bar')?.getBoundingClientRect();
-        const covered = header && window.getComputedStyle(el).position !== 'fixed' && rect.top < header.bottom;
-        if (covered || rect.top < 0 || rect.bottom > window.innerHeight) {
-          el.scrollIntoView({ behavior, block: 'center' });
+      const rect = found.el.getBoundingClientRect();
+      const header = document.querySelector('#tour-header-bar')?.getBoundingClientRect();
+      const fixed =
+        window.getComputedStyle(found.el).position === 'fixed' || found.el.closest('aside, header, [role="dialog"]');
+      const room = (header?.bottom ?? 0) + 24;
+      const panelTop = window.innerHeight - (panelRef.current?.offsetHeight ?? 180) - EDGE * 2;
+      const behavior = reducedMotion() ? 'auto' : 'smooth';
+      if (!fixed) {
+        if (rect.height > panelTop - room) {
+          // Taller than the free space: its top goes just under the header; the rider scrolls the rest
+          if (Math.abs(rect.top - room) > 24) {
+            found.el.style.scrollMarginTop = `${room}px`;
+            found.el.scrollIntoView({ behavior, block: 'start' });
+            window.setTimeout(() => (found.el.style.scrollMarginTop = ''), 600);
+          }
+        } else if (rect.top < room || rect.bottom > panelTop) {
+          // Fits: put it in the middle of the free space above the panel
+          window.scrollBy({ top: rect.top - (room + (panelTop - room - rect.height) / 2), behavior });
         }
       }
-      timer = window.setTimeout(() => !cancelled && setSettled(true), prefersReducedMotion() ? 0 : 260);
+      timer = window.setTimeout(() => !cancelled && setSettled(true), reducedMotion() ? 0 : 350);
     };
     look();
-
     return () => {
       cancelled = true;
       if (timer) window.clearTimeout(timer);
     };
-    // activeTab is left out on purpose: switching the tab here must not restart the step
   }, [isOpen, stepIdx]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Follow the highlighted part every frame (scrolling, resizing, content loading in)
+  // Follow the highlighted part every frame. The target is looked up again each time, so it
+  // switches by itself (e.g. menu button → the menu's Book Service once the menu opens).
   useEffect(() => {
     if (!isOpen) return;
     let frame = 0;
     const tick = () => {
-      const el = targetRef.current;
-      const next = el && el.isConnected && isShown(el) ? measure(el) : null;
+      const found = findTarget(step);
+      setTargetIndex((prev) => (found && found.index !== prev ? found.index : prev));
+      const next = found ? measure(found.el) : null;
       setBox((prev) => (sameBox(prev, next) ? prev : next));
+      const popup = Boolean(found?.el.closest('[role="dialog"]'));
+      setInPopup((prev) => (prev === popup ? prev : popup));
+      const keep = step.keepClear ? document.querySelector(step.keepClear) : null;
+      const nextClear = keep && isShown(keep) ? measure(keep, 6) : null;
+      setClearBox((prev) => (sameBox(prev, nextClear) ? prev : nextClear));
       setViewport((prev) =>
         prev.width === window.innerWidth && prev.height === window.innerHeight
           ? prev
           : { width: window.innerWidth, height: window.innerHeight }
       );
+      const h = panelRef.current?.offsetHeight;
+      if (h) setPanelHeight((prev) => (prev === h ? prev : h));
       frame = window.requestAnimationFrame(tick);
     };
     frame = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(frame);
-  }, [isOpen]);
+  }, [isOpen, step]);
 
-  // Real card size, so it is placed without overlapping
-  useLayoutEffect(() => {
-    const card = cardRef.current;
-    if (!isOpen || !card) return;
-    const read = () => {
-      const width = card.offsetWidth;
-      const height = card.offsetHeight;
-      setCardSize((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
-    };
-    read();
-    const observer = new ResizeObserver(read);
-    observer.observe(card);
-    return () => observer.disconnect();
-  }, [isOpen, isMobile]);
-
-  // Keyboard users land on the main button of each step
+  // Action steps move on by themselves once the rider has done the thing. After Back, a step
+  // that is already done waits for Continue (or for the rider to do it again).
   useEffect(() => {
-    if (isOpen && settled) nextRef.current?.focus({ preventScroll: true });
-  }, [isOpen, settled, stepIdx]);
-
-  const finish = useCallback(() => {
-    try {
-      localStorage.setItem(userId ? `motocare_tour_seen_${userId}` : 'motocare_tour_seen_guest', 'true');
-      localStorage.setItem('motocare_tour_seen', 'true');
-    } catch {
-      // Private window: the tour may show again next time
+    if (!isOpen || !step.done) return;
+    let wasDone = step.done(readGuide());
+    if (wasDone && step.skipIfDone && !cameBackRef.current) {
+      advance();
+      return;
     }
-    // The next opening (Guide button) starts at step 1
-    setStepIdx(0);
-    setSettled(false);
-    onClose();
-  }, [userId, onClose]);
+    return subscribeGuide(() => {
+      const nowDone = Boolean(step.done?.(readGuide()));
+      if (nowDone && !wasDone) {
+        cameBackRef.current = false;
+        advance();
+        return;
+      }
+      wasDone = nowDone;
+    });
+  }, [isOpen, step, advance]);
 
-  const goNext = useCallback(() => {
-    if (!settled) return;
-    if (isLast) finish();
-    else {
-      setSettled(false);
-      setStepIdx((i) => i + 1);
-    }
-  }, [settled, isLast, finish]);
+  // Look-only steps: the page can't be scrolled away from the highlight (the guide scrolls it).
+  // Action steps can scroll, e.g. the long service list.
+  useEffect(() => {
+    if (!isOpen || step.action) return;
+    const stop = (e: Event) => e.preventDefault();
+    window.addEventListener('wheel', stop, { passive: false });
+    window.addEventListener('touchmove', stop, { passive: false });
+    return () => {
+      window.removeEventListener('wheel', stop);
+      window.removeEventListener('touchmove', stop);
+    };
+  }, [isOpen, step.action]);
 
-  const goBack = useCallback(() => {
-    if (!settled || isFirst) return;
-    setSettled(false);
-    setStepIdx((i) => i - 1);
-  }, [settled, isFirst]);
+  // Extra room at the bottom of the page, so any part can be scrolled above the panel
+  useEffect(() => {
+    if (!isOpen) return;
+    const before = document.body.style.paddingBottom;
+    document.body.style.paddingBottom = `${panelHeight + EDGE * 3}px`;
+    return () => {
+      document.body.style.paddingBottom = before;
+    };
+  }, [isOpen, panelHeight]);
 
+  // Esc exits the guide
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') finish();
-      else if (e.key === 'ArrowRight') goNext();
-      else if (e.key === 'ArrowLeft') goBack();
+      if (e.key === 'Escape') close(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, finish, goNext, goBack]);
+  }, [isOpen, close]);
 
-  const switchLang = () => {
-    const next: Lang = lang === 'en' ? 'tl' : 'en';
-    setLang(next);
-    try {
-      localStorage.setItem('motocare_tour_lang', next);
-    } catch {
-      // ignore
-    }
-  };
+  const shown = settled ? box : null;
+  const showContinue = isLast || !step.action || alreadyDone || (settled && !box);
+
+  useEffect(() => {
+    if (isOpen && settled && showContinue) nextRef.current?.focus({ preventScroll: true });
+  }, [isOpen, settled, showContinue, stepIdx]);
 
   if (!isOpen) return null;
 
-  const visibleBox = settled ? box : null;
-  const placement = visibleBox && !isMobile ? place(visibleBox, cardSize, viewport.width, viewport.height) : null;
-  // Phones: card at the bottom, or at the top when the highlighted part is low on the screen
-  const mobileAtTop = isMobile && visibleBox ? visibleBox.top + visibleBox.height / 2 > viewport.height / 2 : false;
-  const progress = ((stepIdx + 1) / TOUR_STEPS.length) * 100;
+  // The panel is always at the bottom. Two exceptions on small screens: a button the rider must
+  // tap is stuck to the bottom right under it (Book Service's Next bar on phones), so the panel
+  // sits just above that button; or a popup would be covered (Add your motorcycle on phones), so
+  // the panel goes to the top for that step.
+  const panelHalf = viewport.width >= 640 ? PANEL_HALF : viewport.width / 2 - EDGE;
+  const panelZone = {
+    top: viewport.height - panelHeight - EDGE,
+    bottom: viewport.height,
+    left: viewport.width / 2 - panelHalf,
+    right: viewport.width / 2 + panelHalf,
+  };
+  const keep = settled ? clearBox : null;
+  const panelBottom = keep && overlaps(keep, panelZone) ? viewport.height - keep.top + 8 : EDGE;
+  const panelAtTop = Boolean(shown && inPopup && overlaps(shown, panelZone));
 
-  const cardPosition = isMobile
-    ? mobileAtTop
-      ? 'top-3 inset-x-3'
-      : 'bottom-3 inset-x-3'
-    : '';
+  // The highlighted part and the button it needs are both left undimmed (one hole if they touch)
+  const holes = shown && keep ? (overlaps(keep, edges(shown)) ? [union(shown, keep)] : [shown, keep]) : shown ? [shown] : [];
+  const clip = holePath(holes, viewport.width, viewport.height);
+  const fade = reducedMotion() ? '' : 'transition-opacity duration-200';
+  const body = step.targets[targetIndex]?.body ?? step.body;
+  // "Continue", not "Next", so it is never mixed up with the page's own Next buttons
+  const nextLabel = isLast ? 'Done' : 'Continue';
+  // Back: to the step before, but never back to "Add your motorcycle" or "Open Book Service"
+  // (they are already done, and the page is already there)
+  const canGoBack = stepIdx > 0 && !STEPS[stepIdx - 1].skipIfDone;
+  // A tap outside the highlight: flash what should be tapped instead
+  const nudge = () => playNudge(showContinue ? nextRef.current : outlineRef.current);
 
-  return (
-    <div className="fixed inset-0 z-50 select-none">
-      <ScrollLock />
+  // At the end of <body>, above every popup (e.g. the Add your motorcycle popup)
+  return createPortal(
+    // pointer-events-none on the wrapper: on action steps the highlighted part underneath is used
+    <div
+      className="fixed inset-0 z-[70] select-none pointer-events-none"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="tour-title"
+      aria-describedby="tour-body"
+    >
+      {/* Dim and lightly blur everything except the highlighted part (and the button it needs).
+          The holes let taps through; the rest of the page can't be tapped. */}
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 backdrop-blur-[2px] pointer-events-auto"
+        style={{ clipPath: clip, WebkitClipPath: clip, backgroundColor: 'rgba(0, 0, 0, 0.68)' }}
+        onClick={(e) => {
+          e.stopPropagation();
+          nudge();
+        }}
+      />
 
-      {/* Dim everything except the highlighted part */}
-      <svg className="fixed inset-0 w-full h-full" aria-hidden="true">
-        <defs>
-          <mask id="motocare-tour-mask">
-            <rect width="100%" height="100%" fill="white" />
-            {visibleBox && (
-              <rect
-                x={visibleBox.left}
-                y={visibleBox.top}
-                width={visibleBox.width}
-                height={visibleBox.height}
-                rx={visibleBox.radius}
-                fill="black"
-              />
-            )}
-          </mask>
-        </defs>
-        {/* Plain black (no blue tint); darker in dark mode so the highlighted part still stands out */}
-        <rect
-          width="100%"
-          height="100%"
-          className="fill-black/55 dark:fill-black/70"
-          mask="url(#motocare-tour-mask)"
-        />
-      </svg>
-
-      {visibleBox && (
+      {/* Look-only steps: the highlighted part can't be tapped either */}
+      {!step.action && (
         <div
-          // Softer outline in dark mode so it doesn't glare
-          className="fixed pointer-events-none ring-2 ring-white/85 dark:ring-white/50 motion-safe:transition-all motion-safe:duration-200"
-          style={{
-            top: visibleBox.top,
-            left: visibleBox.left,
-            width: visibleBox.width,
-            height: visibleBox.height,
-            borderRadius: visibleBox.radius,
+          className="fixed inset-0 pointer-events-auto"
+          onClick={(e) => {
+            e.stopPropagation();
+            nudge();
           }}
-          aria-hidden="true"
         />
       )}
 
+      {/* Orange outline around the highlighted part, with a soft pulsing glow */}
+      {shown && (
+        <>
+          <div
+            aria-hidden="true"
+            className="fixed shadow-[0_0_0_8px_rgba(249,115,22,0.45),0_0_36px_10px_rgba(249,115,22,0.45)] motion-safe:animate-pulse"
+            style={{ top: shown.top, left: shown.left, width: shown.width, height: shown.height, borderRadius: shown.radius }}
+          />
+          <div
+            ref={outlineRef}
+            aria-hidden="true"
+            className="fixed border-[3px] border-orange-500 shadow-[0_0_0_2px_rgba(255,255,255,0.95)]"
+            style={{ top: shown.top, left: shown.left, width: shown.width, height: shown.height, borderRadius: shown.radius }}
+          />
+        </>
+      )}
+
+      {/* One panel, always in the same place: progress, what to do, then Back / Continue.
+          White in dark mode too, so it reads the same everywhere. */}
       <div
-        ref={cardRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="motocare-tour-title"
-        aria-describedby="motocare-tour-body"
-        className={`fixed z-[60] select-text motion-safe:transition-opacity motion-safe:duration-150 ${cardPosition} ${
-          settled ? 'opacity-100' : 'opacity-0 pointer-events-none'
+        ref={panelRef}
+        className={`force-light fixed inset-x-3 sm:inset-x-auto sm:left-[calc(50%-280px)] sm:w-[560px] pointer-events-auto bg-white border border-slate-200 rounded-2xl shadow-[0_12px_40px_-8px_rgba(0,0,0,0.6)] tour-in ${
+          panelBottom === EDGE && !panelAtTop ? 'mb-[env(safe-area-inset-bottom)]' : ''
         }`}
-        style={
-          isMobile
-            ? undefined
-            : placement
-              ? { top: placement.top, left: placement.left, width: CARD_WIDTH }
-              : { top: '50%', left: '50%', width: CARD_WIDTH, transform: 'translate(-50%, -50%)' }
-        }
+        style={panelAtTop ? { top: EDGE } : { bottom: panelBottom }}
       >
-        <div className="relative bg-white border border-slate-200 rounded-2xl shadow-2xl">
-          {placement?.side && <Arrow side={placement.side} offset={placement.arrow} />}
-
-          <div className="relative px-5 pt-4 pb-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500 tabular-nums">
-                {stepIdx + 1} {text.of} {TOUR_STEPS.length}
-              </span>
-              <button
-                type="button"
-                onClick={finish}
-                className="-mr-2 w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
-                aria-label={text.close}
-                title={text.close}
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <h2 id="motocare-tour-title" className="mt-1 text-base font-semibold text-slate-900 leading-snug">
-              {step.title[lang]}
-            </h2>
-            <p id="motocare-tour-body" className="mt-1.5 text-sm text-slate-600 leading-relaxed">
-              {step.body[lang]}
-            </p>
-
-            <div
-              className="mt-4 h-1 rounded-full bg-slate-100 overflow-hidden"
-              role="progressbar"
-              aria-valuemin={1}
-              aria-valuemax={TOUR_STEPS.length}
-              aria-valuenow={stepIdx + 1}
-              aria-label={`${stepIdx + 1} ${text.of} ${TOUR_STEPS.length}`}
-            >
-              <div
-                className="h-full rounded-full bg-orange-500 motion-safe:transition-[width] motion-safe:duration-300"
-                style={{ width: `${progress}%` }}
+        <div className="px-5 pt-4">
+          {/* Progress: one bar per step */}
+          <div className="flex gap-1" aria-hidden="true">
+            {STEPS.map((s, i) => (
+              <span
+                key={s.title}
+                className={`h-1.5 flex-1 rounded-full transition-colors duration-300 ${
+                  i <= stepIdx ? 'bg-orange-500' : 'bg-slate-200'
+                }`}
               />
-            </div>
+            ))}
+          </div>
 
-            <div className="mt-3 flex items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={switchLang}
-                className="text-xs font-medium text-slate-500 hover:text-slate-800 underline underline-offset-2 decoration-slate-300 cursor-pointer"
-                lang={lang === 'en' ? 'tl' : 'en'}
-              >
-                {text.other}
-              </button>
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <p className="text-xs font-semibold">
+              <span className="text-orange-600">{GUIDE_PARTS[step.part]}</span>
+              <span className="text-slate-400">
+                {' '}
+                · {stepIdx + 1} of {STEPS.length}
+              </span>
+            </p>
+            <button
+              type="button"
+              onClick={() => close(false)}
+              className="-my-2 -mr-2.5 h-9 px-2.5 rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-500"
+            >
+              Exit tour
+            </button>
+          </div>
 
-              <div className="flex items-center gap-2">
-                {!isFirst && (
-                  <button
-                    type="button"
-                    onClick={goBack}
-                    className="h-10 sm:h-9 px-3 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
-                  >
-                    {text.back}
-                  </button>
-                )}
-                <button
-                  ref={nextRef}
-                  type="button"
-                  onClick={goNext}
-                  className="h-10 sm:h-9 px-4 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-500"
-                >
-                  {isLast ? text.done : text.next}
-                </button>
-              </div>
-            </div>
+          <div aria-live="polite" className={`${fade} ${settled ? 'opacity-100' : 'opacity-0'}`}>
+            <h2 id="tour-title" className="mt-1 text-lg font-extrabold text-slate-900 leading-snug">
+              {step.title}
+            </h2>
+            <p id="tour-body" className="mt-1 text-[15px] text-slate-600 leading-relaxed">
+              <StepText text={body} />
+            </p>
           </div>
         </div>
-      </div>
-    </div>
-  );
-}
 
-/** Small pointer on the card edge, aimed at the highlighted part */
-function Arrow({ side, offset }: { side: Side; offset: number }) {
-  const base = 'absolute w-3 h-3 rotate-45 bg-white border-slate-200';
-  const half = 6; // half of the 12px square
-  if (side === 'bottom') {
-    return <span aria-hidden="true" className={`${base} border-l border-t`} style={{ top: -half - 1, left: offset - half }} />;
-  }
-  if (side === 'top') {
-    return <span aria-hidden="true" className={`${base} border-r border-b`} style={{ bottom: -half - 1, left: offset - half }} />;
-  }
-  if (side === 'right') {
-    return <span aria-hidden="true" className={`${base} border-l border-b`} style={{ left: -half - 1, top: offset - half }} />;
-  }
-  return <span aria-hidden="true" className={`${base} border-t border-r`} style={{ right: -half - 1, top: offset - half }} />;
+        {canGoBack || showContinue ? (
+          <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 px-3 py-3">
+            {canGoBack ? (
+              <button
+                type="button"
+                onClick={goBack}
+                disabled={!settled}
+                className="h-11 px-5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition cursor-pointer disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-500"
+              >
+                Back
+              </button>
+            ) : (
+              <span aria-hidden="true" />
+            )}
+            {showContinue && (
+              <button
+                ref={nextRef}
+                type="button"
+                onClick={advance}
+                disabled={!settled}
+                className="h-11 min-w-[120px] px-5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold shadow-md shadow-orange-500/40 transition cursor-pointer disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-500"
+              >
+                {nextLabel}
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="h-4" aria-hidden="true" />
+        )}
+      </div>
+    </div>,
+    document.body
+  );
 }

@@ -1,167 +1,224 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
-import { ShieldCheck, Eye, EyeOff, Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
+import { ArrowLeft, Check, Eye, EyeOff, Loader2, AlertCircle } from 'lucide-react';
 import MotoCareLogo from '../components/brand/MotoCareLogo';
+import PasswordHint from '../components/auth/PasswordHint';
+import FieldNote from '../components/ui/FieldNote';
+import { passwordChecks } from '../utils/validators';
+import { usePasswordOwner } from '../hooks/usePasswordOwner';
 
+const INPUT =
+  'w-full bg-slate-50 border border-slate-200 rounded-xl pl-3.5 pr-10 py-2.5 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 focus:bg-white text-sm transition';
+
+/** Opened from the "Reset your password" email: the link signs this browser in, then the user picks a new password. */
 export default function ResetPassword() {
   const navigate = useNavigate();
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [linkExpired, setLinkExpired] = useState(false);
+  // Where to sign in after the change (riders and the workshop have different sign-in pages)
+  const [doneLoginPath, setDoneLoginPath] = useState<string | null>(null);
+
+  // Same rules as sign-up, and the password can't contain their name or email
+  const passwordOwner = usePasswordOwner();
+  const passwordOk = passwordChecks(password, passwordOwner).every((c) => c.valid);
+  const matches = confirmPassword.length > 0 && password === confirmPassword;
+  // Required fields turn red with a message once left (or when Save is tapped)
+  const [touched, setTouched] = useState({ password: false, confirm: false });
+  const BAD = '!border-rose-400 focus:!border-rose-500 focus:!ring-rose-500/10';
 
   const handleUpdatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
-    setSuccessMessage(null);
 
-    if (password !== confirmPassword) {
-      setErrorMessage('Passwords do not match.');
-      return;
-    }
-
-    if (password.length < 8) {
-      setErrorMessage('Password must be at least 8 characters long.');
+    // Every missing or wrong field turns red, the cursor goes to the first, nothing is sent
+    const firstBad = !passwordOk ? 'new-password' : !matches ? 'confirm-password' : null;
+    if (firstBad) {
+      setTouched({ password: true, confirm: true });
+      document.getElementById(firstBad)?.focus();
       return;
     }
 
     setLoading(true);
     try {
-      const { data: updated, error } = await supabase.auth.updateUser({
-        password: password,
-      });
-
+      const { data: updated, error } = await supabase.auth.updateUser({ password });
       if (error) throw error;
 
       // Staff/admin links come from the Team page; send them back to the workshop login
       let loginPath = '/login';
       if (updated.user) {
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('role')
-          .eq('id', updated.user.id)
-          .maybeSingle();
+        const { data: profile } = await supabase.from('profiles').select('role').eq('id', updated.user.id).maybeSingle();
         if (profile?.role === 'admin' || profile?.role === 'staff') loginPath = '/internal/login';
       }
       // The reset link signed this browser in; sign out so the new password is used to log in
       await supabase.auth.signOut({ scope: 'local' });
 
-      // Magpadala ng signal sa lumang Tab 1 na tapos na ang reset
+      // Tell other open tabs that the reset is done
       const authChannel = new BroadcastChannel('motocare_auth_sync');
       authChannel.postMessage({ action: 'PASSWORD_RESET_SUCCESS' });
       authChannel.close();
 
-      setSuccessMessage('Password successfully updated! Redirecting to Sign In...');
-      setTimeout(() => {
-        navigate(loginPath, { replace: true });
-      }, 1500);
+      setDoneLoginPath(loginPath);
     } catch (err: unknown) {
-      setErrorMessage((err instanceof Error && err.message) || 'Failed to update password. Link may have expired.');
+      const msg = (err instanceof Error && err.message) || '';
+      // No session from the link: it expired or was already used
+      if (/session|expired|invalid|jwt/i.test(msg)) {
+        setLinkExpired(true);
+      } else if (/different from the old|same password/i.test(msg)) {
+        setErrorMessage('Pick a password that is different from your old one.');
+      } else {
+        setErrorMessage(msg || 'Could not change your password. Please try again.');
+      }
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-slate-100/60 text-slate-900 flex items-center justify-center p-4 sm:p-6 selection:bg-orange-500 selection:text-white">
-      <div className="max-w-md w-full bg-white border border-slate-200/80 rounded-2xl sm:rounded-[2rem] p-6 sm:p-8 shadow-xs space-y-6">
-        
-        <div className="flex justify-center">
-          <Link to="/" className="group" aria-label="MotoCare home">
-            <MotoCareLogo className="h-16 sm:h-20 w-auto text-slate-900 transition-transform group-hover:scale-[1.03]" />
-          </Link>
-        </div>
+    <div className="relative min-h-screen bg-white text-slate-900 flex flex-col selection:bg-orange-500 selection:text-white">
+      {/* Top bar (same as the sign-in page) */}
+      <header className="relative z-10 max-w-6xl w-full mx-auto px-4 sm:px-6 h-16 sm:h-20 flex items-center justify-between">
+        <Link to="/" className="group" aria-label="MotoCare home">
+          <MotoCareLogo className="h-11 sm:h-14 w-auto text-slate-900 transition-transform group-hover:scale-[1.03]" />
+        </Link>
+        <Link
+          to="/login"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 transition"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back to sign in</span>
+        </Link>
+      </header>
 
-        <div className="text-center space-y-1">
-          <div className="w-12 h-12 rounded-2xl bg-orange-50 text-orange-600 flex items-center justify-center mx-auto mb-2 border border-orange-200/80 shadow-2xs">
-            <ShieldCheck className="w-6 h-6" />
-          </div>
-          <h2 className="text-xl sm:text-2xl font-bold text-slate-900">Set New Password</h2>
-          <p className="text-xs text-slate-500">
-            Enter and confirm your new account password below.
-          </p>
-        </div>
-
-        {successMessage && (
-          <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-2 text-emerald-700 text-xs font-medium">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{successMessage}</span>
-          </div>
-        )}
-
-        {errorMessage && (
-          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-2 text-rose-700 text-xs font-medium">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{errorMessage}</span>
-          </div>
-        )}
-
-        <form onSubmit={handleUpdatePassword} className="space-y-4 text-xs sm:text-sm">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">New Password</label>
-            <div className="relative">
-              <input
-                type={showPassword ? 'text' : 'password'}
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 8 characters"
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-3.5 pr-10 py-2.5 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 focus:bg-white text-xs sm:text-sm transition"
-              />
+      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 sm:px-6 pb-12 pt-4">
+        <div className="max-w-md w-full bg-white border border-slate-200/80 rounded-[1.75rem] sm:rounded-[2rem] p-6 sm:p-8 shadow-xl shadow-slate-900/[0.04]">
+          {doneLoginPath ? (
+            /* Done */
+            <div className="text-center py-2">
+              <div className="w-14 h-14 bg-orange-50 text-orange-600 rounded-full flex items-center justify-center mx-auto">
+                <Check className="w-7 h-7" />
+              </div>
+              <h2 className="mt-4 text-2xl font-extrabold tracking-[-0.02em] text-slate-900">Password changed</h2>
+              <p className="mt-2 text-sm text-slate-600">Sign in with your new password.</p>
               <button
                 type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer p-1"
-                tabIndex={-1}
+                onClick={() => navigate(doneLoginPath, { replace: true })}
+                className="mt-6 w-full bg-orange-500 hover:bg-orange-600 text-white font-semibold py-3 rounded-full transition shadow-sm shadow-orange-500/20 active:scale-[0.98] cursor-pointer"
               >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                Sign in
               </button>
             </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Confirm New Password</label>
-            <div className="relative">
-              <input
-                type={showConfirmPassword ? 'text' : 'password'}
-                required
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Re-type new password"
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-3.5 pr-10 py-2.5 text-slate-900 placeholder-slate-400 focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 focus:bg-white text-xs sm:text-sm transition"
-              />
-              <button
-                type="button"
-                onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer p-1"
-                tabIndex={-1}
+          ) : linkExpired ? (
+            /* The link no longer works */
+            <div className="text-center py-2">
+              <div className="w-14 h-14 bg-slate-100 text-slate-500 rounded-full flex items-center justify-center mx-auto">
+                <AlertCircle className="w-7 h-7" />
+              </div>
+              <h2 className="mt-4 text-2xl font-extrabold tracking-[-0.02em] text-slate-900">This link has expired</h2>
+              <p className="mt-2 text-sm text-slate-600 leading-relaxed">
+                Reset links work once and only for a short time. Ask for a new one with <strong>Forgot password</strong> on the
+                sign-in page.
+              </p>
+              <Link
+                to="/login"
+                className="mt-6 block w-full bg-orange-500 hover:bg-orange-600 text-white font-semibold py-3 rounded-full transition shadow-sm shadow-orange-500/20 active:scale-[0.98]"
               >
-                {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
+                Go to sign in
+              </Link>
             </div>
-          </div>
+          ) : (
+            <>
+              <div className="text-center mb-6">
+                <span className="inline-flex items-center px-3.5 py-1 rounded-full text-xs font-medium bg-orange-100/70 text-orange-700">
+                  Forgot password
+                </span>
+                <h2 className="mt-3 text-3xl sm:text-4xl font-extrabold tracking-[-0.03em] text-slate-900">
+                  New <span className="text-orange-500">password</span>
+                </h2>
+                <p className="text-slate-500 text-sm mt-2">Choose a new password for your MotoCare account.</p>
+              </div>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white font-semibold py-3 rounded-full transition flex items-center justify-center gap-2 shadow-sm shadow-orange-500/20 active:scale-[0.98] cursor-pointer"
-          >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <span>Update Password</span>}
-          </button>
-        </form>
+              {errorMessage && (
+                <div role="alert" className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-2 text-rose-700 text-xs font-medium">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{errorMessage}</span>
+                </div>
+              )}
 
-        <div className="text-center pt-2">
-          <Link to="/login" className="text-xs text-orange-600 hover:text-orange-700 hover:underline font-semibold">
-            Cancel & Back to Sign In
-          </Link>
+              <form onSubmit={handleUpdatePassword} className="space-y-3.5 text-sm" noValidate>
+                <div>
+                  <label htmlFor="new-password" className="block text-xs font-semibold text-slate-700 mb-1">
+                    New password <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="new-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      autoFocus
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      onBlur={() => setTouched((t) => ({ ...t, password: true }))}
+                      placeholder="At least 8 characters"
+                      aria-invalid={touched.password && !passwordOk}
+                      className={`${INPUT} ${touched.password && !passwordOk ? BAD : ''}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer p-1"
+                      aria-label={showPassword ? 'Hide passwords' : 'Show passwords'}
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  {touched.password && !password && (
+                    <FieldNote tone="error">New password is required.</FieldNote>
+                  )}
+                  <PasswordHint password={password} owner={passwordOwner} />
+                </div>
+
+                <div>
+                  <label htmlFor="confirm-password" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Type it again <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    id="confirm-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    onBlur={() => setTouched((t) => ({ ...t, confirm: true }))}
+                    placeholder="Same password"
+                    aria-invalid={touched.confirm && !matches}
+                    className={`${INPUT} ${touched.confirm && !matches ? BAD : ''}`}
+                  />
+                  {touched.confirm && !confirmPassword && (
+                    <FieldNote tone="error">Type your new password again.</FieldNote>
+                  )}
+                  {confirmPassword.length > 0 && (
+                    <FieldNote tone={matches ? 'ok' : 'error'}>{matches ? 'Passwords match' : 'Passwords do not match.'}</FieldNote>
+                  )}
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full mt-2 bg-orange-500 hover:bg-orange-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold py-3 rounded-full transition flex items-center justify-center gap-2 shadow-sm shadow-orange-500/20 active:scale-[0.98] cursor-pointer"
+                >
+                  {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+                  Save new password
+                </button>
+              </form>
+            </>
+          )}
         </div>
-
-      </div>
+      </main>
     </div>
   );
 }

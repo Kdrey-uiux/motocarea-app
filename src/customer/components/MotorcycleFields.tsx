@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import FieldNote from '../../components/ui/FieldNote';
 import { Search, ChevronDown, Check } from '../../components/icons';
 import {
   getCompleteMotorcycleCatalog,
@@ -38,15 +39,17 @@ interface MotorcycleFieldsProps {
   onChange: (next: MotorcycleInput) => void;
   /** Keeps the input ids unique when two forms are on the page */
   idPrefix?: string;
-  /** Fields that need fixing get a red border (the message itself shows in a popup) */
+  /** Messages from the parent (e.g. a plate that is already saved); shown under the field */
   errors?: { model?: string; plate?: string };
+  /** After Save/Next was tapped: show every missing field, even ones not visited yet */
+  showMissing?: boolean;
 }
 
 /**
  * Model (with suggestions from the catalog), year and plate. Used by the
  * Add your motorcycle popup, Profile › My motorcycles, and Book Service.
  */
-export default function MotorcycleFields({ value, onChange, idPrefix = 'bike', errors }: MotorcycleFieldsProps) {
+export default function MotorcycleFields({ value, onChange, idPrefix = 'bike', errors, showMissing = false }: MotorcycleFieldsProps) {
   const catalog = useMotorcycleCatalog();
   const [isOpen, setIsOpen] = useState(false);
   const [isYearOpen, setIsYearOpen] = useState(false);
@@ -57,6 +60,12 @@ export default function MotorcycleFields({ value, onChange, idPrefix = 'bike', e
   const modelListRef = useRef<HTMLDivElement>(null);
   const yearButtonRef = useRef<HTMLButtonElement>(null);
   const yearListRef = useRef<HTMLDivElement>(null);
+  // Required fields: a field left empty turns red with its own message once the rider leaves it
+  const [touched, setTouched] = useState({ model: false, plate: false });
+  const modelError =
+    errors?.model || ((touched.model || showMissing) && !value.model.trim() ? 'Motorcycle model is required.' : undefined);
+  const plateError =
+    errors?.plate || ((touched.plate || showMissing) && !value.plate.trim() ? 'Plate number is required. No plate yet? Type TEMP.' : undefined);
 
   // Close the lists when tapping outside or pressing Escape
   useEffect(() => {
@@ -102,6 +111,7 @@ export default function MotorcycleFields({ value, onChange, idPrefix = 'bike', e
   };
 
   const label = 'text-sm font-semibold text-slate-800 block';
+  const labelNote = 'font-normal text-slate-500';
   // Clear "you can type here" boxes: visible border, dark typed text, plain (not italic) hint text
   const input =
     'w-full bg-white border border-slate-300 hover:border-slate-400 rounded-xl px-3.5 py-2.5 text-base sm:text-sm font-medium text-slate-900 placeholder:font-normal placeholder:not-italic placeholder:text-slate-400 focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/15 transition';
@@ -137,7 +147,7 @@ export default function MotorcycleFields({ value, onChange, idPrefix = 'bike', e
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1 relative sm:col-span-2" ref={boxRef}>
           <label htmlFor={`${idPrefix}-model`} className={label}>
-            Motorcycle model *
+            Motorcycle model <span className="text-rose-500">*</span>
           </label>
           <div className="relative" ref={modelInputRef}>
             <input
@@ -150,12 +160,15 @@ export default function MotorcycleFields({ value, onChange, idPrefix = 'bike', e
                 setIsOpen(true);
               }}
               onFocus={() => setIsOpen(true)}
+              onBlur={() => setTouched((t) => ({ ...t, model: true }))}
               placeholder="Type to search, e.g. Click, NMAX, Raider"
-              aria-invalid={Boolean(errors?.model)}
-              className={`${input} pr-8 ${errors?.model ? bad : ''}`}
+              aria-invalid={Boolean(modelError)}
+              aria-describedby={modelError ? `${idPrefix}-model-error` : undefined}
+              className={`${input} pr-8 ${modelError ? bad : ''}`}
             />
             <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
+          {modelError && !isOpen && <FieldError id={`${idPrefix}-model-error`}>{modelError}</FieldError>}
 
           {isOpen && (query ? true : catalog.length > 0) && (
             <FloatingPanel anchorRef={modelInputRef} panelRef={modelListRef} className="p-1.5">
@@ -184,7 +197,7 @@ export default function MotorcycleFields({ value, onChange, idPrefix = 'bike', e
 
         <div className="space-y-1">
           <label htmlFor={`${idPrefix}-plate`} className={label}>
-            Plate / MV file number *
+            Plate number <span className="text-rose-500">*</span> <span className={labelNote}>(TEMP if none)</span>
           </label>
           <input
             id={`${idPrefix}-plate`}
@@ -192,16 +205,19 @@ export default function MotorcycleFields({ value, onChange, idPrefix = 'bike', e
             autoComplete="off"
             value={value.plate}
             onChange={(e) => onChange({ ...value, plate: e.target.value.toUpperCase() })}
-            placeholder="e.g. ND 45821 (or TEMP if none yet)"
-            aria-invalid={Boolean(errors?.plate)}
-            className={`${input} uppercase placeholder:normal-case ${errors?.plate ? bad : ''}`}
+            onBlur={() => setTouched((t) => ({ ...t, plate: true }))}
+            placeholder="e.g. ND 45821"
+            aria-invalid={Boolean(plateError)}
+            aria-describedby={plateError ? `${idPrefix}-plate-error` : undefined}
+            className={`${input} uppercase placeholder:normal-case ${plateError ? bad : ''}`}
           />
+          {plateError && <FieldError id={`${idPrefix}-plate-error`}>{plateError}</FieldError>}
         </div>
 
         {/* Year: a small grid of years instead of the browser's long list */}
         <div className="space-y-1 relative" ref={yearRef}>
           <label htmlFor={`${idPrefix}-year`} className={label}>
-            Year model
+            Year <span className={labelNote}>(optional)</span>
           </label>
           <button
             ref={yearButtonRef}
@@ -218,6 +234,12 @@ export default function MotorcycleFields({ value, onChange, idPrefix = 'bike', e
 
           {isYearOpen && (
             <FloatingPanel anchorRef={yearButtonRef} panelRef={yearListRef} maxHeight={240} role="listbox" ariaLabel="Year model" className="p-2">
+              {/* Older models only list the years they were sold, so say why the list is short */}
+              {picked?.yearFrom && (
+                <p className="px-2 pt-1 pb-2 text-xs text-slate-500">
+                  {value.model} was sold {picked.yearTo && picked.yearTo !== picked.yearFrom ? `${picked.yearFrom} to ${picked.yearTo}` : `in ${picked.yearFrom}`}.
+                </p>
+              )}
               <div className="grid grid-cols-4 gap-1.5">
                 {[{ id: '', text: 'Not sure' }, ...years.map((y) => ({ id: String(y), text: String(y) }))].map((opt) => {
                   const isOn = value.year === opt.id;
@@ -245,5 +267,14 @@ export default function MotorcycleFields({ value, onChange, idPrefix = 'bike', e
         </div>
       </div>
     </div>
+  );
+}
+
+/** Red message under a field that needs fixing */
+function FieldError({ id, children }: { id: string; children: string }) {
+  return (
+    <FieldNote tone="error" id={id} className="!mt-0">
+      {children}
+    </FieldNote>
   );
 }

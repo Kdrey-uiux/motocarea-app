@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSidebarCollapsed } from '../hooks/useSidebarCollapsed';
 import PageGlow from '../components/ui/PageGlow';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -19,13 +19,14 @@ import SettingsTab from './tabs/SettingsTab';
 // Modals
 import ChangePasswordModal from './modals/ChangePasswordModal';
 import { hasPasswordSignIn } from '../lib/passwordChange';
-import { readBookingDraft, clearAllBookingDrafts } from '../utils/bookingDraft';
+import { readBookingDraft, clearAllBookingDrafts, clearBookingDraft } from '../utils/bookingDraft';
 import MessagesModal from './modals/MessagesModal';
 import ConfirmLogoutModal from '../components/auth/ConfirmLogoutModal';
 import CancelBookingModal from './modals/CancelBookingModal';
-import MotorcycleModal from './modals/MotorcycleModal';
-import { hasSkippedAddBike, rememberSkipAddBike } from '../lib/riderMotorcycles';
 import SpotlightTour from '../components/tutorial/SpotlightTour';
+import { WelcomeModal, AllSetModal } from '../components/tutorial/WelcomeTour';
+import { readGuide, reportGuide } from '../lib/guideSignals';
+import MotorcycleModal from './modals/MotorcycleModal';
 import { fetchMissedSummary, formatPauseDate, MISSED_POLICY, MissedSummary } from '../lib/missedPolicy';
 
 import { MessageSquare } from '../components/icons';
@@ -85,9 +86,8 @@ export default function CustomerDashboard() {
   const [motorcycles, setMotorcycles] = useState<Motorcycle[]>([]);
   // Latest garage for callbacks that must stay stable (reschedule pre-selection)
   const motorcyclesRef = useRef<Motorcycle[]>([]);
-  // New riders are asked for their motorcycle once the garage has loaded (unless they skipped it)
+  // A rider with no motorcycle must add one first (needed to book); asked once the garage has loaded
   const [bikesLoaded, setBikesLoaded] = useState(false);
-  const [skippedAddBike, setSkippedAddBike] = useState(false);
   // "Add your motorcycle" from the Overview (same popup, without the welcome wording)
   const [isAddBikeOpen, setIsAddBikeOpen] = useState(false);
   const [activeTickets, setActiveTickets] = useState<ServiceTicket[]>([]);
@@ -106,7 +106,6 @@ export default function CustomerDashboard() {
   const [cancelSuccessMsg, setCancelSuccessMsg] = useState<string | null>(null);
   const closeCancelToast = useCallback(() => setCancelSuccessMsg(null), []);
   const [selectedBikeId, setSelectedBikeId] = useState('');
-  const [isTourOpen, setIsTourOpen] = useState(false);
   const [rescheduleTicket, setRescheduleTicket] = useState<ServiceTicket | null>(null);
 
   const handleOpenReschedule = useCallback((ticket: ServiceTicket) => {
@@ -207,13 +206,6 @@ export default function CustomerDashboard() {
         if (isMounted) {
           setUserId(user.id);
           setCanChangePassword(hasPasswordSignIn(user));
-          setSkippedAddBike(hasSkippedAddBike(user.id));
-          // Brand new account: launch the guided walkthrough once
-          try {
-            if (!localStorage.getItem(`motocare_tour_seen_${user.id}`)) setIsTourOpen(true);
-          } catch {
-            // ignore
-          }
           const profile = await fetchRiderProfile(user.id);
 
           // Missing a mobile number, its SMS check or Terms consent: finish the profile first
@@ -343,6 +335,63 @@ export default function CustomerDashboard() {
     return () => window.removeEventListener('pageshow', handlePageShow);
   }, []);
 
+  // First motorcycle is required before anything else (a booking needs one)
+  const needsFirstBike = bikesLoaded && motorcycles.length === 0;
+
+  // Guide for new riders: Welcome screen → interactive guide (SpotlightTour) → "You're all set".
+  // Opens by itself once after the first sign-in, and any time from the Guide button.
+  const [guidePhase, setGuidePhase] = useState<'off' | 'welcome' | 'tour' | 'done'>('off');
+  const [guideBooked, setGuideBooked] = useState(false);
+  /** After Exit tour / Skip: a short note on where to find the guide again */
+  const [guideNote, setGuideNote] = useState(false);
+  const closeGuideNote = useCallback(() => setGuideNote(false), []);
+  const [tourClosed, setTourClosed] = useState(false);
+  const tourSeenKey = `motocare_tour_seen_${userId || 'guest'}`;
+  const tourSeen = useMemo(() => {
+    if (tourClosed) return true;
+    try {
+      return localStorage.getItem(tourSeenKey) === 'true';
+    } catch {
+      return true; // can't remember it: don't keep showing it
+    }
+  }, [tourSeenKey, tourClosed]);
+  const markTourSeen = useCallback(() => {
+    setTourClosed(true);
+    try {
+      localStorage.setItem(tourSeenKey, 'true');
+    } catch {
+      // Private window: it may open again next time
+    }
+  }, [tourSeenKey]);
+  useEffect(() => {
+    if (!userId || !bikesLoaded || tourSeen || guidePhase !== 'off') return;
+    const timer = window.setTimeout(() => {
+      setActiveTab('overview');
+      setGuidePhase('welcome');
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [userId, bikesLoaded, tourSeen, guidePhase, setActiveTab]);
+  const closeTour = useCallback(
+    (finished: boolean) => {
+      markTourSeen();
+      setGuideBooked(readGuide().booked);
+      // The tour's booking was practice only: don't leave it half-filled in Book Service
+      if (userId) clearBookingDraft(userId);
+      setGuidePhase(finished ? 'done' : 'off');
+      if (!finished) setGuideNote(true);
+    },
+    [markTourSeen, userId]
+  );
+  const openGuideHere = () => {
+    setIsMobileMenuOpen(false);
+    setActiveTab('overview');
+    setGuidePhase('welcome');
+  };
+  // What the guide waits on: a motorcycle saved, the page that is open
+  useEffect(() => {
+    reportGuide({ hasBike: motorcycles.length > 0, tab: activeTab });
+  }, [motorcycles.length, activeTab]);
+
   const handleLogout = () => {
     setIsLogoutModalOpen(true);
   };
@@ -441,7 +490,7 @@ export default function CustomerDashboard() {
           serviceHistory={serviceHistory}
           hardcopyRequests={hardcopyRequests}
           onToggleMobileMenu={() => setIsMobileMenuOpen(true)}
-          onOpenTutorial={() => setIsTourOpen(true)}
+          onOpenTutorial={needsFirstBike ? undefined : openGuideHere}
           themePreference={themePreference}
           isDarkTheme={isDarkTheme}
           onChangeTheme={setThemePreference}
@@ -618,7 +667,7 @@ export default function CustomerDashboard() {
 
       {/* Workshop Chat button: on the Dashboard only. Opens the chat as a popup right here.
           Hidden for a blocked rider (they can't send messages). */}
-      {blockedReason === null && activeTab === 'overview' && !isChatOpen && (
+      {blockedReason === null && activeTab === 'overview' && !isChatOpen && guidePhase === 'off' && (
         <button
           id="tour-helpdesk-chat"
           type="button"
@@ -675,25 +724,19 @@ export default function CustomerDashboard() {
         loading={isCancellingTicket}
       />
 
-      {/* New rider: "What do you ride?" (after the walkthrough, only while they have no motorcycle) */}
+      {/* No motorcycle yet: it must be added first (a booking needs one). Can't be closed or
+          skipped; Sign out is the only other way out. */}
       {userId && (
         <MotorcycleModal
-          isOpen={isAddBikeOpen || (bikesLoaded && motorcycles.length === 0 && !skippedAddBike && !isTourOpen)}
-          welcome={!isAddBikeOpen}
+          // After the guide: the first motorcycle is asked for once the guide is done or skipped
+          isOpen={isAddBikeOpen || (needsFirstBike && (guidePhase === 'tour' || (guidePhase === 'off' && tourSeen)))}
+          required={needsFirstBike}
           userId={userId}
           motorcycles={motorcycles}
-          onClose={() => {
-            if (isAddBikeOpen) return setIsAddBikeOpen(false);
-            rememberSkipAddBike(userId);
-            setSkippedAddBike(true);
-          }}
-          onSkip={() => {
-            rememberSkipAddBike(userId);
-            setSkippedAddBike(true);
-          }}
+          onClose={() => setIsAddBikeOpen(false)}
+          onSignOut={executeLogout}
           onSaved={(bike) => {
             // Close right away (the garage reloads in the background)
-            setSkippedAddBike(true);
             setIsAddBikeOpen(false);
             if (bike) setSelectedBikeId(bike.id);
             loadDashboardData(userId);
@@ -701,16 +744,41 @@ export default function CustomerDashboard() {
         />
       )}
 
-      {/* Streamlined Interactive Guided Tab Walkthrough */}
-      <SpotlightTour
-        isOpen={isTourOpen}
-        onClose={() => {
-          setIsTourOpen(false);
-          setActiveTab('overview');
-        }}
-        userId={userId}
-        activeTab={activeTab}
-        onTabChange={(tab) => setActiveTab(tab)}
+      {/* Dashboard guide: Welcome screen, then the tour (highlight + one panel at the bottom) */}
+      {guidePhase === 'welcome' && (
+        <WelcomeModal
+          firstName={userProfile?.full_name?.trim().split(/\s+/)[0] || 'Rider'}
+          onStart={() => {
+            // The tour's booking starts clean: no old draft, not in reschedule mode
+            setRescheduleTicket(null);
+            if (userId) clearBookingDraft(userId);
+            setGuidePhase('tour');
+          }}
+          onSkip={() => {
+            markTourSeen();
+            setGuidePhase('off');
+            setGuideNote(true);
+          }}
+        />
+      )}
+      <SpotlightTour isOpen={guidePhase === 'tour'} onClose={closeTour} onTabChange={(tab) => setActiveTab(tab as TabType)} />
+      {guidePhase === 'done' && (
+        <AllSetModal
+          booked={guideBooked}
+          onBook={() => {
+            setGuidePhase('off');
+            setActiveTab('book');
+          }}
+          onClose={() => setGuidePhase('off')}
+        />
+      )}
+      <TopToast
+        toast={
+          guideNote
+            ? { key: 2, tone: 'info', title: 'Tour closed', message: 'Tap Guide (the book icon) at the top anytime to see it again.' }
+            : null
+        }
+        onClose={closeGuideNote}
       />
     </div>
   );
