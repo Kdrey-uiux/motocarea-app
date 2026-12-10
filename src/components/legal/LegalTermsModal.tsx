@@ -159,7 +159,7 @@ export default function LegalTermsModal({
             ========================================================================= */}
         <div className="px-5 sm:px-6 py-3.5 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
           <div className="flex items-center gap-2 text-xs text-slate-500">
-            <CheckCircle2 className={`w-4 h-4 shrink-0 ${hasAgreed || (mustRead && bothRead) ? 'text-emerald-500' : 'text-slate-400'}`} />
+            <CheckCircle2 className={`w-4 h-4 shrink-0 ${hasAgreed || (mustRead && bothRead) ? 'text-orange-500' : 'text-slate-400'}`} />
             <span>
               {hasAgreed
                 ? 'You have previously accepted these terms.'

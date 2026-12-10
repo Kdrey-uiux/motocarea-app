@@ -239,8 +239,7 @@ export default function CompleteProfile() {
       <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-2 pb-10 sm:pb-14 grid lg:grid-cols-[1fr_minmax(0,30rem)] gap-8 lg:gap-16 items-center">
         {/* Intro: centered above the form on phones, beside it on desktop */}
         <section className="text-center lg:text-left max-w-xl mx-auto lg:mx-0 animate-in fade-in slide-in-from-bottom-2 duration-500">
-          <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-semibold bg-orange-100/70 text-orange-700">
-            <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
+          <span className="inline-flex items-center px-3.5 py-1 rounded-full text-xs font-semibold bg-orange-100/70 text-orange-700">
             One last step
           </span>
           <h1 className="mt-3 text-[2rem] leading-[1.05] sm:text-5xl lg:text-6xl font-extrabold tracking-[-0.035em] text-slate-900">
@@ -300,13 +299,13 @@ export default function CompleteProfile() {
         >
           {/* Progress: account made, profile left */}
           <div className="flex items-center gap-2 text-xs font-semibold">
-            <span className="inline-flex items-center gap-1.5 text-emerald-600">
-              <span className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center">
+            <span className="inline-flex items-center gap-1.5 text-slate-500">
+              <span className="w-5 h-5 rounded-full bg-orange-100 text-orange-600 flex items-center justify-center">
                 <Check className="w-3 h-3" />
               </span>
               Account
             </span>
-            <span className="flex-1 h-px bg-gradient-to-r from-emerald-300 to-orange-300" />
+            <span className="flex-1 h-px bg-gradient-to-r from-orange-200 to-orange-300" />
             <span className="inline-flex items-center gap-1.5 text-orange-600">
               <span className="w-5 h-5 rounded-full bg-orange-500 text-white flex items-center justify-center text-[11px]">2</span>
               Your details

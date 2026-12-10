@@ -29,7 +29,7 @@ export default function InternalLogin() {
     return () => root.classList.remove('ios-ui');
   }, []);
 
-  // Prefill the remembered workstation email
+  // Prefill the email remembered on this computer
   const [email, setEmail] = useState(getRememberedEmail);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -39,7 +39,12 @@ export default function InternalLogin() {
   // Cloudflare check (only when a site key is set): one token per sign-in try
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   const captchaRef = useRef<TurnstileHandle>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Signed out by the console because the owner turned this account off
+  const [errorMessage, setErrorMessage] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get('ended') === '1'
+      ? 'You were signed out because this account was turned off. Please ask the shop owner.'
+      : null
+  );
   const [opening, setOpening] = useState(false);
 
   // Already logged in on this tab: go straight to the console
@@ -185,7 +190,7 @@ export default function InternalLogin() {
                 onChange={(e) => setRememberMe(e.target.checked)}
                 className="rounded border-slate-300 text-orange-600 focus:ring-orange-500 h-3.5 w-3.5 cursor-pointer"
               />
-              <span>Remember this workstation</span>
+              <span>Remember my email</span>
             </label>
           </div>
 

@@ -64,7 +64,7 @@ export default function CancelBookingModal({
       <ScrollLock />
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white w-full sm:max-w-sm rounded-t-[2rem] sm:rounded-[2rem] px-5 pt-3 sm:p-7 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl text-left animate-in fade-in slide-in-from-bottom-4 sm:zoom-in-95 duration-200"
+        className="bg-white w-full max-h-[calc(100dvh-1rem)] overflow-y-auto sm:max-w-sm rounded-t-[2rem] sm:rounded-[2rem] px-5 pt-3 sm:p-7 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl text-left animate-in fade-in slide-in-from-bottom-4 sm:zoom-in-95 duration-200"
       >
         {/* Phones: grab handle, like other bottom sheets */}
         <div className="sm:hidden mx-auto mb-4 h-1.5 w-10 rounded-full bg-slate-200" aria-hidden="true" />

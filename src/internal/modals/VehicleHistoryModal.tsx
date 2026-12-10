@@ -19,20 +19,20 @@ interface VehicleHistoryModalProps {
 }
 
 /** Plain-language status for a past or current visit */
-function visitStatus(t: InternalTicket): { label: string; dot: string } {
+function visitStatus(t: InternalTicket): { label: string; dot: string; text: string } {
   switch (t.status) {
     case 'COMPLETED':
-      return { label: 'Released', dot: 'bg-emerald-500' };
+      return { label: 'Released', dot: 'bg-emerald-500', text: 'text-emerald-700' };
     case 'CANCELLED':
     case 'CANCELLED_BY_ADMIN':
-      return { label: 'Cancelled', dot: 'bg-slate-400' };
+      return { label: 'Cancelled', dot: 'bg-slate-400', text: 'text-slate-500' };
     case 'MISSED':
     case 'NO_SHOW':
-      return { label: 'Missed', dot: 'bg-rose-500' };
+      return { label: 'Missed', dot: 'bg-rose-500', text: 'text-rose-600' };
     case 'READY_FOR_PICKUP':
-      return { label: 'Ready for pickup', dot: 'bg-orange-500' };
+      return { label: 'Ready for pickup', dot: 'bg-orange-500', text: 'text-orange-700' };
     default:
-      return { label: `Stage ${t.stage} · ${stageName(t.stage)}`, dot: 'bg-orange-500' };
+      return { label: `Stage ${t.stage} · ${stageName(t.stage)}`, dot: 'bg-orange-500', text: 'text-orange-700' };
   }
 }
 
@@ -136,10 +136,7 @@ export default function VehicleHistoryModal({ vehicle, tickets, isOpen, onClose 
                               )}
                             </p>
                           </div>
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-medium whitespace-nowrap shrink-0">
-                            <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`} />
-                            {status.label}
-                          </span>
+                          <span className={`text-xs font-semibold whitespace-nowrap shrink-0 ${status.text}`}>{status.label}</span>
                         </div>
                       </div>
                     </li>

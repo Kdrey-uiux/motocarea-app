@@ -45,7 +45,7 @@ export default function ConfirmLogoutModal({
         aria-modal="true"
         aria-labelledby="logout-title"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[20rem] sm:max-w-[24rem] space-y-2 animate-in zoom-in-95 fade-in duration-300 ease-out"
+        className="w-full max-h-[calc(100dvh-2rem)] overflow-y-auto max-w-[20rem] sm:max-w-[24rem] space-y-2 animate-in zoom-in-95 fade-in duration-300 ease-out"
       >
         {/* The question + the action */}
         <div className="bg-white border border-slate-200/80 rounded-[1.4rem] overflow-hidden card-elevated shadow-2xl">

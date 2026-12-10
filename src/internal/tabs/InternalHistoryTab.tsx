@@ -47,10 +47,10 @@ function formatDay(iso: string): string {
   });
 }
 
-const STATUS_LOOK: Record<Exclude<HistoryFilter, 'ALL'>, { label: string; dot: string }> = {
-  RELEASED: { label: 'Released', dot: 'bg-emerald-500' },
-  CANCELLED: { label: 'Cancelled', dot: 'bg-slate-400' },
-  MISSED: { label: 'Missed', dot: 'bg-rose-500' },
+const STATUS_LOOK: Record<Exclude<HistoryFilter, 'ALL'>, { label: string; text: string }> = {
+  RELEASED: { label: 'Released', text: 'text-emerald-700' },
+  CANCELLED: { label: 'Cancelled', text: 'text-slate-500' },
+  MISSED: { label: 'Missed', text: 'text-rose-600' },
 };
 
 /** Released motorcycles and closed bookings. Today's work stays in the Queue and Workshop. */
@@ -169,10 +169,7 @@ export default function InternalHistoryTab({
     if (!kind) return null;
     const look = STATUS_LOOK[kind];
     return (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-medium whitespace-nowrap">
-        <span className={`w-1.5 h-1.5 rounded-full ${look.dot}`} />
-        {look.label}
-      </span>
+      <span className={`text-xs font-semibold whitespace-nowrap ${look.text}`}>{look.label}</span>
     );
   };
 
@@ -186,7 +183,7 @@ export default function InternalHistoryTab({
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
-            placeholder="Search ticket, customer, phone or plate"
+            placeholder="Search name, ticket, phone, plate"
             aria-label="Search history"
             value={searchQuery}
             onChange={(e) => {

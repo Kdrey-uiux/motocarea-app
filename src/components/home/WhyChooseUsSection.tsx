@@ -20,7 +20,7 @@ const PERKS = [
   {
     icon: Clock,
     title: 'Prompt Turnaround',
-    desc: 'One booking per workstation each day, so every bike gets attention.',
+    desc: 'We only take the bookings our mechanics can finish each day, so every bike gets attention.',
     tone: 'bg-slate-800',
     shape: 'absolute right-0 top-0 w-24 h-full bg-gradient-to-l from-white/5 to-transparent',
   },
@@ -28,7 +28,7 @@ const PERKS = [
     icon: Radio,
     title: 'Live Tracking',
     desc: 'Follow all five repair stages from your phone.',
-    tone: 'bg-amber-500',
+    tone: 'bg-orange-500',
     shape: 'absolute -right-8 bottom-4 w-32 h-16 rounded-t-full border-[14px] border-b-0 border-white/20',
   },
   {

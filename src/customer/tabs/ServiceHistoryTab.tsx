@@ -20,7 +20,7 @@ import {
   Star,
   Loader2
 } from '../../components/icons';
-import { BTN_SECONDARY } from '../../components/ui/buttonStyles';
+import { BTN_PRIMARY, BTN_SECONDARY } from '../../components/ui/buttonStyles';
 import { getTicketDisplayDate } from '../../utils/ticketDates';
 import { printDocument } from '../../utils/printDocument';
 import { PrintPortal } from '../../components/print/PrintTemplate';
@@ -99,12 +99,17 @@ export default function ServiceHistoryTab({
   const [hoverRating, setHoverRating] = useState<number>(0);
   const [reviewComment, setReviewComment] = useState<string>('');
   const [isSubmittingReview, setIsSubmittingReview] = useState<boolean>(false);
+  // Shown next to the send button when sending the rating failed
+  const [reviewError, setReviewError] = useState('');
+  const closeRatingModal = () => {
+    setRatingTargetTicket(null);
+    setReviewError('');
+  };
 
   const handleSubmitReview = async (ticket: ServiceTicket) => {
-    if (reviewRating < 1) {
-      alert('Please select a star rating between 1 and 5 stars.');
-      return;
-    }
+    // The button stays off until a star is tapped
+    if (reviewRating < 1) return;
+    setReviewError('');
     setIsSubmittingReview(true);
     try {
       const newReview: TicketReview = {
@@ -131,7 +136,7 @@ export default function ServiceHistoryTab({
       }
     } catch (err) {
       console.error('Failed to submit review:', err);
-      alert('Failed to submit review. Please check your network connection.');
+      setReviewError("Couldn't send your rating. Please check your connection and try again.");
     } finally {
       setIsSubmittingReview(false);
     }
@@ -231,6 +236,7 @@ export default function ServiceHistoryTab({
                 setRatingTargetTicket(item);
                 setReviewRating(5);
                 setReviewComment('');
+                setReviewError('');
               }}
               className={`${grow} h-9 px-4 rounded-full bg-white border border-slate-300 text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.12)] hover:border-slate-400 hover:shadow-[0_2px_4px_rgba(15,23,42,0.08),0_6px_14px_-4px_rgba(15,23,42,0.18)] text-sm font-semibold whitespace-nowrap transition cursor-pointer`}
             >
@@ -239,7 +245,10 @@ export default function ServiceHistoryTab({
           ))}
         <button
           type="button"
-          onClick={() => setSelectedTicket(item)}
+          onClick={() => {
+            setSelectedTicket(item);
+            setReviewError('');
+          }}
           className={`${grow} h-9 px-4 rounded-full bg-white border border-slate-300 text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.12)] hover:border-slate-400 hover:shadow-[0_2px_4px_rgba(15,23,42,0.08),0_6px_14px_-4px_rgba(15,23,42,0.18)] text-sm font-semibold whitespace-nowrap transition cursor-pointer`}
         >
           {status.key === 'released' ? 'View slip' : 'View details'}
@@ -329,7 +338,7 @@ export default function ServiceHistoryTab({
         {serviceHistory.length > 0 && (
           <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
             {(
-              <div className="grid grid-cols-4 gap-1.5 sm:flex" role="group" aria-label="Status">
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Status">
                 {statusChips.map((chip) => {
                   const isOn = statusFilter === chip.key;
                   return (
@@ -341,7 +350,7 @@ export default function ServiceHistoryTab({
                         setPage(1);
                       }}
                       aria-pressed={isOn}
-                      className={`h-9 px-1.5 sm:px-4 rounded-full text-xs min-[400px]:text-[13px] sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
+                      className={`flex-auto sm:flex-none h-9 px-2.5 sm:px-4 rounded-full text-xs min-[400px]:text-[13px] sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
                         isOn
                           ? 'bg-orange-500 text-white'
                           : chip.count === 0
@@ -766,7 +775,7 @@ export default function ServiceHistoryTab({
                     {review ? (
                       <div className="rounded-2xl border border-slate-200 px-4 py-3 text-sm">
                         <span className="text-slate-500 block">Your rating</span>
-                        <span className="font-semibold text-amber-600">{review.rating} out of 5</span>
+                        <span className="font-semibold text-orange-600">{review.rating} out of 5</span>
                         {review.comment && <p className="text-slate-600 mt-1">"{review.comment}"</p>}
                       </div>
                     ) : done ? (
@@ -785,7 +794,7 @@ export default function ServiceHistoryTab({
                             >
                               <Star
                                 className={`w-6 h-6 ${
-                                  (hoverRating || reviewRating) >= star ? 'text-amber-400 fill-amber-400' : 'text-slate-200'
+                                  (hoverRating || reviewRating) >= star ? 'text-orange-400 fill-orange-400' : 'text-slate-200'
                                 }`}
                               />
                             </button>
@@ -798,11 +807,16 @@ export default function ServiceHistoryTab({
                           placeholder="How was the work? (optional)"
                           className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-sm text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-orange-500"
                         />
+                        {reviewError && !ratingTargetTicket && (
+                          <p role="alert" className="text-xs text-rose-600">
+                            {reviewError}
+                          </p>
+                        )}
                         <button
                           type="button"
                           disabled={isSubmittingReview || reviewRating === 0}
                           onClick={() => handleSubmitReview(selectedTicket)}
-                          className="w-full sm:w-auto px-5 py-2.5 bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white font-semibold text-sm rounded-full transition cursor-pointer flex items-center justify-center gap-1.5"
+                          className={`${BTN_PRIMARY} w-full sm:w-auto`}
                         >
                           {isSubmittingReview && <Loader2 className="w-4 h-4 animate-spin" />}
                           <span>Send rating</span>
@@ -816,7 +830,7 @@ export default function ServiceHistoryTab({
                     <button
                       type="button"
                       onClick={() => setSelectedTicket(null)}
-                      className="flex-1 h-11 rounded-full border border-slate-200 text-slate-700 font-semibold text-sm hover:bg-slate-50 cursor-pointer"
+                      className={`${BTN_SECONDARY} flex-1`}
                     >
                       Close
                     </button>
@@ -824,7 +838,7 @@ export default function ServiceHistoryTab({
                       <button
                         type="button"
                         onClick={handlePrint}
-                        className="flex-1 h-11 rounded-full bg-orange-500 hover:bg-orange-600 text-white font-semibold text-sm cursor-pointer"
+                        className={`${BTN_PRIMARY} flex-1`}
                       >
                         Print
                       </button>
@@ -855,90 +869,87 @@ export default function ServiceHistoryTab({
       {/* Standalone Rating Modal when clicking [Rate Service] */}
       {ratingTargetTicket && (
         createPortal(
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3 sm:p-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSubmittingReview) closeRatingModal();
+          }}
+        >
           <ScrollLock />
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl relative">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-full bg-amber-50 text-amber-500 flex items-center justify-center">
-                  <Star className="w-4 h-4 fill-current" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">Rate Workshop Service</h3>
-                  <p className="text-xs text-slate-500">
-                    {ratingTargetTicket.motorcycles?.model || 'Motorcycle'} · {ratingTargetTicket.ticket_code}
-                  </p>
-                </div>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="rate-service-title"
+            className="modal-surface bg-white border border-slate-200 rounded-2xl max-w-md w-full max-h-[calc(100dvh-1.5rem)] overflow-y-auto p-5 space-y-4 shadow-2xl relative"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 id="rate-service-title" className="text-base font-bold text-slate-900">
+                  Rate this service
+                </h3>
+                <p className="text-[13px] text-slate-500 break-words">
+                  {ratingTargetTicket.motorcycles?.model || 'Motorcycle'} · {ratingTargetTicket.ticket_code}
+                </p>
               </div>
               <button
                 type="button"
-                onClick={() => setRatingTargetTicket(null)}
-                className="p-1 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                onClick={closeRatingModal}
+                className="w-8 h-8 -mt-1 -mr-1 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center shrink-0 cursor-pointer"
+                aria-label="Close"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="space-y-3">
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1.5">
-                  Rating:
-                </label>
-                <div className="flex items-center gap-1">
-                  {[1, 2, 3, 4, 5].map((star) => (
-                    <button
-                      key={star}
-                      type="button"
-                      onClick={() => setReviewRating(star)}
-                      onMouseEnter={() => setHoverRating(star)}
-                      onMouseLeave={() => setHoverRating(0)}
-                      className="p-1 text-slate-300 hover:scale-110 transition cursor-pointer"
-                    >
-                      <Star
-                        className={`w-6 h-6 ${
-                          (hoverRating || reviewRating) >= star
-                            ? 'text-amber-400 fill-amber-400'
-                            : 'text-slate-200'
-                        }`}
-                      />
-                    </button>
-                  ))}
-                  <span className="text-xs font-bold text-slate-700 ml-2">
-                    {reviewRating} of 5 Stars
-                  </span>
-                </div>
+              <div className="flex items-center gap-1">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    key={star}
+                    type="button"
+                    onClick={() => setReviewRating(star)}
+                    onMouseEnter={() => setHoverRating(star)}
+                    onMouseLeave={() => setHoverRating(0)}
+                    className="p-1 cursor-pointer"
+                    aria-label={`${star} out of 5`}
+                  >
+                    <Star
+                      className={`w-7 h-7 ${
+                        (hoverRating || reviewRating) >= star ? 'text-orange-400 fill-orange-400' : 'text-slate-200'
+                      }`}
+                    />
+                  </button>
+                ))}
+                <span className="text-sm font-semibold text-slate-700 ml-2">{reviewRating} out of 5</span>
               </div>
 
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-700 block">
-                  Feedback & Comments (Optional):
-                </label>
-                <textarea
-                  rows={3}
-                  value={reviewComment}
-                  onChange={(e) => setReviewComment(e.target.value)}
-                  placeholder="Share feedback on repair quality, turnaround time, or technician professionalism..."
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-orange-500 transition resize-none"
-                />
-              </div>
+              <textarea
+                rows={3}
+                value={reviewComment}
+                onChange={(e) => setReviewComment(e.target.value)}
+                placeholder="How was the work? (optional)"
+                aria-label="Comment (optional)"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-orange-500 transition resize-none"
+              />
+              {reviewError && (
+                <p role="alert" className="text-xs text-rose-600">
+                  {reviewError}
+                </p>
+              )}
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setRatingTargetTicket(null)}
-                className="px-4 py-2 rounded-full border border-slate-200 text-slate-600 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
-              >
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+              <button type="button" onClick={closeRatingModal} className={`${BTN_SECONDARY} w-full sm:w-auto`}>
                 Cancel
               </button>
               <button
                 type="button"
                 disabled={isSubmittingReview || reviewRating === 0}
                 onClick={() => handleSubmitReview(ratingTargetTicket)}
-                className="px-5 py-2 bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white font-bold text-xs rounded-full shadow-xs transition cursor-pointer flex items-center gap-1.5"
+                className={`${BTN_PRIMARY} w-full sm:w-auto`}
               >
-                {isSubmittingReview && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Submit Review</span>
+                {isSubmittingReview && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>Send rating</span>
               </button>
             </div>
           </div>

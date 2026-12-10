@@ -94,9 +94,3 @@ export function nextServiceShort(info: NextServiceInfo): string {
   return info.dueDate ? formatServiceDate(info.dueDate) : 'After first service';
 }
 
-export const NEXT_SERVICE_BADGE: Record<NextServiceStatus, { label: string; className: string }> = {
-  NO_RECORD: { label: 'No record yet', className: 'bg-slate-100 text-slate-600 border-slate-200' },
-  ON_SCHEDULE: { label: 'On Schedule', className: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-  DUE_SOON: { label: 'Due Soon', className: 'bg-amber-50 text-amber-800 border-amber-200' },
-  OVERDUE: { label: 'Overdue', className: 'bg-rose-50 text-rose-700 border-rose-200' },
-};

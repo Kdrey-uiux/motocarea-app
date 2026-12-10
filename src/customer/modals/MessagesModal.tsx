@@ -290,15 +290,15 @@ export default function MessagesModal({
         return notice('Hardcopy requested', 'text-white', [bike, data.purpose && `For: ${data.purpose}`]);
       case 'HARDCOPY_STATUS_UPDATE':
         return data.status === 'READY_FOR_PICKUP'
-          ? notice('Hardcopy ready', 'text-emerald-700', [data.message || 'Your stamped copy is ready at the front desk.'])
+          ? notice('Hardcopy ready', 'text-orange-700', [data.message || 'Your stamped copy is ready at the front desk.'])
           : notice('Hardcopy update', 'text-slate-900', [data.message || bike]);
       case 'BOOKING_REMINDER':
-        return notice('Drop-off today', 'text-amber-700', [
+        return notice('Drop-off today', 'text-orange-700', [
           `Bring your ${bike || 'motorcycle'} in the ${data.timeWindow || 'time you picked'}.`,
           data.ticketCode && `Ticket ${data.ticketCode}`,
         ]);
       case 'RESCHEDULE_CONFIRMED':
-        return notice('Booking moved', 'text-emerald-700', [
+        return notice('Booking moved', 'text-slate-900', [
           [data.newDropoffDate, data.newTimeWindow].filter(Boolean).join(' · '),
           data.ticketCode && `Ticket ${data.ticketCode}`,
         ]);

@@ -407,7 +407,7 @@ export default function InternalFleetTab({ tickets }: InternalFleetTabProps) {
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                placeholder="Search plate, model, owner or phone"
+                placeholder="Search plate, model, owner"
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
@@ -631,8 +631,7 @@ export default function InternalFleetTab({ tickets }: InternalFleetTabProps) {
                           {model.cc_displacement ? `${model.cc_displacement} cc` : '—'}
                         </td>
                         <td className="py-3 px-4">
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-medium whitespace-nowrap">
-                            <span className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                          <span className={`text-xs font-semibold whitespace-nowrap ${isActive ? 'text-slate-700' : 'text-slate-400'}`}>
                             {isActive ? 'Bookable' : 'Hidden from booking'}
                           </span>
                         </td>
@@ -677,7 +676,7 @@ export default function InternalFleetTab({ tickets }: InternalFleetTabProps) {
       {isRegisterOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
           <ScrollLock />
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-4 text-xs">
+          <div className="bg-white rounded-3xl max-w-md w-full max-h-[calc(100dvh-2rem)] overflow-y-auto p-6 shadow-2xl border border-slate-100 space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="font-bold text-sm sm:text-base text-slate-900 flex items-center gap-2">
                 <Bike className="w-5 h-5 text-orange-600" />
@@ -813,7 +812,7 @@ export default function InternalFleetTab({ tickets }: InternalFleetTabProps) {
       {isAddModelOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
           <ScrollLock />
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-4 text-xs">
+          <div className="bg-white rounded-3xl max-w-md w-full max-h-[calc(100dvh-2rem)] overflow-y-auto p-6 shadow-2xl border border-slate-100 space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="font-bold text-sm sm:text-base text-slate-900 flex items-center gap-2">
                 <BookOpen className="w-5 h-5 text-orange-600" />

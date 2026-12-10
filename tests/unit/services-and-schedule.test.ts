@@ -8,6 +8,13 @@ import {
   SERVICE_RULES,
   serviceBlockReason,
   servicesIncludedBy,
+  pickAllServices,
+  serviceLevel,
+  sortServicesByLevel,
+  isQuickService,
+  SERVICE_LEVEL_ORDER,
+  SERVICE_CATEGORIES,
+  OTHER_SERVICE_ID,
 } from '../../src/utils/serviceCatalog';
 import { PMS_INTERVAL_MONTHS, describeDaysLeft, getNextService, suggestBikeToBook } from '../../src/utils/serviceSchedule';
 import type { Motorcycle, ServiceTicket } from '../../src/types/dashboard';
@@ -54,6 +61,83 @@ describe('Service list', () => {
 
   it('starts overhauls in the morning only', () => {
     expect(MORNING_ONLY_SERVICES).toEqual(['Top Overhaul / Refresh', 'Engine Overhaul']);
+  });
+});
+
+describe('Quick, Standard and Major (easy to hard)', () => {
+  const catalog = BASE_MOTORCYCLE_SERVICES;
+  const level = (name: string) => serviceLevel(name, catalog);
+
+  it('Quick: 1 hour or less, with no lift', () => {
+    expect(level('Change Oil')).toBe('quick');
+    expect(level('Check-up / Diagnose')).toBe('quick');
+    expect(level('Throttle Body Cleaning')).toBe('quick'); // exactly 1 hour
+  });
+
+  it('Standard: more than 1 hour, or needs a lift, up to 4 hours', () => {
+    expect(level('Change Mags Bearing')).toBe('standard'); // 1 hour, but on a lift
+    expect(level('CVT Cleaning')).toBe('standard');
+    expect(level('Magneto Clean / Paint')).toBe('standard'); // exactly 4 hours
+  });
+
+  it('Major: more than 4 hours (only the overhauls in the shop list)', () => {
+    const major = catalog.filter((s) => level(s.name) === 'major').map((s) => s.name);
+    expect(major).toEqual(['Top Overhaul / Refresh', 'Engine Overhaul']);
+  });
+
+  it('follows the time and workstation the owner sets in Services', () => {
+    expect(serviceLevel('Change Oil', [{ name: 'Change Oil', durationMins: 90 }])).toBe('standard');
+    expect(serviceLevel('Change Oil', [{ name: 'Change Oil', needsWorkstation: true }])).toBe('standard');
+    expect(serviceLevel('CVT Cleaning', [{ name: 'CVT Cleaning', durationMins: 300 }])).toBe('major');
+  });
+
+  it('uses the same rule as a quick job on the floor', () => {
+    for (const s of catalog) expect(level(s.name) === 'quick').toBe(isQuickService(s.name, catalog));
+  });
+
+  it('sorts the list from Quick to Major, shorter jobs first, Something else last', () => {
+    const list = [{ name: OTHER_SERVICE_ID }, ...catalog.map((s) => ({ name: s.name, durationMins: s.durationMins, needsWorkstation: s.needsWorkstation }))];
+    const sorted = sortServicesByLevel(list);
+    expect(sorted[sorted.length - 1].name).toBe(OTHER_SERVICE_ID);
+    const ranks = sorted.slice(0, -1).map((s) => [SERVICE_LEVEL_ORDER.indexOf(serviceLevel(s.name, list)), s.durationMins ?? 0]);
+    for (let i = 1; i < ranks.length; i++) {
+      const [lvA, minsA] = ranks[i - 1];
+      const [lvB, minsB] = ranks[i];
+      expect(lvA < lvB || (lvA === lvB && minsA <= minsB)).toBe(true);
+    }
+    expect(sorted[0].name).toBe('Change Oil');
+  });
+
+  it('calls the "quick" category Maintenance, so it is not mixed up with the Quick level', () => {
+    expect(SERVICE_CATEGORIES.find((c) => c.id === 'quick')?.label).toBe('Maintenance');
+  });
+});
+
+describe('Select all services', () => {
+  it('adds every service shown that can go together, and keeps the ones already picked', () => {
+    const r = pickAllServices(['CVT Cleaning', 'Change Oil'], ['Magneto Clean / Paint']);
+    expect(r.picked).toEqual(['Magneto Clean / Paint', 'CVT Cleaning', 'Change Oil']);
+    expect(r.leftOut).toEqual([]);
+  });
+
+  it('leaves out a service that cannot go with the others (carburetor vs fuel injection)', () => {
+    const r = pickAllServices(['Throttle Body Cleaning', 'Carb Cleaning / Tuning'], []);
+    expect(r.picked).toEqual(['Throttle Body Cleaning']);
+    expect(r.leftOut).toEqual(['Carb Cleaning / Tuning']);
+  });
+
+  it('lets a bigger job replace the smaller ones it already covers, in any order', () => {
+    const shown = ['Change Oil', 'Top Overhaul / Refresh', 'Engine Overhaul', 'Tune Up / Adjust Valve Clearance'];
+    const r = pickAllServices(shown, []);
+    expect(r.picked).toEqual(['Engine Overhaul']);
+    expect(r.leftOut).toEqual(['Change Oil', 'Top Overhaul / Refresh', 'Tune Up / Adjust Valve Clearance']);
+    expect(pickAllServices([...shown].reverse(), []).picked).toEqual(['Engine Overhaul']);
+  });
+
+  it('follows what is already picked (a picked carburetor job keeps fuel-injection jobs out)', () => {
+    const r = pickAllServices(['Throttle Body Cleaning', 'Fuel Injector Cleaning'], ['Carb Cleaning / Tuning']);
+    expect(r.picked).toEqual(['Carb Cleaning / Tuning']);
+    expect(r.leftOut).toEqual(['Throttle Body Cleaning', 'Fuel Injector Cleaning']);
   });
 });
 

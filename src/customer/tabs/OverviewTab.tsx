@@ -16,7 +16,7 @@ import {
   Phone,
   ChevronRight,
 } from '../../components/icons';
-import { BTN_SECONDARY } from '../../components/ui/buttonStyles';
+import { BTN_PRIMARY, BTN_SECONDARY } from '../../components/ui/buttonStyles';
 import { useShopInfo } from '../../utils/shopInfo';
 import MechanicAvatar from '../../components/MechanicAvatar';
 import CopyTicketCode from '../../components/CopyTicketCode';
@@ -186,6 +186,8 @@ export default function OverviewTab({
   const [hoverRating, setHoverRating] = useState<number>(0);
   const [reviewComment, setReviewComment] = useState<string>('');
   const [isSubmittingReview, setIsSubmittingReview] = useState<boolean>(false);
+  // Shown under the Submit button when sending the review failed
+  const [reviewError, setReviewError] = useState('');
   const [submittedReviewTicketId, setSubmittedReviewTicketId] = useState<string | null>(null);
 
   const recentUnreviewedCompleted = useMemo(() => {
@@ -198,10 +200,9 @@ export default function OverviewTab({
   }, [serviceHistory, submittedReviewTicketId]);
 
   const handleSubmitReview = async (ticket: ServiceTicket) => {
-    if (reviewRating < 1) {
-      alert('Please select a star rating between 1 and 5 stars.');
-      return;
-    }
+    // The button stays off until a star is tapped
+    if (reviewRating < 1) return;
+    setReviewError('');
     setIsSubmittingReview(true);
     try {
       const newReview: TicketReview = {
@@ -221,7 +222,7 @@ export default function OverviewTab({
       if (onRefreshData) onRefreshData();
     } catch (err) {
       console.error('Failed to submit review:', err);
-      alert('Failed to submit review. Please try again.');
+      setReviewError("Couldn't send your review. Please check your connection and try again.");
     } finally {
       setIsSubmittingReview(false);
     }
@@ -459,7 +460,7 @@ export default function OverviewTab({
                     <Star
                       className={`w-5 h-5 ${
                         (hoverRating || reviewRating) >= star
-                          ? 'text-amber-400 fill-amber-400'
+                          ? 'text-orange-400 fill-orange-400'
                           : 'text-slate-200'
                       }`}
                     />
@@ -481,12 +482,17 @@ export default function OverviewTab({
               />
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-1">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-end gap-2 pt-1">
+              {reviewError && (
+                <p role="alert" className="text-xs text-rose-600 sm:mr-auto">
+                  {reviewError}
+                </p>
+              )}
               <button
                 type="button"
                 disabled={isSubmittingReview || reviewRating === 0}
                 onClick={() => handleSubmitReview(recentUnreviewedCompleted)}
-                className="w-full sm:w-auto justify-center px-4 py-2.5 bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white font-semibold text-sm rounded-full shadow-md shadow-orange-500/25 transition cursor-pointer flex items-center gap-1.5"
+                className={`${BTN_PRIMARY} w-full sm:w-auto`}
               >
                 {isSubmittingReview && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Submit review</span>
@@ -751,7 +757,7 @@ export default function OverviewTab({
             {motorcycles.map((bike) => {
               const info = getNextService(bike, serviceHistory);
               const tone =
-                info.status === 'OVERDUE' ? 'text-rose-600' : info.status === 'DUE_SOON' ? 'text-amber-700' : 'text-emerald-600';
+                info.status === 'OVERDUE' ? 'text-orange-700' : info.status === 'DUE_SOON' ? 'text-orange-600' : 'text-slate-600';
               return (
                 <li key={bike.id} className="py-3 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-4">
                   <div className="min-w-0">

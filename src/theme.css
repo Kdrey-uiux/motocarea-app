@@ -356,3 +356,72 @@ html.dark .card-lift:hover:not(.force-light *) {
     animation: none;
   }
 }
+
+/* Pop-in for popups, menus and notices. The class names (animate-in, fade-in, zoom-in-95,
+   slide-in-from-*) come from the tailwindcss-animate plugin, which this app doesn't install,
+   so they did nothing before. Same names, plain CSS. */
+@keyframes mc-fade {
+  from {
+    opacity: var(--mc-enter-opacity, 1);
+  }
+}
+@keyframes mc-enter {
+  from {
+    opacity: var(--mc-enter-opacity, 1);
+    transform: translate3d(0, var(--mc-enter-y, 0), 0) scale(var(--mc-enter-scale, 1));
+  }
+}
+/* "backwards" so nothing stays applied after the animation (a lingering transform would
+   break position: fixed children) */
+.animate-in {
+  animation: mc-fade 150ms ease-out backwards;
+}
+.animate-in:is(.zoom-in-95, .slide-in-from-top-1, .slide-in-from-top-2, .slide-in-from-bottom-2, .slide-in-from-bottom-3, .slide-in-from-bottom-4, .slide-in-from-bottom-5) {
+  animation-name: mc-enter;
+}
+.animate-in.fade-in {
+  --mc-enter-opacity: 0;
+}
+.animate-in.zoom-in-95 {
+  --mc-enter-scale: 0.95;
+}
+.animate-in.slide-in-from-top-1 {
+  --mc-enter-y: -0.25rem;
+}
+.animate-in.slide-in-from-top-2 {
+  --mc-enter-y: -0.5rem;
+}
+.animate-in.slide-in-from-bottom-2 {
+  --mc-enter-y: 0.5rem;
+}
+.animate-in.slide-in-from-bottom-3 {
+  --mc-enter-y: 0.75rem;
+}
+.animate-in.slide-in-from-bottom-4 {
+  --mc-enter-y: 1rem;
+}
+.animate-in.slide-in-from-bottom-5 {
+  --mc-enter-y: 1.25rem;
+}
+.animate-in.duration-100 {
+  animation-duration: 100ms;
+}
+.animate-in.duration-200 {
+  animation-duration: 200ms;
+}
+.animate-in.duration-300 {
+  animation-duration: 300ms;
+}
+.animate-in.duration-500 {
+  animation-duration: 500ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-in {
+    animation: none;
+  }
+}
+@media print {
+  .animate-in {
+    animation: none;
+  }
+}

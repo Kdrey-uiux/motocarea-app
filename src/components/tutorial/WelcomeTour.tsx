@@ -5,7 +5,7 @@ import { GUIDE_PARTS } from '../../lib/guideSignals';
 
 const SHELL = 'fixed inset-0 z-[75] bg-black/60 flex items-end sm:items-center justify-center sm:p-4';
 const CARD =
-  'modal-surface bg-white w-full sm:max-w-md rounded-t-[1.75rem] sm:rounded-[1.75rem] shadow-2xl overflow-hidden tour-in';
+  'modal-surface bg-white w-full sm:max-w-md rounded-t-[1.75rem] sm:rounded-[1.75rem] shadow-2xl max-h-[calc(100dvh-1rem)] overflow-y-auto tour-in';
 const PRIMARY =
   'w-full h-12 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold shadow-sm shadow-orange-500/30 transition active:scale-[0.98] cursor-pointer';
 

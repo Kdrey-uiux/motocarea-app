@@ -23,6 +23,7 @@ import { readSharedSetting, SHARED_SETTINGS } from '../../lib/sharedSettings';
 import { QUICK_JOB_STAGES, SERVICE_STAGES, stageName } from '../../utils/serviceStages';
 import { Search, Wrench, ChevronRight, Check, Plus, KeyRound, CheckCircle2, UserCheck, X, CalendarClock } from '../../components/icons';
 import NewWalkInTicketModal from '../modals/NewWalkInTicketModal';
+import ConfirmDialog from '../modals/ConfirmDialog';
 import { parseTicketNotes } from '../../utils/ticketNotesParser';
 import { InternalStaffMember } from '../types/internal';
 import { toast } from '../utils/toast';
@@ -122,6 +123,11 @@ export function InternalQueueTab({
   const [assigningMechanicTicket, setAssigningMechanicTicket] = useState<InternalTicket | null>(null);
   const [selectedMechanicName, setSelectedMechanicName] = useState<string>('');
   const [isAssigningMechanic, setIsAssigningMechanic] = useState(false);
+
+  // Excuse missed booking: asks for the reason in the console's own popup
+  const [excusingTicket, setExcusingTicket] = useState<InternalTicket | null>(null);
+  const [isExcusing, setIsExcusing] = useState(false);
+  const closeExcuseDialog = useCallback(() => setExcusingTicket(null), []);
 
   const now = useNow();
 
@@ -373,13 +379,10 @@ export function InternalQueueTab({
   };
 
   // Excuse a missed booking (rider had a good reason): it no longer counts toward the pause
-  const handleExcuseMissed = async (ticket: InternalTicket) => {
-    const reason = window.prompt(
-      `Excuse the missed booking ${ticket.ticket_code}? It will not count toward the online booking pause.\n\nReason (for example: called ahead, emergency):`
-    );
-    if (reason === null) return;
+  const handleExcuseMissed = async (ticket: InternalTicket, reason: string) => {
     const cleanReason = reason.replace(/[[\]|\r\n]+/g, ' ').trim() || 'No reason given';
     setUpdatingId(ticket.id);
+    setIsExcusing(true);
     try {
       const tag = `[MISSED_EXCUSED: by ${currentStaffName} on ${new Date().toLocaleDateString('en-US')} — ${cleanReason}]`;
       const notes = ticket.notes ? `${ticket.notes} | ${tag}` : tag;
@@ -400,12 +403,14 @@ export function InternalQueueTab({
       });
       broadcastTicketSync({ id: ticket.id, action: 'MISSED_EXCUSED' });
       toast.success('Missed booking excused. It no longer counts toward the pause.');
+      setExcusingTicket(null);
       onRefresh();
     } catch (err: unknown) {
       console.error('Failed to excuse missed booking:', err);
       toast.error('Error: ' + (err instanceof Error ? err.message : 'Failed to excuse the missed booking.'));
     } finally {
       setUpdatingId(null);
+      setIsExcusing(false);
     }
   };
 
@@ -610,7 +615,7 @@ export function InternalQueueTab({
           ]
         : []),
       ...(isMissed && ticket.user_id && !(ticket.notes || '').includes(MISSED_EXCUSED_TAG)
-        ? [{ label: 'Excuse missed booking', icon: CheckCircle2, onClick: () => handleExcuseMissed(ticket) }]
+        ? [{ label: 'Excuse missed booking', icon: CheckCircle2, onClick: () => setExcusingTicket(ticket) }]
         : []),
       ...tools.menuItemsFor(ticket, isActive),
     ];
@@ -882,7 +887,7 @@ export function InternalQueueTab({
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Search ticket, customer, phone or plate"
+              placeholder="Search name, ticket, phone, plate"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full bg-slate-50 focus:bg-white border border-slate-200 rounded-full pl-10 pr-9 py-2.5 text-sm text-slate-900 placeholder:not-italic placeholder:text-slate-400 focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 transition"
@@ -1057,7 +1062,7 @@ export function InternalQueueTab({
       {assigningMechanicTicket && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
           <ScrollLock />
-          <div className="bg-white rounded-[1.75rem] p-6 max-w-md w-full shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
+          <div className="bg-white rounded-[1.75rem] p-6 max-w-md w-full max-h-[calc(100dvh-2rem)] overflow-y-auto shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
             <div>
               <h3 className="font-display text-lg font-bold tracking-tight text-slate-900">Mechanic</h3>
               <p className="text-sm text-slate-500 break-words">
@@ -1110,6 +1115,23 @@ export function InternalQueueTab({
         </div>
       )}
 
+      {excusingTicket && (
+        <ConfirmDialog
+          title="Excuse this missed booking?"
+          message={
+            <>
+              <span className="font-mono">#{excusingTicket.ticket_code}</span>
+              {excusingTicket.customer_name ? ` · ${excusingTicket.customer_name}` : ''}. It will not count toward
+              the online booking pause.
+            </>
+          }
+          input={{ label: 'Reason', placeholder: 'e.g. Called ahead, emergency' }}
+          confirmLabel="Excuse"
+          busy={isExcusing}
+          onConfirm={(reason) => handleExcuseMissed(excusingTicket, reason)}
+          onClose={closeExcuseDialog}
+        />
+      )}
     </div>
   );
 }

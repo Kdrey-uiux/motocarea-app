@@ -11,13 +11,14 @@ import {
   formatWorkMins,
   needsShopReview,
   serviceWork,
+  serviceLevel,
+  SERVICE_LEVELS,
   WORK_MINS_MIN,
   WORK_MINS_MAX,
 } from '../../utils/serviceCatalog';
 import { 
   Layers, 
   Clock, 
-  CheckCircle2, 
   Edit3, 
   Plus, 
   Trash2, 
@@ -27,6 +28,7 @@ import {
 } from '../../components/icons';
 import { toast } from '../utils/toast';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
+import ConfirmDialog from '../modals/ConfirmDialog';
 
 interface InternalServicesTabProps {
   currentRole?: UserRole;
@@ -49,6 +51,8 @@ export default function InternalServicesTab({
   }, []);
 
   const [editingService, setEditingService] = useState<UnifiedServicePackage | null>(null);
+  // Remove service: asked in the console's own popup
+  const [removingService, setRemovingService] = useState<UnifiedServicePackage | null>(null);
   const [isAddingNew, setIsAddingNew] = useState(false);
 
   // Form states
@@ -202,11 +206,10 @@ export default function InternalServicesTab({
   };
 
   const handleDeleteService = (id: string) => {
-    if (confirm('Are you sure you want to remove this service package from the catalog?')) {
-      const updated = packages.filter((s) => s.id !== id);
-      saveToStorage(updated);
-      if (editingService?.id === id) setEditingService(null);
-    }
+    const updated = packages.filter((s) => s.id !== id);
+    saveToStorage(updated);
+    if (editingService?.id === id) setEditingService(null);
+    setRemovingService(null);
   };
 
   // Filtered packages
@@ -332,7 +335,9 @@ export default function InternalServicesTab({
                     const work = serviceWork(pkg.id, [pkg]);
                     return (
                       <p className="mt-1.5 text-xs text-slate-500">
-                        Fills {formatWorkMins(work.mins)} of the day{work.workstation ? ' · Needs a workstation' : ''}
+                        {/* Quick, Standard or Major: what riders see, from the time and workstation below */}
+                        <span className="font-semibold text-slate-700">{SERVICE_LEVELS[serviceLevel(pkg.id, [pkg])].label}</span>
+                        {' · '}Fills {formatWorkMins(work.mins)} of the day{work.workstation ? ' · Needs a workstation' : ''}
                         {needsShopReview(pkg.id, [pkg]) ? ' · Waits for your OK' : ''}
                       </p>
                     );
@@ -344,12 +349,10 @@ export default function InternalServicesTab({
                 {tasks.length > 0 && (
                   <div className="pt-3 border-t border-slate-100">
                     <p className="text-xs font-medium text-slate-400 mb-2">What&apos;s included</p>
-                    <ul className="space-y-1.5">
+                    {/* Plain bullets, same as the rider's booking list */}
+                    <ul className="space-y-1 text-sm text-slate-700 leading-snug list-disc pl-5 marker:text-slate-300">
                       {tasks.map((item, i) => (
-                        <li key={i} className="flex items-start gap-2 text-sm text-slate-700 leading-snug">
-                          <CheckCircle2 className="w-4 h-4 text-orange-500 shrink-0 mt-0.5" />
-                          <span>{item}</span>
-                        </li>
+                        <li key={i}>{item}</li>
                       ))}
                     </ul>
                   </div>
@@ -367,7 +370,7 @@ export default function InternalServicesTab({
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleDeleteService(pkg.id)}
+                      onClick={() => setRemovingService(pkg)}
                       className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
                       title="Remove this service"
                       aria-label={`Remove ${pkg.name || pkg.title}`}
@@ -499,6 +502,19 @@ export default function InternalServicesTab({
                     />
                     Needs a workstation (lift)
                   </label>
+                  {/* What riders will see, from the minutes and the workstation above */}
+                  {(() => {
+                    const mins = Number(formMins);
+                    if (!formMins.trim() || !Number.isFinite(mins)) return null;
+                    const level = SERVICE_LEVELS[serviceLevel('this service', [
+                      { name: 'this service', durationMins: Math.round(mins), needsWorkstation: formWorkstation },
+                    ])];
+                    return (
+                      <p className="mt-2 text-xs text-slate-500">
+                        Riders see it as <strong className="font-semibold text-slate-700">{level.label}</strong>: {level.rule}
+                      </p>
+                    );
+                  })()}
                   <label className="mt-2 flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
                     <input
                       type="checkbox"
@@ -598,6 +614,22 @@ export default function InternalServicesTab({
           </div>,
           document.body
         )}
+
+      {removingService && (
+        <ConfirmDialog
+          title="Remove this service?"
+          message={
+            <>
+              <strong className="text-slate-800">{removingService.name || removingService.title}</strong> will no longer
+              show when riders book. Bookings that already have it stay as they are.
+            </>
+          }
+          confirmLabel="Remove"
+          danger
+          onConfirm={() => handleDeleteService(removingService.id)}
+          onClose={() => setRemovingService(null)}
+        />
+      )}
     </div>
   );
 }

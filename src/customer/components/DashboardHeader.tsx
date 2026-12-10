@@ -503,7 +503,7 @@ function NotificationPopup({
                 <span className="block text-sm font-bold text-slate-900 leading-snug">{notif.title}</span>
                 <span className="block text-[13px] text-slate-600 leading-snug mt-0.5 line-clamp-2">{notif.desc}</span>
                 <span className="mt-2 inline-flex items-center gap-0.5 text-xs font-semibold text-orange-600 hover:text-orange-700">
-                  {notif.targetTab === 'history' ? 'Open Service History' : 'Open Dashboard'}
+                  {notif.targetTab === 'history' ? 'Open Service History' : 'See details'}
                   <ChevronRight className="w-3.5 h-3.5" />
                 </span>
               </span>

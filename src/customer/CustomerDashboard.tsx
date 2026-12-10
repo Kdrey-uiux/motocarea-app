@@ -9,7 +9,7 @@ import { TabType, Motorcycle, ServiceTicket, UserProfile, customerTabFromSlug, c
 // Modular Components
 import DashboardSidebar from './components/DashboardSidebar';
 import DashboardHeader from './components/DashboardHeader';
-import TopToast from './components/TopToast';
+import TopToast, { TopToastMessage } from './components/TopToast';
 import OverviewTab from './tabs/OverviewTab';
 import ServiceHistoryTab from './tabs/ServiceHistoryTab';
 import BookServiceTab from './tabs/BookServiceTab';
@@ -105,6 +105,9 @@ export default function CustomerDashboard() {
   const [isCancellingTicket, setIsCancellingTicket] = useState(false);
   const [cancelSuccessMsg, setCancelSuccessMsg] = useState<string | null>(null);
   const closeCancelToast = useCallback(() => setCancelSuccessMsg(null), []);
+  // A problem to tell the rider (shown as a top toast, not a browser popup)
+  const [problemNotice, setProblemNotice] = useState<TopToastMessage | null>(null);
+  const closeProblemNotice = useCallback(() => setProblemNotice(null), []);
   const [selectedBikeId, setSelectedBikeId] = useState('');
   const [rescheduleTicket, setRescheduleTicket] = useState<ServiceTicket | null>(null);
 
@@ -407,10 +410,13 @@ export default function CustomerDashboard() {
 
   const handleRequestCancelTicket = (ticket: ServiceTicket) => {
     if (ticket.stage > 1) {
-      alert(
-        `Ticket ${ticket.ticket_code} is already at the shop (${riderStageName(ticket.stage)}), so it can no longer be cancelled here. Please message the shop if you need to change it.`
-      );
-      setActiveTab('messages');
+      setProblemNotice({
+        key: Date.now(),
+        tone: 'problem',
+        title: "Can't cancel online",
+        message: `Your motorcycle is already at the shop (${riderStageName(ticket.stage)}). Message the shop if you need to change it.`,
+      });
+      if (blockedReason === null) setActiveTab('messages');
       return;
     }
     setCancellingTicket(ticket);
@@ -450,7 +456,17 @@ export default function CustomerDashboard() {
       setCancelSuccessMsg(`Ticket ${code}. The slot is open for other riders.`);
     } catch (err: unknown) {
       console.error('Error cancelling ticket:', err);
-      alert('Failed to cancel service ticket. Please try again or contact shop support.');
+      setIsCancelModalOpen(false);
+      setCancellingTicket(null);
+      setProblemNotice({
+        key: Date.now(),
+        tone: 'problem',
+        title: "Couldn't cancel",
+        message:
+          err instanceof Error && err.message === 'This booking can no longer be cancelled online.'
+            ? 'This booking can no longer be cancelled online. Message the shop if you need to change it.'
+            : 'Please check your connection and try again, or message the shop.',
+      });
     } finally {
       setIsCancellingTicket(false);
     }
@@ -641,6 +657,7 @@ export default function CustomerDashboard() {
             <ProfileTab
               userProfile={userProfile}
               onOpenPasswordModal={() => setIsPasswordModalOpen(true)}
+              canChangePassword={canChangePassword}
               userId={userId}
               onPhoneUpdated={handlePhoneUpdated}
               motorcycles={motorcycles}
@@ -780,6 +797,8 @@ export default function CustomerDashboard() {
         }
         onClose={closeGuideNote}
       />
+      {/* Something didn't work (e.g. a cancel), shown in the app instead of a browser popup */}
+      <TopToast toast={problemNotice} onClose={closeProblemNotice} seconds={6} />
     </div>
   );
 }

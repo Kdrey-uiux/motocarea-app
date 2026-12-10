@@ -72,7 +72,7 @@ export default function CopyTicketCode({ code, size = 'inline', tone = 'default'
           onClick={handleCopy}
           className={`shrink-0 min-w-[84px] h-10 px-4 rounded-full text-sm font-semibold transition cursor-pointer ${
             state === 'copied'
-              ? 'bg-emerald-600 text-white'
+              ? 'bg-orange-600 text-white'
               : 'bg-orange-500 hover:bg-orange-600 text-white'
           }`}
           aria-live="polite"
@@ -111,7 +111,7 @@ export default function CopyTicketCode({ code, size = 'inline', tone = 'default'
         onClick={handleCopy}
         className={`inline-flex items-center gap-1 h-6 px-2 rounded-md border text-[11px] font-semibold transition cursor-pointer ${
           state === 'copied'
-            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+            ? 'border-orange-200 bg-orange-50 text-orange-700'
             : 'border-slate-200 bg-white text-slate-600 hover:border-orange-300 hover:text-orange-700'
         }`}
         aria-label={`Copy ticket code ${code}`}
