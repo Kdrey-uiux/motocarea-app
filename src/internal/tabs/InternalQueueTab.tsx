@@ -21,7 +21,7 @@ import { parseOpenHours } from '../../utils/shopHours';
 import { useShopInfo } from '../../utils/shopInfo';
 import { readSharedSetting, SHARED_SETTINGS } from '../../lib/sharedSettings';
 import { QUICK_JOB_STAGES, SERVICE_STAGES, stageName } from '../../utils/serviceStages';
-import { Search, Wrench, ChevronRight, Check, Plus, KeyRound, CheckCircle2, UserCheck, X, CalendarClock } from '../../components/icons';
+import { Search, Wrench, ChevronRight, Check, Plus, KeyRound, CheckCircle2, UserCheck, X, CalendarClock, Inbox } from '../../components/icons';
 import NewWalkInTicketModal from '../modals/NewWalkInTicketModal';
 import { parseTicketNotes } from '../../utils/ticketNotesParser';
 import { InternalStaffMember } from '../types/internal';
@@ -905,28 +905,39 @@ export function InternalQueueTab({
         </div>
         {/* One list at a time */}
         {!isSearching && (
-          <div className="mt-3 grid grid-cols-2 gap-1 p-1 rounded-full bg-slate-100" role="tablist" aria-label="Queue">
+          <div className="mt-3 grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-slate-100/80" role="tablist" aria-label="Queue">
             {tabs.map((tab) => {
               const isActive = tab.id === activeTab;
-              const needsAttention = tab.id === 'todo' && tab.list.length > 0;
+              const count = tab.list.length;
+              const hasItems = count > 0;
+              const TabIcon = tab.id === 'todo' ? Inbox : CalendarClock;
               return (
                 <button
                   key={tab.id}
                   type="button"
                   role="tab"
                   aria-selected={isActive}
+                  aria-label={`${tab.label}: ${count}`}
                   onClick={() => setChosenTab(tab.id)}
-                  className={`flex items-center justify-center gap-1.5 px-1 py-2 rounded-full text-xs sm:text-sm font-semibold transition cursor-pointer ${
-                    isActive ? 'bg-white text-orange-700 shadow-sm' : 'text-slate-500 hover:text-slate-900'
+                  className={`relative flex items-center justify-center gap-2 px-2 py-2.5 rounded-xl text-sm font-semibold transition cursor-pointer ${
+                    isActive ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-200/80' : 'text-slate-500 hover:text-slate-900 hover:bg-white/60'
                   }`}
                 >
+                  <TabIcon className={`w-4 h-4 shrink-0 ${isActive || hasItems ? 'text-orange-500' : 'text-slate-400'}`} />
                   <span className="truncate">{tab.label}</span>
                   <span
-                    className={`min-w-[20px] px-1 rounded-full text-[11px] font-semibold leading-5 text-center tabular-nums shrink-0 ${
-                      needsAttention ? 'bg-orange-500 text-white' : 'bg-slate-200/70 text-slate-600 max-[359px]:hidden'
+                    className={`relative min-w-[24px] h-6 px-2 inline-flex items-center justify-center rounded-full text-xs font-bold tabular-nums shrink-0 ${
+                      hasItems ? 'bg-orange-500 text-white shadow-sm shadow-orange-500/30' : 'bg-slate-200 text-slate-400'
                     }`}
                   >
-                    {tab.list.length}
+                    {count}
+                    {/* To do waiting while you look at another list: a small pulse so it isn't missed */}
+                    {tab.id === 'todo' && hasItems && !isActive && (
+                      <span className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5" aria-hidden="true">
+                        <span className="absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75 motion-safe:animate-ping" />
+                        <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white" />
+                      </span>
+                    )}
                   </span>
                 </button>
               );
