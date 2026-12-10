@@ -600,6 +600,7 @@ export default function CustomerDashboard() {
               setSelectedBikeId={setSelectedBikeId}
               activeTickets={activeTickets}
               rescheduleTicket={bookingReschedule}
+              practice={guidePhase === 'tour'}
               onCancelReschedule={() => setRescheduleTicket(null)}
               onBookingComplete={async () => {
                 setRescheduleTicket(null);
@@ -741,12 +742,12 @@ export default function CustomerDashboard() {
         loading={isCancellingTicket}
       />
 
-      {/* No motorcycle yet: it must be added first (a booking needs one). Can't be closed or
-          skipped; Sign out is the only other way out. */}
+      {/* No motorcycle yet: it must be added (a booking needs one). Can't be closed or skipped;
+          Sign out is the only other way out. A new rider sees the guide first, so it waits until
+          the guide is done, skipped or closed. */}
       {userId && (
         <MotorcycleModal
-          // After the guide: the first motorcycle is asked for once the guide is done or skipped
-          isOpen={isAddBikeOpen || (needsFirstBike && (guidePhase === 'tour' || (guidePhase === 'off' && tourSeen)))}
+          isOpen={isAddBikeOpen || (needsFirstBike && guidePhase === 'off' && tourSeen)}
           required={needsFirstBike}
           userId={userId}
           motorcycles={motorcycles}
@@ -768,6 +769,7 @@ export default function CustomerDashboard() {
           onStart={() => {
             // The tour's booking starts clean: no old draft, not in reschedule mode
             setRescheduleTicket(null);
+            reportGuide({ confirmed: false });
             if (userId) clearBookingDraft(userId);
             setGuidePhase('tour');
           }}
@@ -782,6 +784,7 @@ export default function CustomerDashboard() {
       {guidePhase === 'done' && (
         <AllSetModal
           booked={guideBooked}
+          needsBike={needsFirstBike}
           onBook={() => {
             setGuidePhase('off');
             setActiveTab('book');

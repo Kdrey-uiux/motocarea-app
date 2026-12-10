@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { GUIDE_PARTS, readGuide, requestBookStep, subscribeGuide, type GuideState } from '../../lib/guideSignals';
+import { readGuide, requestBookStep, subscribeGuide, type GuideState } from '../../lib/guideSignals';
 
 interface Target {
   selector: string;
@@ -9,7 +9,7 @@ interface Target {
 }
 
 interface TourStep {
-  /** Which of the three parts (GUIDE_PARTS) this step belongs to: 0, 1 or 2 */
+  /** Which part (GUIDE_PARTS) this step belongs to: 0 or 1 */
   part: number;
   /** First one that is on screen wins (sidebar on big screens; menu on phones) */
   targets: Target[];
@@ -31,19 +31,10 @@ interface TourStep {
   keepClear?: string;
 }
 
-/** Six steps, one per screen. The rider taps the real buttons; only the last two are look-only. */
+/** Five steps, one per screen. The rider taps the real buttons; only the last two are look-only. */
 const STEPS: TourStep[] = [
   {
     part: 0,
-    targets: [{ selector: '#tour-bike-form' }],
-    title: 'Add your motorcycle',
-    body: 'Type the model and plate number, then tap **Save motorcycle**.',
-    action: true,
-    done: (s) => s.hasBike,
-    skipIfDone: true,
-  },
-  {
-    part: 1,
     targets: [
       { selector: '#tour-nav-book' },
       { selector: '#tour-drawer-book' },
@@ -56,7 +47,7 @@ const STEPS: TourStep[] = [
     skipIfDone: true,
   },
   {
-    part: 1,
+    part: 0,
     targets: [{ selector: '#tour-booking-packages' }],
     tab: 'book',
     formStep: 1,
@@ -67,7 +58,7 @@ const STEPS: TourStep[] = [
     keepClear: '#book-next-1',
   },
   {
-    part: 1,
+    part: 0,
     targets: [{ selector: '#book-step-2' }],
     tab: 'book',
     formStep: 2,
@@ -78,15 +69,18 @@ const STEPS: TourStep[] = [
     keepClear: '#book-next-2',
   },
   {
-    part: 1,
+    part: 0,
     targets: [{ selector: '#book-summary' }],
     tab: 'book',
     formStep: 3,
     title: 'Check your booking',
-    body: 'This is your booking: service, motorcycle and drop-off. In a real booking you tap **Confirm booking**. This is practice, so nothing is sent.',
+    body: 'This is your booking: service, motorcycle and drop-off. Tap **Confirm booking**. This is practice, so nothing is sent to the shop.',
+    action: true,
+    done: (s) => s.confirmed,
+    keepClear: '#book-confirm',
   },
   {
-    part: 2,
+    part: 1,
     targets: [{ selector: '#tour-active-tracker' }],
     tab: 'overview',
     title: 'Follow your repair',
@@ -234,7 +228,7 @@ export default function SpotlightTour({ isOpen, onClose, onTabChange }: Spotligh
   const [box, setBox] = useState<Box | null>(null);
   const [clearBox, setClearBox] = useState<Box | null>(null);
   const [targetIndex, setTargetIndex] = useState(0);
-  /** The highlighted part is in a popup, so it can't be scrolled out from under the panel */
+  /** The highlighted part stays put (menu, header, popup), so it can't be scrolled out from under the panel */
   const [inPopup, setInPopup] = useState(false);
   /** False while the page moves to the next part */
   const [settled, setSettled] = useState(false);
@@ -302,19 +296,20 @@ export default function SpotlightTour({ isOpen, onClose, onTabChange }: Spotligh
       const header = document.querySelector('#tour-header-bar')?.getBoundingClientRect();
       const fixed =
         window.getComputedStyle(found.el).position === 'fixed' || found.el.closest('aside, header, [role="dialog"]');
-      const room = (header?.bottom ?? 0) + 24;
-      const panelTop = window.innerHeight - (panelRef.current?.offsetHeight ?? 180) - EDGE * 2;
+      // The panel is at the top: the free space starts under it (or under the header, if lower)
+      const room = Math.max(header?.bottom ?? 0, EDGE + (panelRef.current?.offsetHeight ?? 180)) + 20;
+      const panelTop = window.innerHeight - EDGE;
       const behavior = reducedMotion() ? 'auto' : 'smooth';
       if (!fixed) {
         if (rect.height > panelTop - room) {
-          // Taller than the free space: its top goes just under the header; the rider scrolls the rest
+          // Taller than the free space: its top goes just under the panel; the rider scrolls the rest
           if (Math.abs(rect.top - room) > 24) {
             found.el.style.scrollMarginTop = `${room}px`;
             found.el.scrollIntoView({ behavior, block: 'start' });
             window.setTimeout(() => (found.el.style.scrollMarginTop = ''), 600);
           }
         } else if (rect.top < room || rect.bottom > panelTop) {
-          // Fits: put it in the middle of the free space above the panel
+          // Fits: put it in the middle of the free space under the panel
           window.scrollBy({ top: rect.top - (room + (panelTop - room - rect.height) / 2), behavior });
         }
       }
@@ -337,8 +332,10 @@ export default function SpotlightTour({ isOpen, onClose, onTabChange }: Spotligh
       setTargetIndex((prev) => (found && found.index !== prev ? found.index : prev));
       const next = found ? measure(found.el) : null;
       setBox((prev) => (sameBox(prev, next) ? prev : next));
-      const popup = Boolean(found?.el.closest('[role="dialog"]'));
-      setInPopup((prev) => (prev === popup ? prev : popup));
+      const pinned = Boolean(
+        found && (window.getComputedStyle(found.el).position === 'fixed' || found.el.closest('aside, header, [role="dialog"]'))
+      );
+      setInPopup((prev) => (prev === pinned ? prev : pinned));
       const keep = step.keepClear ? document.querySelector(step.keepClear) : null;
       const nextClear = keep && isShown(keep) ? measure(keep, 6) : null;
       setClearBox((prev) => (sameBox(prev, nextClear) ? prev : nextClear));
@@ -417,21 +414,21 @@ export default function SpotlightTour({ isOpen, onClose, onTabChange }: Spotligh
 
   if (!isOpen) return null;
 
-  // The panel is always at the bottom. Two exceptions on small screens: a button the rider must
-  // tap is stuck to the bottom right under it (Book Service's Next bar on phones), so the panel
-  // sits just above that button; or a popup would be covered (Add your motorcycle on phones), so
-  // the panel goes to the top for that step.
+  // The panel is always at the top, in the same place, and the page scrolls the highlighted part
+  // under it. When the part still sits up there (the menu button on phones, or a card at the very
+  // top of the page that can't scroll lower), the panel goes just below that part instead.
   const panelHalf = viewport.width >= 640 ? PANEL_HALF : viewport.width / 2 - EDGE;
-  const panelZone = {
-    top: viewport.height - panelHeight - EDGE,
-    bottom: viewport.height,
+  const topZone = {
+    top: 0,
+    bottom: EDGE + panelHeight,
     left: viewport.width / 2 - panelHalf,
     right: viewport.width / 2 + panelHalf,
   };
   const keep = settled ? clearBox : null;
-  const panelBottom = keep && overlaps(keep, panelZone) ? viewport.height - keep.top + 8 : EDGE;
-  const panelAtTop = Boolean(shown && inPopup && overlaps(shown, panelZone));
-
+  const below = shown ? shown.top + shown.height + EDGE : EDGE;
+  // A tall part the rider scrolls through keeps the panel at the top (no jumping around)
+  const fitsBelow = below + panelHeight + EDGE <= viewport.height;
+  const panelTop = shown && overlaps(shown, topZone) && (inPopup || fitsBelow) ? below : EDGE;
   // The highlighted part and the button it needs are both left undimmed (one hole if they touch)
   const holes = shown && keep ? (overlaps(keep, edges(shown)) ? [union(shown, keep)] : [shown, keep]) : shown ? [shown] : [];
   const clip = holePath(holes, viewport.width, viewport.height);
@@ -439,7 +436,7 @@ export default function SpotlightTour({ isOpen, onClose, onTabChange }: Spotligh
   const body = step.targets[targetIndex]?.body ?? step.body;
   // "Continue", not "Next", so it is never mixed up with the page's own Next buttons
   const nextLabel = isLast ? 'Done' : 'Continue';
-  // Back: to the step before, but never back to "Add your motorcycle" or "Open Book Service"
+  // Back: to the step before, but never back to "Open Book Service"
   // (they are already done, and the page is already there)
   const canGoBack = stepIdx > 0 && !STEPS[stepIdx - 1].skipIfDone;
   // A tap outside the highlight: flash what should be tapped instead
@@ -500,30 +497,14 @@ export default function SpotlightTour({ isOpen, onClose, onTabChange }: Spotligh
       <div
         ref={panelRef}
         className={`force-light fixed inset-x-3 sm:inset-x-auto sm:left-[calc(50%-280px)] sm:w-[560px] pointer-events-auto bg-white border border-slate-200 rounded-2xl shadow-[0_12px_40px_-8px_rgba(0,0,0,0.6)] tour-in ${
-          panelBottom === EDGE && !panelAtTop ? 'mb-[env(safe-area-inset-bottom)]' : ''
+          panelTop === EDGE ? 'mt-[env(safe-area-inset-top)]' : ''
         }`}
-        style={panelAtTop ? { top: EDGE } : { bottom: panelBottom }}
+        style={{ top: panelTop }}
       >
         <div className="px-5 pt-4">
-          {/* Progress: one bar per step */}
-          <div className="flex gap-1" aria-hidden="true">
-            {STEPS.map((s, i) => (
-              <span
-                key={s.title}
-                className={`h-1.5 flex-1 rounded-full transition-colors duration-300 ${
-                  i <= stepIdx ? 'bg-orange-500' : 'bg-slate-200'
-                }`}
-              />
-            ))}
-          </div>
-
-          <div className="mt-3 flex items-center justify-between gap-3">
-            <p className="text-xs font-semibold">
-              <span className="text-orange-600">{GUIDE_PARTS[step.part]}</span>
-              <span className="text-slate-400">
-                {' '}
-                · {stepIdx + 1} of {STEPS.length}
-              </span>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs font-semibold text-orange-600">
+              Step {stepIdx + 1} of {STEPS.length}
             </p>
             <button
               type="button"

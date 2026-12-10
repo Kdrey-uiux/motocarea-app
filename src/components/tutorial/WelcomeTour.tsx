@@ -11,7 +11,6 @@ const PRIMARY =
 
 /** One short line under each part of the tour, same order as GUIDE_PARTS */
 const PART_NOTES = [
-  'Model and plate number. You only do this once.',
   'Practice only. Nothing is sent to the shop.',
   'See each step of the work as it happens.',
 ];
@@ -80,7 +79,18 @@ export function WelcomeModal({ firstName, onStart, onSkip }: { firstName: string
 }
 
 /** End of the guide: book for real now, or later; and where to see the guide again */
-export function AllSetModal({ booked, onBook, onClose }: { booked: boolean; onBook: () => void; onClose: () => void }) {
+export function AllSetModal({
+  booked,
+  needsBike = false,
+  onBook,
+  onClose,
+}: {
+  booked: boolean;
+  /** No motorcycle saved yet: the next thing to do is add one (a booking needs it) */
+  needsBike?: boolean;
+  onBook: () => void;
+  onClose: () => void;
+}) {
   return createPortal(
     <div className={SHELL} role="dialog" aria-modal="true" aria-labelledby="allset-title" aria-describedby="allset-text">
       <ScrollLock />
@@ -93,7 +103,11 @@ export function AllSetModal({ booked, onBook, onClose }: { booked: boolean; onBo
         </div>
         <div className="px-6 sm:px-8 pt-2 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
           <p id="allset-text" className="text-sm text-slate-500 leading-relaxed">
-            {booked ? (
+            {needsBike ? (
+              <>
+                One last thing: add your motorcycle. You only do this once, and every booking needs it.{' '}
+              </>
+            ) : booked ? (
               'Your booking is in. We emailed you the details. '
             ) : (
               <>
@@ -104,7 +118,11 @@ export function AllSetModal({ booked, onBook, onClose }: { booked: boolean; onBo
             To see this tour again, tap <strong className="font-semibold text-slate-700">Guide</strong> (the book icon)
             at the top.
           </p>
-          {booked ? (
+          {needsBike ? (
+            <button type="button" autoFocus onClick={onClose} className={`mt-6 ${PRIMARY}`}>
+              Add your motorcycle
+            </button>
+          ) : booked ? (
             <button type="button" autoFocus onClick={onClose} className={`mt-6 ${PRIMARY}`}>
               Got it
             </button>

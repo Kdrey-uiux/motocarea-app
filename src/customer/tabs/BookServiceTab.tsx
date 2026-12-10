@@ -42,6 +42,8 @@ interface BookServiceTabProps {
   onRequestCancelTicket?: (ticket: ServiceTicket) => void;
   rescheduleTicket?: ServiceTicket | null;
   onCancelReschedule?: () => void;
+  /** The guide's practice booking is open: a new rider may have no motorcycle yet (it is added after the guide) */
+  practice?: boolean;
 }
 
 import { 
@@ -60,7 +62,6 @@ import {
   matchServiceSearch,
   serviceBlockReason,
   servicesIncludedBy,
-  pickAllServices,
   serviceLevel,
   sortServicesByLevel,
   SERVICE_LEVELS,
@@ -153,7 +154,10 @@ export default function BookServiceTab({
   onRequestCancelTicket,
   rescheduleTicket,
   onCancelReschedule,
+  practice = false,
 }: BookServiceTabProps) {
+  // Guide practice with no motorcycle yet: skip the motorcycle part (it is added right after the guide)
+  const practiceNoBike = practice && motorcycles.length === 0;
   // What the rider filled in before a page refresh (same account, same booking or reschedule),
   // checked against today first: see utils/bookingDraft.ts. Read once, when this tab opens.
   const [initialDraft] = useState(() => {
@@ -201,8 +205,6 @@ export default function BookServiceTab({
   const [serviceQuery, setServiceQuery] = useState('');
   // Short message after a pick (removed because included, limit reached, can't combine)
   const [pickNotice, setPickNotice] = useState<string | null>(null);
-  /** After Select all: how many were left out (shown right under the buttons) */
-  const [bulkNotice, setBulkNotice] = useState<string | null>(null);
   const [expandedPackageId, setExpandedPackageId] = useState<string | null>(null);
   // The "What's included" popup closes on any tap outside it, or with Escape
   useEffect(() => {
@@ -466,7 +468,6 @@ export default function BookServiceTab({
 
   const togglePick = (name: string) => {
     if (errorMsg) setErrorMsg(null);
-    setBulkNotice(null);
     if (pickedServices.includes(name)) {
       setPickedServices((list) => list.filter((n) => n !== name));
       setPickNotice(null);
@@ -507,34 +508,13 @@ export default function BookServiceTab({
     [servicePackages]
   );
 
-  // Select all / Clear all work on the services shown right now (category and search).
-  // Select all never adds "Something else" (it needs a note) and follows the same rules as
-  // tapping one by one: a bigger job covers the smaller ones, and services that can't go
-  // together are left out (the reason shows on each of them).
+  // Clear all works on the services shown right now (category and search)
   const shownServiceIds = filteredPackages.filter((p) => p.id !== OTHER_SERVICE_ID).map((p) => p.id);
-  const canSelectMore = shownServiceIds.some((id) => !pickedServices.includes(id) && !serviceBlockReason(id, pickedServices));
   const canClearShown = filteredPackages.some((p) => pickedServices.includes(p.id));
-  const selectAllShown = () => {
-    if (errorMsg) setErrorMsg(null);
-    const { picked: next, leftOut: left } = pickAllServices(shownServiceIds, pickedServices);
-    setPickedServices(next);
-    setPickNotice(null);
-    // An overhaul starts in the morning (same as picking it by hand)
-    if (next.some((n) => MORNING_ONLY_SERVICES.includes(n))) setSelectedTimeWindow(TIME_SLOTS[0].id);
-    const leftOut = left.length;
-    setBulkNotice(
-      leftOut === 0
-        ? null
-        : `${leftOut} ${leftOut === 1 ? 'was' : 'were'} left out because ${
-            leftOut === 1 ? 'it doesn’t' : 'they don’t'
-          } go with the others. The reason is on each one.`
-    );
-  };
   const clearAllShown = () => {
     const shown = new Set(filteredPackages.map((p) => p.id));
     setPickedServices((list) => list.filter((n) => !shown.has(n)));
     setPickNotice(null);
-    setBulkNotice(null);
   };
 
   // Monthly Calendar Matrix Generation
@@ -671,9 +651,9 @@ export default function BookServiceTab({
    */
   const stepProblem = (step: 1 | 2 | 3 = currentStep): { field: ProblemField; title: string; msg: string } | null => {
     if (step === 1) {
-      if (bikeMode === 'new' && !newBikeModel.trim())
+      if (bikeMode === 'new' && !practiceNoBike && !newBikeModel.trim())
         return { field: 'bike-model', title: 'Motorcycle model is missing', msg: 'Type your motorcycle model, like Honda Click 125i.' };
-      if (bikeMode === 'new' && !newBikePlate.trim())
+      if (bikeMode === 'new' && !practiceNoBike && !newBikePlate.trim())
         return { field: 'bike-plate', title: 'Plate number is missing', msg: 'Add your plate number. No plate yet? Type TEMP.' };
       if (activeTicketForSelectedBike)
         return {
@@ -753,6 +733,11 @@ export default function BookServiceTab({
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    // Guide practice: Confirm only moves the guide on; nothing is sent to the shop
+    if (practice) {
+      reportGuide({ confirmed: true });
+      return;
+    }
     if (submittingRef.current) return;
     submittingRef.current = true;
     try {
@@ -1042,7 +1027,7 @@ export default function BookServiceTab({
       {/* ========================================================================= */}
       {/* STEP 1 (first part): MOTORCYCLE & WHAT YOU NOTICE                          */}
       {/* ========================================================================= */}
-      {currentStep === 1 && (
+      {currentStep === 1 && !practiceNoBike && (
         <div className="space-y-4">
           <div id="book-bike" className={`${CARD} p-4 sm:p-7 space-y-4 sm:space-y-6`}>
             <StepTitle
@@ -1217,7 +1202,6 @@ export default function BookServiceTab({
                 value={serviceQuery}
                 onChange={(e) => {
                   setServiceQuery(e.target.value);
-                  setBulkNotice(null);
                   if (e.target.value.trim()) setSelectedCategory('all');
                 }}
                 placeholder="Search services"
@@ -1249,10 +1233,7 @@ export default function BookServiceTab({
                   <button
                     key={cat.id}
                     type="button"
-                    onClick={() => {
-                      setSelectedCategory(cat.id);
-                      setBulkNotice(null);
-                    }}
+                    onClick={() => setSelectedCategory(cat.id)}
                     aria-pressed={isCatActive}
                     className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition shrink-0 cursor-pointer border ${
                       isCatActive
@@ -1266,37 +1247,20 @@ export default function BookServiceTab({
               })}
             </div>
 
-            {/* Select all / Clear all, for the services shown (prof's request) */}
+            {/* Clear all, for the services shown */}
             {shownServiceIds.length > 0 && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-xs sm:text-sm text-slate-500">
-                    Showing {shownServiceIds.length} {shownServiceIds.length === 1 ? 'service' : 'services'}
-                  </p>
-                  <div className="flex items-center gap-1.5 sm:gap-2">
-                    <button
-                      type="button"
-                      onClick={selectAllShown}
-                      disabled={!canSelectMore}
-                      className={`${BTN_SECONDARY_SM} disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100`}
-                    >
-                      Select all
-                    </button>
-                    <button
-                      type="button"
-                      onClick={clearAllShown}
-                      disabled={!canClearShown}
-                      className={`${BTN_SECONDARY_SM} disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100`}
-                    >
-                      Clear all
-                    </button>
-                  </div>
-                </div>
-                {bulkNotice && (
-                  <p role="status" className="text-sm font-medium text-orange-700">
-                    {bulkNotice}
-                  </p>
-                )}
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-xs sm:text-sm text-slate-500">
+                  Showing {shownServiceIds.length} {shownServiceIds.length === 1 ? 'service' : 'services'}
+                </p>
+                <button
+                  type="button"
+                  onClick={clearAllShown}
+                  disabled={!canClearShown}
+                  className={`${BTN_SECONDARY_SM} disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100`}
+                >
+                  Clear all
+                </button>
               </div>
             )}
 
@@ -1761,11 +1725,15 @@ export default function BookServiceTab({
                   value:
                     bikeMode === 'existing' && selectedExistingBike
                       ? selectedExistingBike.model
-                      : newBikeModel || 'Not set',
+                      : practiceNoBike
+                        ? 'Add after the guide'
+                        : newBikeModel || 'Not set',
                   sub:
                     bikeMode === 'existing' && selectedExistingBike
                       ? selectedExistingBike.plate_number
-                      : newBikePlate || 'No plate',
+                      : practiceNoBike
+                        ? 'You only add it once'
+                        : newBikePlate || 'No plate',
                   step: 1 as const,
                 },
                 {
@@ -1783,17 +1751,20 @@ export default function BookServiceTab({
                     <span className="block font-semibold text-slate-900 break-words">{row.value}</span>
                     {row.sub && <span className="block text-xs text-slate-500 mt-0.5">{row.sub}</span>}
                   </dd>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setErrorMsg(null);
-                      setCurrentStep(row.step);
-                    }}
-                    className="shrink-0 text-xs font-semibold text-orange-600 hover:text-orange-700 cursor-pointer py-1 -my-1"
-                    aria-label={`Change ${row.label.toLowerCase()}`}
-                  >
-                    Change
-                  </button>
+                  {/* Guide practice with no motorcycle yet: nothing to change there */}
+                  {!(practiceNoBike && row.label === 'Motorcycle') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMsg(null);
+                        setCurrentStep(row.step);
+                      }}
+                      className="shrink-0 text-xs font-semibold text-orange-600 hover:text-orange-700 cursor-pointer py-1 -my-1"
+                      aria-label={`Change ${row.label.toLowerCase()}`}
+                    >
+                      Change
+                    </button>
+                  )}
                 </div>
               ))}
             </dl>

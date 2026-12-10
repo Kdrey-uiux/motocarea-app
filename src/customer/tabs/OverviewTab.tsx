@@ -614,19 +614,27 @@ export default function OverviewTab({
             {!activeTicket && <p className="text-xs text-slate-400">How a repair goes, step by step</p>}
           </div>
 
-          {/* Interactive Milestone Pillars (Clickable!) */}
-          <div className="pt-2 sm:pt-3">
-            <div className="flex items-end justify-between gap-1.5 sm:gap-2.5 h-28 sm:h-36 px-0.5 sm:px-2 pb-2">
-              {stages.map((st, i) => {
-                // Only a real job gets the orange "current stage" pillar
-                const isActivePillar = Boolean(activeTicket) && st.step === currentStage;
-                const isPassedPillar = activeTicket ? st.step < currentStage : false;
-                // Nothing is highlighted until a step is picked (or the motorcycle is at a step)
-                const isInspected = st.step === inspectedStageStep && (currentStage > 0 || stepTapped);
+          {/* The steps as circles on one line: orange up to where the motorcycle is now. Tap a step to read about it. */}
+          <ol aria-label="Repair steps" className="grid pt-2 sm:pt-4" style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))` }}>
+            {stages.map((st, i) => {
+              // Only a real job gets the orange steps
+              const isNow = Boolean(activeTicket) && st.step === currentStage;
+              const isDone = activeTicket ? st.step < currentStage : false;
+              // Nothing is highlighted until a step is picked (or the motorcycle is at a step)
+              const isInspected = st.step === inspectedStageStep && (currentStage > 0 || stepTapped);
 
-                return (
+              return (
+                <li key={st.step} className="relative flex justify-center" aria-current={isNow ? 'step' : undefined}>
+                  {/* The line from the step before */}
+                  {i > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className={`absolute top-[15px] sm:top-[17px] right-1/2 w-full h-1 rounded-full ${
+                        isDone || isNow ? 'bg-orange-500' : 'bg-slate-200'
+                      }`}
+                    />
+                  )}
                   <button
-                    key={st.step}
                     type="button"
                     onClick={() => {
                       // Tapping the open step again closes it (back to the hint / the current step)
@@ -638,47 +646,32 @@ export default function OverviewTab({
                       setInspectedStageStep(st.step);
                       setStepTapped(true);
                     }}
-                    className="flex-1 flex flex-col items-center justify-end h-full relative group cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 rounded-2xl min-w-0 transition-transform hover:-translate-y-0.5"
+                    className="group relative z-[1] flex flex-col items-center gap-2 min-w-0 px-0.5 rounded-xl cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
                     title={`What happens at ${st.name}`}
                   >
-                    {/* Milestone Pillar Container */}
-                    <div
-                      className={`w-full rounded-2xl transition-all duration-300 relative flex flex-col justify-between items-center py-2 ${
-                        isActivePillar
-                          ? 'bg-orange-500 text-white shadow-md shadow-orange-500/25 h-20 sm:h-28 ring-2 ring-orange-500 ring-offset-2'
-                          : isPassedPillar
-                          ? isInspected
-                            ? 'bg-orange-500 text-white shadow-xs h-14 sm:h-20 ring-2 ring-orange-400 ring-offset-1'
-                            : 'bg-orange-500 text-white shadow-xs h-14 sm:h-20'
-                          : isInspected
-                          ? 'bg-orange-50 text-orange-700 h-14 sm:h-20 ring-2 ring-orange-300 ring-offset-1'
-                          : 'bg-slate-100 group-hover:bg-orange-50 group-hover:border-orange-200 text-slate-400 border border-slate-200/70 h-14 sm:h-20'
+                    <span
+                      className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center text-xs sm:text-sm font-bold transition ${
+                        isNow
+                          ? 'bg-orange-500 text-white ring-4 ring-orange-100'
+                          : isDone
+                          ? 'bg-orange-500 text-white'
+                          : 'bg-white border-2 border-slate-200 text-slate-400 group-hover:border-orange-300'
+                      } ${isInspected && !isNow ? 'outline outline-2 outline-offset-2 outline-orange-300' : ''}`}
+                    >
+                      {isDone ? '✓' : i + 1}
+                    </span>
+                    <span
+                      className={`text-[10px] sm:text-xs font-bold uppercase tracking-tight text-center leading-none ${
+                        isInspected || isNow ? 'text-orange-600' : 'text-slate-500'
                       }`}
                     >
-                      {/* Top Stage Step Indicator */}
-                      <span className={`text-[10px] font-bold ${
-                        isActivePillar || isPassedPillar ? 'text-white' : 'text-slate-400'
-                      }`}>
-                        {isPassedPillar ? '✓' : i + 1}
-                      </span>
-
-                      {/* Faint subtle pillar accent */}
-                      <div className={`w-3 sm:w-4 h-1 rounded-full ${
-                        isActivePillar || isPassedPillar ? 'bg-white/40' : 'bg-slate-300/60'
-                      }`} />
-                    </div>
-
-                    {/* Stage Label Below Pillar (No Truncate, Guaranteed to show READY) */}
-                    <span className={`text-[10px] sm:text-xs font-bold uppercase mt-2 tracking-tight text-center leading-none transition ${
-                      isInspected ? 'text-orange-600' : 'text-slate-500'
-                    }`}>
                       {st.name}
                     </span>
                   </button>
-                );
-              })}
-            </div>
-          </div>
+                </li>
+              );
+            })}
+          </ol>
 
           {/* What happens at the step: plain text, no box */}
           {currentStage === 0 && !stepTapped ? (
