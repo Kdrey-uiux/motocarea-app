@@ -73,22 +73,3 @@ export async function updateRiderMotorcycle(
     .eq('id', bikeId);
   return error ? { error: error.message || 'Could not save your changes. Please try again.' } : {};
 }
-
-/** "Skip for now" on the Add your motorcycle popup, remembered on this device */
-const skipKey = (userId: string) => `motocare_add_bike_skipped_${userId}`;
-
-export function hasSkippedAddBike(userId: string): boolean {
-  try {
-    return localStorage.getItem(skipKey(userId)) === '1';
-  } catch {
-    return false;
-  }
-}
-
-export function rememberSkipAddBike(userId: string): void {
-  try {
-    localStorage.setItem(skipKey(userId), '1');
-  } catch {
-    // ignore (private mode)
-  }
-}

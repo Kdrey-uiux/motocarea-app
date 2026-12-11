@@ -321,8 +321,8 @@ export default function InternalConsole() {
         // A network drop (error) never logs anyone out
         if (!error && prof && (prof.is_active === false || prof.role === 'customer')) {
           clearInternalSession();
-          alert('Session Terminated: Your account has been suspended or deactivated by the Shop Owner.');
-          window.location.replace('/internal/login');
+          // The sign-in page explains why (no browser popup)
+          window.location.replace('/internal/login?ended=1');
         }
       } catch {
         // Network drop or temporary timeout - do NOT logout

@@ -28,7 +28,7 @@ function StarRow({ rating, size = 'w-4 h-4' }: { rating: number; size?: string }
       {[1, 2, 3, 4, 5].map((n) => (
         <Star
           key={n}
-          className={`${size} ${n <= Math.round(rating) ? 'fill-amber-400 text-amber-400' : 'fill-slate-200 text-slate-200'}`}
+          className={`${size} ${n <= Math.round(rating) ? 'fill-orange-400 text-orange-400' : 'fill-slate-200 text-slate-200'}`}
         />
       ))}
     </div>

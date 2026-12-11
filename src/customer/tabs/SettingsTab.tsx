@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { BTN_PRIMARY, BTN_SECONDARY } from '../../components/ui/buttonStyles';
 import { createPortal } from 'react-dom';
 import { MessageSquare, ChevronRight } from '../../components/icons';
 import { TabType } from '../../types/dashboard';
@@ -78,10 +79,9 @@ export default function SettingsTab({
   const [activeSection, setActiveSection] = useState<SettingsSection>('warranty');
   const [legalTab, setLegalTab] = useState<'terms' | 'privacy' | null>(null);
 
+  // Change password and Ask the shop are already the buttons at the top
   const quickLinks = [
     { label: 'My profile & motorcycles', onClick: () => onNavigateTab('profile') },
-    ...(canChangePassword ? [{ label: 'Change password', onClick: onOpenPasswordModal }] : []),
-    { label: 'Message the shop', onClick: onOpenHelpdesk },
     { label: 'Full terms & privacy policy', onClick: () => setLegalTab('terms') },
   ];
 
@@ -102,7 +102,7 @@ export default function SettingsTab({
           <button
             type="button"
             onClick={onOpenPasswordModal}
-            className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-4 py-2.5 rounded-full bg-white border border-slate-300 text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.12)] hover:border-slate-400 hover:shadow-[0_2px_4px_rgba(15,23,42,0.08),0_6px_14px_-4px_rgba(15,23,42,0.18)] text-sm font-semibold transition cursor-pointer active:scale-95"
+            className={BTN_SECONDARY}
           >
             <span className="sm:hidden">Password</span>
             <span className="hidden sm:inline">Change password</span>
@@ -111,7 +111,7 @@ export default function SettingsTab({
           <button
             type="button"
             onClick={onOpenHelpdesk}
-            className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-4 py-2.5 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold shadow-md shadow-orange-500/25 transition cursor-pointer active:scale-95"
+            className={BTN_PRIMARY}
           >
             <MessageSquare className="w-4 h-4 shrink-0" />
             Ask the shop
@@ -215,7 +215,7 @@ export default function SettingsTab({
             >
               <Rule title="Monday to Saturday, until the day is full">
                 We&apos;re closed on Sundays. Each service takes its own time, so a day fills up by the work booked, not by
-                a fixed number. Quick services like a change oil still fit on busy days.
+                a fixed number. Quick jobs like a change oil still fit on busy days.
               </Rule>
               <Rule title="Pick an arrival window">
                 <span className="flex flex-wrap gap-1.5 mt-1.5">
@@ -311,7 +311,7 @@ export default function SettingsTab({
                 </Rule>
               )}
               <Rule title="Your password stays private">
-                Passwords are handled by our sign-in service (Supabase Auth). Not even the shop staff can see it.
+                Passwords are kept by our secure sign-in service. Not even the shop staff can see it.
               </Rule>
               {canChangePassword ? (
                 <Rule title="Use a strong password">

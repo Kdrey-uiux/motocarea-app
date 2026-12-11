@@ -361,12 +361,7 @@ function StaffManagement({ currentStaffName, tickets }: { currentStaffName: stri
                     >
                       {staff.role === 'admin' ? 'Owner' : 'Staff'}
                     </span>
-                    <span
-                      className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
-                        staff.isActive ? 'text-emerald-600' : 'text-rose-600'
-                      }`}
-                    >
-                      <span className={`w-1.5 h-1.5 rounded-full ${staff.isActive ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+                    <span className={`text-[11px] font-semibold ${staff.isActive ? 'text-emerald-600' : 'text-rose-600'}`}>
                       {staff.isActive ? 'Active' : 'Turned off'}
                     </span>
                   </div>
@@ -446,7 +441,7 @@ function StaffManagement({ currentStaffName, tickets }: { currentStaffName: stri
       {isCreateModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <ScrollLock />
-          <div className="bg-white border border-slate-200 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
+          <div className="bg-white border border-slate-200 rounded-3xl p-6 max-w-md w-full max-h-[calc(100dvh-2rem)] overflow-y-auto shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-sm sm:text-base text-slate-900 flex items-center gap-2">
                 <UserPlus className="w-4 h-4 text-orange-600" />
@@ -560,7 +555,7 @@ function StaffManagement({ currentStaffName, tickets }: { currentStaffName: stri
       {editingStaff && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <ScrollLock />
-          <div className="bg-white border border-slate-200 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
+          <div className="bg-white border border-slate-200 rounded-3xl p-6 max-w-md w-full max-h-[calc(100dvh-2rem)] overflow-y-auto shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-sm sm:text-base text-slate-900 flex items-center gap-2">
                 <Edit3 className="w-4 h-4 text-orange-600" />
@@ -623,7 +618,7 @@ function StaffManagement({ currentStaffName, tickets }: { currentStaffName: stri
       {statusTarget && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <ScrollLock />
-          <div className="bg-white border border-slate-200/80 rounded-[1.75rem] p-6 max-w-md w-full shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
+          <div className="bg-white border border-slate-200/80 rounded-[1.75rem] p-6 max-w-md w-full max-h-[calc(100dvh-2rem)] overflow-y-auto shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
             <div>
               <h3 className="font-display text-lg font-bold tracking-tight text-slate-900">
                 {statusTarget.isActive ? 'Turn off' : 'Turn on'} {statusTarget.fullName}’s account?
@@ -679,7 +674,7 @@ function StaffManagement({ currentStaffName, tickets }: { currentStaffName: stri
       {resetTarget && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <ScrollLock />
-          <div className="bg-white border border-slate-200 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
+          <div className="bg-white border border-slate-200 rounded-3xl p-6 max-w-md w-full max-h-[calc(100dvh-2rem)] overflow-y-auto shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-2xl bg-orange-50 border border-orange-200/80 text-orange-600 flex items-center justify-center shrink-0">

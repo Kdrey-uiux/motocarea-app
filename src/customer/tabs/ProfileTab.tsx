@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Motorcycle, UserProfile } from '../../types/dashboard';
-import { Key, Shield, User, Mail, Phone, Clock, Loader2, Plus, Edit3 } from '../../components/icons';
-import { BTN_SECONDARY } from '../../components/ui/buttonStyles';
+import { Loader2, Plus, Edit3 } from '../../components/icons';
+import { BTN_PRIMARY, BTN_SECONDARY } from '../../components/ui/buttonStyles';
 import MotorcycleModal from '../modals/MotorcycleModal';
 import RiderAvatar from '../components/RiderAvatar';
 import { riderName } from '../navigation';
@@ -19,6 +19,8 @@ import { CARD } from '../ui';
 interface ProfileTabProps {
   userProfile: UserProfile | null;
   onOpenPasswordModal: () => void;
+  /** False for riders who only sign in with Google (they have no MotoCare password) */
+  canChangePassword?: boolean;
   userId?: string | null;
   /** The owner approved a new number: show it right away */
   onPhoneUpdated?: (phone: string) => void;
@@ -33,6 +35,7 @@ interface ProfileTabProps {
 export default function ProfileTab({
   userProfile,
   onOpenPasswordModal,
+  canChangePassword = true,
   userId,
   onPhoneUpdated,
   motorcycles = [],
@@ -97,7 +100,7 @@ export default function ProfileTab({
       {/* 1. Personal & Account Information Card (Bento Style) */}
       <div className={`${CARD} p-4 sm:p-7 space-y-6`}>
         {/* Header with Integrated Identity */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-5 border-b border-slate-100 gap-4">
+        <div className="pb-5 border-b border-slate-100">
           <div className="flex items-center gap-3.5 min-w-0">
             <RiderAvatar profile={userProfile} size="xl" rounded="2xl" />
             <div className="min-w-0">
@@ -109,54 +112,16 @@ export default function ProfileTab({
               </p>
             </div>
           </div>
-
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-700 self-start sm:self-auto">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>Verified Motorcycle Owner (Rider)</span>
-          </div>
         </div>
 
-        {/* Credentials Form Grid */}
+        {/* Name and email are at the top of the card; the mobile number can be changed (through the shop) */}
         <div className="space-y-4">
-          <div className="text-xs font-bold text-slate-800">
-            Contact Credentials & Garage Profile
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+          <div className="text-xs">
             <div className="space-y-1.5">
-              <label className="font-semibold text-slate-700 flex items-center gap-1.5">
-                <User className="w-3.5 h-3.5 text-slate-400" />
-                <span>Full Name</span>
-              </label>
-              <input
-                type="text"
-                disabled
-                value={userProfile?.full_name || ''}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-800 text-base sm:text-xs font-medium cursor-not-allowed"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="font-semibold text-slate-700 flex items-center gap-1.5">
-                <Mail className="w-3.5 h-3.5 text-slate-400" />
-                <span>Email Address</span>
-              </label>
-              <input
-                type="text"
-                disabled
-                value={userProfile?.email || ''}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-800 text-base sm:text-xs font-medium cursor-not-allowed"
-              />
-            </div>
-
-            <div className="space-y-1.5 sm:col-span-2">
-              <label className="font-semibold text-slate-700 flex items-center gap-1.5">
-                <Phone className="w-3.5 h-3.5 text-slate-400" />
-                <span>Mobile Contact Number</span>
-              </label>
+              <span className="block text-sm font-semibold text-slate-800">Mobile number</span>
               {/* Number + Change: only the shop changes it, after the rider asks */}
               <div className="flex items-center gap-2">
-                <div className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-800 text-base sm:text-xs font-medium tabular-nums truncate">
+                <div className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-800 text-base sm:text-sm font-medium tabular-nums truncate">
                   {formatPhoneForDisplay(userProfile?.phone_number)}
                 </div>
                 {userId && !pendingRequest && (
@@ -168,7 +133,7 @@ export default function ProfileTab({
                     }}
                     disabled={Boolean(nextChangeDate)}
                     title={nextChangeDate ? 'You can change your number once every 30 days' : undefined}
-                    className="shrink-0 h-10 sm:h-9 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-sm sm:text-xs font-semibold text-slate-700 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    className={BTN_SECONDARY}
                   >
                     Change
                   </button>
@@ -176,11 +141,10 @@ export default function ProfileTab({
               </div>
 
               {pendingRequest ? (
-                <div className="mt-2 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
-                  <Clock className="w-4 h-4 text-amber-600 shrink-0 hidden sm:block" />
-                  <div className="min-w-0 flex-1 text-xs leading-relaxed">
-                    <p className="font-semibold text-amber-900">Waiting for the shop to approve</p>
-                    <p className="text-amber-800 tabular-nums break-words">
+                <div className="mt-2 rounded-2xl bg-orange-50/50 border border-orange-200/80 px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
+                  <div className="min-w-0 flex-1 text-sm leading-relaxed">
+                    <p className="font-semibold text-slate-900">Waiting for the shop to approve</p>
+                    <p className="text-[13px] text-slate-600 tabular-nums break-words">
                       {formatPhoneForDisplay(pendingRequest.old_phone)} → {formatPhoneForDisplay(pendingRequest.new_phone)}
                     </p>
                   </div>
@@ -188,7 +152,7 @@ export default function ProfileTab({
                     type="button"
                     onClick={handleCancelRequest}
                     disabled={cancelling}
-                    className="self-start sm:self-auto shrink-0 h-9 px-3.5 rounded-lg border border-amber-300 bg-white hover:bg-amber-100/60 text-xs font-semibold text-amber-900 transition cursor-pointer flex items-center gap-1.5 disabled:opacity-60"
+                    className={`${BTN_SECONDARY} w-full sm:w-auto`}
                   >
                     {cancelling && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                     Cancel request
@@ -212,31 +176,18 @@ export default function ProfileTab({
         </div>
       </div>
 
-      {/* 2. Security & Password Settings Card */}
-      <div className={`${CARD} p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
-        <div className="flex items-start gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center shrink-0 mt-0.5">
-            <Shield className="w-5 h-5" />
-          </div>
+      {/* 2. Password (riders who sign in with Google have none to change) */}
+      {canChangePassword && (
+        <div className={`${CARD} p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
           <div>
-            <h3 className="text-sm font-bold text-slate-900">
-              Account Security & Password
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Manage your login authentication. Passwords are encrypted via Supabase Auth.
-            </p>
+            <h3 className="text-sm font-bold text-slate-900">Password</h3>
+            <p className="text-xs text-slate-500 mt-0.5">Change the password you use to sign in.</p>
           </div>
+          <button type="button" onClick={onOpenPasswordModal} className={`${BTN_SECONDARY} w-full sm:w-auto`}>
+            Change password
+          </button>
         </div>
-
-        <button
-          type="button"
-          onClick={onOpenPasswordModal}
-          className={BTN_SECONDARY}
-        >
-          <Key className="w-4 h-4 text-slate-500" />
-          <span>Change Password</span>
-        </button>
-      </div>
+      )}
 
       {/* My motorcycles */}
       <div className={`${CARD} p-5 sm:p-6 space-y-4`}>
@@ -246,12 +197,8 @@ export default function ProfileTab({
             <p className="text-xs text-slate-500 mt-0.5">Saved here so booking a service is quicker.</p>
           </div>
           {userId && (
-            <button
-              type="button"
-              onClick={() => setBikeForm('new')}
-              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold transition cursor-pointer shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
+            <button type="button" onClick={() => setBikeForm('new')} className={BTN_PRIMARY}>
+              <Plus className="w-4 h-4" />
               Add motorcycle
             </button>
           )}

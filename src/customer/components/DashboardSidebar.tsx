@@ -89,6 +89,7 @@ export default function DashboardSidebar({
               return (
                 <button
                   key={item.id}
+                  id={`tour-drawer-${item.id}`}
                   type="button"
                   onClick={() => goFromMenu(item.id)}
                   aria-current={isActive ? 'page' : undefined}
@@ -216,6 +217,7 @@ export default function DashboardSidebar({
               return (
                 <SideButton
                   key={item.id}
+                  id={`tour-nav-${item.id}`}
                   label={item.label}
                   isActive={activeTab === item.id}
                   collapsed={isCollapsed}
@@ -268,6 +270,7 @@ function Tooltip({ label }: { label: string }) {
 
 /** One sidebar row (same look as the console): icon tile + label, or icon only when closed */
 function SideButton({
+  id,
   label,
   tooltip,
   isActive = false,
@@ -277,6 +280,8 @@ function SideButton({
   onClick,
   children,
 }: {
+  /** For the guide (spotlight) to find this button */
+  id?: string;
   label: string;
   tooltip?: string;
   isActive?: boolean;
@@ -302,6 +307,7 @@ function SideButton({
 
   return (
     <button
+      id={id}
       type="button"
       onClick={onClick}
       aria-label={collapsed ? tooltip ?? label : undefined}

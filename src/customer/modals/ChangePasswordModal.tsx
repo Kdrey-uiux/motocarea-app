@@ -9,11 +9,13 @@ import {
   Loader2,
   X,
   AlertCircle,
-  CheckCircle2,
-  Check
+  CheckCircle2
 } from '../../components/icons';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
 import { passwordChecks } from '../../utils/validators';
+import PasswordHint from '../../components/auth/PasswordHint';
+import FieldNote from '../../components/ui/FieldNote';
+import { usePasswordOwner } from '../../hooks/usePasswordOwner';
 
 interface ChangePasswordModalProps {
   isOpen: boolean;
@@ -31,12 +33,15 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
   const [touched, setTouched] = useState({
+    currentPassword: false,
     newPassword: false,
     confirmPassword: false,
   });
 
   // Concise 6-Point Strict Password Criteria (Zero text-wrapping across all screen widths)
-  const passwordCriteria = useMemo(() => passwordChecks(newPassword), [newPassword]);
+  // The new password can't contain the rider's own name or email
+  const passwordOwner = usePasswordOwner();
+  const passwordCriteria = useMemo(() => passwordChecks(newPassword, passwordOwner), [newPassword, passwordOwner]);
 
   const passwordScore = useMemo(() => {
     return passwordCriteria.filter((c) => c.valid).length;
@@ -57,18 +62,18 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
     setPasswordError(null);
     setPasswordSuccess(null);
 
-    if (!currentPassword) {
-      setPasswordError('Please enter your current password.');
-      return;
-    }
-
-    if (!isPasswordValid) {
-      setPasswordError('Please fulfill all password security requirements below.');
-      return;
-    }
-
-    if (!isPasswordsMatch) {
-      setPasswordError('Passwords do not match. Please re-enter.');
+    // Required fields first: every missing or wrong one turns red with its own message, the
+    // cursor goes to the first, and nothing is sent
+    const firstBad = !currentPassword
+      ? 'cpw-current'
+      : !isPasswordValid
+      ? 'cpw-new'
+      : !isPasswordsMatch
+      ? 'cpw-confirm'
+      : null;
+    if (firstBad) {
+      setTouched({ currentPassword: true, newPassword: true, confirmPassword: true });
+      document.getElementById(firstBad)?.focus();
       return;
     }
 
@@ -85,7 +90,7 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      setTouched({ newPassword: false, confirmPassword: false });
+      setTouched({ currentPassword: false, newPassword: false, confirmPassword: false });
       setTimeout(() => {
         onClose();
         setPasswordSuccess(null);
@@ -103,7 +108,7 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
     setConfirmPassword('');
     setPasswordError(null);
     setPasswordSuccess(null);
-    setTouched({ newPassword: false, confirmPassword: false });
+    setTouched({ currentPassword: false, newPassword: false, confirmPassword: false });
     onClose();
   };
 
@@ -113,6 +118,7 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
       <ScrollLock />
       <form
         onSubmit={handleSubmit}
+        noValidate
         className="bg-white w-full max-w-md rounded-[1.75rem] shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in fade-in zoom-in-95 duration-200"
       >
         {/* Header */}
@@ -148,7 +154,7 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
 
         {/* Success Alert */}
         {passwordSuccess && (
-          <div className="p-3 bg-emerald-50 border border-emerald-200/80 rounded-2xl flex items-center gap-2 text-emerald-700 text-sm animate-in fade-in">
+          <div className="p-3 bg-orange-50 border border-orange-200/80 rounded-2xl flex items-center gap-2 text-orange-700 text-sm animate-in fade-in">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span className="flex-1">{passwordSuccess}</span>
           </div>
@@ -156,16 +162,25 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
 
           {/* Current password: proves it's really the account owner */}
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">Current password</label>
+            <label htmlFor="cpw-current" className="block text-sm font-medium text-slate-700 mb-1.5">
+              Current password <span className="text-rose-500">*</span>
+            </label>
             <div className="relative">
               <input
+                id="cpw-current"
                 type={showCurrentPassword ? 'text' : 'password'}
                 required
                 autoComplete="current-password"
                 value={currentPassword}
+                onBlur={() => setTouched((p) => ({ ...p, currentPassword: true }))}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 placeholder="The password you sign in with"
-                className={`${fieldBase} border-slate-200 focus:border-orange-500 focus:ring-orange-500/10`}
+                aria-invalid={touched.currentPassword && !currentPassword}
+                className={`${fieldBase} ${
+                  touched.currentPassword && !currentPassword
+                    ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/10'
+                    : 'border-slate-200 focus:border-orange-500 focus:ring-orange-500/10'
+                }`}
               />
               <button
                 type="button"
@@ -176,15 +191,17 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
                 {showCurrentPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
+            {touched.currentPassword && !currentPassword && <Missing>Current password is required.</Missing>}
           </div>
 
           {/* New Password Field */}
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">
-              New password
+            <label htmlFor="cpw-new" className="block text-sm font-medium text-slate-700 mb-1.5">
+              New password <span className="text-rose-500">*</span>
             </label>
             <div className="relative">
               <input
+                id="cpw-new"
                 type={showNewPassword ? 'text' : 'password'}
                 required
                 value={newPassword}
@@ -194,9 +211,9 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
                 placeholder="Enter at least 8 characters"
                 className={`${fieldBase} ${
                   isPasswordValid
-                    ? 'border-emerald-300 focus:border-emerald-500 focus:ring-emerald-500/10'
-                    : touched.newPassword && newPassword.length > 0
-                    ? 'border-amber-300 focus:border-orange-500 focus:ring-orange-500/10'
+                    ? 'border-orange-300 focus:border-orange-500 focus:ring-orange-500/10'
+                    : touched.newPassword
+                    ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/10'
                     : 'border-slate-200 focus:border-orange-500 focus:ring-orange-500/10'
                 }`}
               />
@@ -210,84 +227,18 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
               </button>
             </div>
 
-            {/* Dynamic Strength Meter & 2-Column Checklist (Only appears when user starts typing) */}
-            {newPassword.length > 0 && (
-              <div className="mt-2 p-3 bg-slate-50 rounded-xl space-y-2 text-xs animate-in fade-in slide-in-from-top-1 duration-200">
-                {/* Strength Bar */}
-                <div>
-                  <div className="flex justify-between items-center text-[10px] sm:text-[11px] mb-1">
-                    <span className="text-slate-500">Strength</span>
-                    <span
-                      className={`font-bold ${
-                        passwordScore <= 2
-                          ? 'text-rose-500'
-                          : passwordScore <= 4
-                          ? 'text-amber-500'
-                          : passwordScore === 5
-                          ? 'text-sky-600'
-                          : 'text-emerald-600'
-                      }`}
-                    >
-                      {passwordScore <= 2
-                        ? 'Weak'
-                        : passwordScore <= 4
-                        ? 'Moderate'
-                        : passwordScore === 5
-                        ? 'Good'
-                        : 'Strong'}
-                    </span>
-                  </div>
-                  <div className="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden flex gap-0.5">
-                    {[1, 2, 3, 4, 5, 6].map((step) => (
-                      <div
-                        key={step}
-                        className={`h-full flex-1 transition-all duration-300 ${
-                          step <= passwordScore
-                            ? passwordScore <= 2
-                              ? 'bg-rose-500'
-                              : passwordScore <= 4
-                              ? 'bg-amber-500'
-                              : passwordScore === 5
-                              ? 'bg-sky-500'
-                              : 'bg-emerald-500'
-                            : 'bg-slate-200'
-                        }`}
-                      />
-                    ))}
-                  </div>
-                </div>
-
-                {/* 2-Column Requirements Grid (Zero wrap, 3 compact rows on both mobile and desktop) */}
-                <div className="grid grid-cols-2 gap-x-2.5 gap-y-1 pt-0.5 text-[10.5px] sm:text-[11px]">
-                  {passwordCriteria.map((criterion) => (
-                    <div
-                      key={criterion.id}
-                      className={`flex items-center gap-1.5 transition-colors whitespace-nowrap truncate ${
-                        criterion.valid
-                          ? 'text-emerald-700 font-medium'
-                          : 'text-slate-400'
-                      }`}
-                    >
-                      {criterion.valid ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      ) : (
-                        <div className="w-3.5 h-3.5 rounded-full border border-slate-300 shrink-0" />
-                      )}
-                      <span className="truncate leading-tight">{criterion.label}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+            {touched.newPassword && !newPassword && <Missing>New password is required.</Missing>}
+            <PasswordHint password={newPassword} owner={passwordOwner} />
           </div>
 
           {/* Confirm Password Field */}
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">
-              Confirm new password
+            <label htmlFor="cpw-confirm" className="block text-sm font-medium text-slate-700 mb-1.5">
+              Confirm new password <span className="text-rose-500">*</span>
             </label>
             <div className="relative">
               <input
+                id="cpw-confirm"
                 type={showConfirmPassword ? 'text' : 'password'}
                 required
                 value={confirmPassword}
@@ -296,9 +247,9 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
                 placeholder="Re-enter your new password"
                 className={`${fieldBase} ${
                   confirmPassword.length > 0 && isPasswordsMatch
-                    ? 'border-emerald-300 focus:border-emerald-500 focus:ring-emerald-500/10'
-                    : confirmPassword.length > 0 && !isPasswordsMatch
-                    ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/10'
+                    ? 'border-orange-300 focus:border-orange-500 focus:ring-orange-500/10'
+                    : touched.confirmPassword || (confirmPassword.length > 0 && !isPasswordsMatch)
+                    ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/10'
                     : 'border-slate-200 focus:border-orange-500 focus:ring-orange-500/10'
                 }`}
               />
@@ -312,16 +263,13 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
               </button>
             </div>
 
+            {touched.confirmPassword && !confirmPassword && <Missing>Type your new password again.</Missing>}
             {/* Real-time Matching Feedback */}
             {confirmPassword.length > 0 && !isPasswordsMatch && (
-              <p className="text-[11px] text-rose-500 mt-1 flex items-center gap-1 font-medium leading-tight animate-in fade-in">
-                <X className="w-3.5 h-3.5 shrink-0" /> Passwords do not match.
-              </p>
+              <FieldNote tone="error">Passwords do not match.</FieldNote>
             )}
             {confirmPassword.length > 0 && isPasswordsMatch && (
-              <p className="text-[11px] text-emerald-600 mt-1 flex items-center gap-1 font-medium leading-tight animate-in fade-in">
-                <Check className="w-3.5 h-3.5 shrink-0" /> Passwords match.
-              </p>
+              <FieldNote tone="ok">Passwords match</FieldNote>
             )}
           </div>
 
@@ -350,4 +298,9 @@ export default function ChangePasswordModal({ isOpen, onClose }: ChangePasswordM
     ,
     document.body
   );
+}
+
+/** Red message under a required field that was left empty */
+function Missing({ children }: { children: string }) {
+  return <FieldNote tone="error">{children}</FieldNote>;
 }

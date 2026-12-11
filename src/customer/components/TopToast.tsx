@@ -1,19 +1,22 @@
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlertCircle, CheckCircle2, X } from '../../components/icons';
+import { AlertCircle, BookOpen, CheckCircle2, X } from '../../components/icons';
 
 export interface TopToastMessage {
   /** Changes for every new message, so the same text can show again */
   key: number;
-  tone: 'problem' | 'success';
+  tone: 'problem' | 'success' | 'info';
   title: string;
   message: string;
 }
 
 const LOOK = {
   problem: { icon: AlertCircle, color: 'text-rose-600 bg-rose-100' },
-  success: { icon: CheckCircle2, color: 'text-emerald-700 bg-emerald-100' },
+  // Rider screens stay orange, grey and white (no green)
+  success: { icon: CheckCircle2, color: 'text-orange-600 bg-orange-50' },
+  /** A tip, e.g. where to find the guide again */
+  info: { icon: BookOpen, color: 'text-orange-600 bg-orange-50' },
 };
 
 /**

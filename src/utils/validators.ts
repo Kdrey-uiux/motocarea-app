@@ -25,6 +25,75 @@ export const isValidLTOPlate = (plate: string): boolean => {
 export const KEYBOARD_MASH_REGEX = /(?:asdf|wasd|qwer|zxcv|hjkl|dfgh|jkl;|poiu|poa|qwe|zxc|asd|fgh|jkl|lkj|mnb|poi)/i;
 
 /* Realistic first / last names for rider accounts (sign-up and Complete your profile) */
+
+/**
+ * Typing a name: drops numbers and symbols as they are typed (keeps letters incl. ñ and accents,
+ * spaces, hyphens and apostrophes), so "Juan2" can't be entered at all.
+ */
+export function toNameInput(raw: string): string {
+  return raw
+    .replace(/[^\p{L}\s'-]/gu, '')
+    .replace(/^\s+/, '')
+    .replace(/\s{2,}/g, ' ')
+    .slice(0, 40);
+}
+
+/** Leaving a name field: "  juan  DELA cruz " -> "Juan Dela Cruz", "o'neil" -> "O'Neil" */
+export function tidyName(raw: string): string {
+  return raw
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase()
+    .replace(/(^|[\s'-])(\p{L})/gu, (_, sep: string, ch: string) => sep + ch.toUpperCase());
+}
+
+// Swear words and rude words (Tagalog, Bisaya, English). Matched as a whole word, so real
+// surnames that only contain them ("Putong", "Gaganza", "Dickson") still pass.
+const RUDE_WORDS = new Set([
+  'gago', 'gaga', 'tanga', 'bobo', 'boba', 'ulol', 'ulul', 'tarantado', 'tarantada', 'puta', 'puki', 'puke',
+  'tite', 'burat', 'kantot', 'iyot', 'jakol', 'bayag', 'kupal', 'pakyu', 'hindot', 'pokpok', 'yawa', 'pisti',
+  'piste', 'buang', 'bilat', 'oten', 'animal', 'hayop', 'fuck', 'shit', 'bitch', 'dick', 'cock', 'pussy',
+  'cunt', 'ass', 'asshole', 'bastard', 'slut', 'whore', 'penis', 'vagina', 'sex', 'porn', 'boobs', 'tits',
+  'damn', 'nigga', 'nigger', 'retard', 'stupid', 'idiot', 'dumb',
+]);
+// Long, unmistakable ones: blocked even inside a longer word or with the spaces taken out
+const RUDE_PARTS = [
+  'putangina', 'tangina', 'kingina', 'punyeta', 'tarantad', 'pakyu', 'fuck', 'shit', 'bitch', 'asshole',
+  'nigg', 'pussy', 'kantot', 'jakol', 'hindot', 'porn',
+];
+// Placeholder or fake names people type to get past a form
+const FAKE_NAMES = new Set([
+  'test', 'tester', 'testing', 'user', 'admin', 'sample', 'unknown', 'none', 'null', 'name', 'firstname',
+  'lastname', 'surname', 'customer', 'rider', 'anonymous', 'anon', 'guest', 'dummy', 'fake', 'noname',
+  'qwerty', 'abc', 'abcd', 'xyz', 'na',
+]);
+
+/** Undoes look-alike letters ("g@go", "put4") so they can't slip past the word lists */
+const unLeet = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[@4]/g, 'a')
+    .replace(/[0]/g, 'o')
+    .replace(/[1!|]/g, 'i')
+    .replace(/[3]/g, 'e')
+    .replace(/[5$]/g, 's')
+    .replace(/[7]/g, 't');
+
+/** Swear words, rude words, or an obvious fake name ("Test", "Admin") in a name; null when fine */
+export function nameProblem(raw: string): string | null {
+  const clean = unLeet(raw);
+  const words = clean.split(/[\s'.-]+/).filter(Boolean);
+  const joined = words.join('');
+  if (words.some((w) => RUDE_WORDS.has(w)) || RUDE_PARTS.some((part) => joined.includes(part))) {
+    return 'Please use your real name (no rude words).';
+  }
+  if (FAKE_NAMES.has(joined) || words.some((w) => FAKE_NAMES.has(w))) {
+    return 'Please use your real name.';
+  }
+  return null;
+}
 // Whitelist of valid 2-letter surnames in the Philippines (mostly Chinese-Filipino roots)
 const VALID_2_LETTER_SURNAMES = new Set([
   'sy', 'uy', 'po', 'yu', 'co', 'go', 'ng', 'ho', 'lo', 'do', 'wu', 'li', 'lu', 'su', 'ku'
@@ -71,6 +140,8 @@ export function validateFirstName(nameStr: string): { isValid: boolean; error: s
   if (/[bcdfghjklmnpqrstvwxzBCDFGHJKLMNPQRSTVWXZ]{4,}/i.test(trimmed) || /[aeiouyAEIOUY]{3,}/i.test(trimmed)) {
     return { isValid: false, error: 'Invalid name pattern detected. Please enter a real name.' };
   }
+  const problem = nameProblem(trimmed);
+  if (problem) return { isValid: false, error: problem };
   return { isValid: true, error: null };
 }
 
@@ -112,6 +183,8 @@ export function validateLastName(nameStr: string): { isValid: boolean; error: st
   if (/[bcdfghjklmnpqrstvwxzBCDFGHJKLMNPQRSTVWXZ]{4,}/i.test(trimmed) || /[aeiouyAEIOUY]{3,}/i.test(trimmed)) {
     return { isValid: false, error: 'Invalid name pattern detected. Please enter a real name.' };
   }
+  const problem = nameProblem(trimmed);
+  if (problem) return { isValid: false, error: problem };
   return { isValid: true, error: null };
 }
 
@@ -135,6 +208,7 @@ export function validatePersonName(raw: string): FieldError {
     .split(' ')
     .every((w) => w.endsWith('.') || w.toLowerCase() === 'ng' || /[aeiouyáéíóú]/i.test(w));
   if (!looksReal || /[bcdfghjklmnpqrstvwxz]{5,}/i.test(name)) return 'Enter a real name.';
+  if (nameProblem(name)) return 'Enter a real name (no rude words or placeholders).';
   return null;
 }
 
@@ -183,8 +257,71 @@ export function validatePlate(raw: string): FieldError {
   return null;
 }
 
+/** Who the password belongs to: their name and email (so the password can't contain them) */
+export interface PasswordOwner {
+  names?: (string | null | undefined)[];
+  email?: string | null;
+}
+
+// Passwords people pick first, and words tied to this site (NIST SP 800-63B: check new
+// passwords against "commonly used, expected, or compromised" values). Compared after
+// lowercasing and taking off trailing numbers and symbols, so "Password123!" counts too.
+const COMMON_PASSWORD_ROOTS = new Set([
+  'password', 'passw0rd', 'p@ssword', 'p@ssw0rd', 'pass', 'passwd', 'qwerty', 'qwertyuiop', 'asdfgh', 'asdfghjkl',
+  'zxcvbnm', 'abc', 'abcd', 'abcde', 'abcdef', 'abcdefg', 'abcdefgh', 'letmein', 'welcome', 'admin', 'administrator',
+  'iloveyou', 'loveyou', 'love', 'monkey', 'dragon', 'master', 'sunshine', 'princess', 'football', 'baseball',
+  'basketball', 'shadow', 'superman', 'batman', 'trustno', 'hello', 'freedom', 'whatever', 'secret', 'login',
+  'changeme', 'default', 'user', 'test', 'guest', 'qazwsx', 'starwars', 'pokemon', 'computer', 'internet',
+  'mahalkita', 'iloveu', 'pilipinas', 'philippines', 'manila', 'jesus', 'godisgood', 'blessed', 'motor',
+  'motorcycle', 'honda', 'yamaha', 'suzuki', 'kawasaki',
+]);
+// Never allowed anywhere inside a password
+const SITE_WORDS = ['motocare', 'password', 'qwerty', '12345678', 'abcdefg'];
+
+/** Lowercase letters and digits only ("Kurt-Andrei" -> "kurtandrei") */
+const squash = (s: string) =>
+  s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+
+/** True when the password contains the person's name (any part of 3+ letters) or the start of their email */
+export function passwordHasPersonalInfo(password: string, owner?: PasswordOwner): boolean {
+  if (!owner || !password) return false;
+  // As typed, and with look-alikes undone ("Kur7" -> "kurt")
+  const versions = [squash(password), squash(unLeet(password))];
+  const parts = new Set<string>();
+  for (const name of owner.names ?? []) {
+    if (!name) continue;
+    for (const word of name.split(/[\s'.-]+/)) {
+      const w = squash(word);
+      if (w.length >= 3) parts.add(w);
+    }
+    // "Dela Cruz" -> also "delacruz"
+    const whole = squash(name);
+    if (whole.length >= 3) parts.add(whole);
+  }
+  const local = squash((owner.email ?? '').split('@')[0] ?? '');
+  if (local.length >= 3) parts.add(local);
+  // Email starts like "kurt.alerta": each part on its own too
+  for (const word of (owner.email ?? '').split('@')[0].split(/[^a-zA-Z]+/)) {
+    const w = squash(word);
+    if (w.length >= 3) parts.add(w);
+  }
+  return [...parts].some((part) => versions.some((pw) => pw.includes(part)));
+}
+
+/** True for passwords that are well known or easy to guess ("Password123!", "Motocare2026", "Qwerty12#") */
+export function isCommonPassword(password: string): boolean {
+  if (!password) return false;
+  const versions = [squash(password), squash(unLeet(password))];
+  if (versions.some((pw) => SITE_WORDS.some((w) => pw.includes(w)))) return true;
+  // Take off the numbers and symbols people add at the end ("Password123!" -> "password")
+  const root = squash(unLeet(password.toLowerCase().replace(/[^a-z@$]+$/, '')));
+  if (COMMON_PASSWORD_ROOTS.has(root)) return true;
+  // The same character over and over ("aaaaaaaa", "11111111")
+  return versions.some((pw) => /^(.)\1+$/.test(pw));
+}
+
 /** The password rules, as a checklist for the rider and the console forms */
-export function passwordChecks(password: string): { id: string; label: string; valid: boolean }[] {
+export function passwordChecks(password: string, owner?: PasswordOwner): { id: string; label: string; valid: boolean }[] {
   return [
     { id: 'length', label: '8+ characters', valid: password.length >= 8 },
     { id: 'uppercase', label: 'Uppercase (A-Z)', valid: /[A-Z]/.test(password) },
@@ -192,5 +329,7 @@ export function passwordChecks(password: string): { id: string; label: string; v
     { id: 'number', label: 'Number (0-9)', valid: /[0-9]/.test(password) },
     { id: 'special', label: 'Special symbol', valid: /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?~]/.test(password) },
     { id: 'nospace', label: 'No spaces', valid: !/\s/.test(password) && password.length > 0 },
+    { id: 'personal', label: 'Not your name or email', valid: password.length > 0 && !passwordHasPersonalInfo(password, owner) },
+    { id: 'common', label: 'Not a common password', valid: password.length > 0 && !isCommonPassword(password) },
   ];
 }

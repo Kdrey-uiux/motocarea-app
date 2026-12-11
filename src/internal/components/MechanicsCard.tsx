@@ -455,8 +455,7 @@ export default function MechanicsCard({ tickets, currentStaffName }: MechanicsCa
                     {m.name}
                   </button>
                   {m.active && attendanceTaken && (
-                    <span className={`inline-flex items-center gap-1 text-[11px] font-semibold ${here ? 'text-emerald-600' : 'text-slate-400'}`}>
-                      <span className={`w-1.5 h-1.5 rounded-full ${here ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+                    <span className={`text-[11px] font-semibold ${here ? 'text-emerald-600' : 'text-slate-400'}`}>
                       {here ? 'In today' : 'Day off'}
                     </span>
                   )}

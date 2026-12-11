@@ -1,15 +1,18 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
+import FieldNote from '../../components/ui/FieldNote';
 import { createPortal } from 'react-dom';
 import { workshopSupabase } from '../../lib/supabase';
 import { changeOwnPassword } from '../../lib/passwordChange';
 import { passwordChecks } from '../../utils/validators';
+import PasswordHint from '../../components/auth/PasswordHint';
+import { usePasswordOwner } from '../../hooks/usePasswordOwner';
 import type { ThemePreference } from '../../utils/theme';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
 import { recordAuditLog } from '../utils/databaseAuditLogger';
 import { toast } from '../utils/toast';
 import { UserRole } from '../types/internal';
 import WebsiteContentModal from '../modals/WebsiteContentModal';
-import { ArrowUpRight, Check, CheckCircle, Clock, Edit, Eye, EyeOff, Globe, KeyRound, Loader2, Monitor, Moon, Sun, Users } from '../../components/icons';
+import { ArrowUpRight, CheckCircle, Clock, Edit, Eye, EyeOff, Globe, KeyRound, Loader2, Monitor, Moon, Sun, Users } from '../../components/icons';
 import {
   BookingCapacity,
   dayLimits,
@@ -112,7 +115,10 @@ function ChangePasswordModal({ currentUserName, onClose }: { currentUserName: st
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const checks = passwordChecks(newPassword);
+  // The new password can't contain the person's own name or email
+  const account = usePasswordOwner();
+  const passwordOwner = { ...account, names: [...(account.names ?? []), currentUserName] };
+  const checks = passwordChecks(newPassword, passwordOwner);
   const isValid = checks.every((c) => c.valid);
   const passwordsMatch = confirmPassword.length > 0 && newPassword === confirmPassword;
   const showMismatch = confirmPassword.length > 0 && newPassword !== confirmPassword;
@@ -216,6 +222,7 @@ function ChangePasswordModal({ currentUserName, onClose }: { currentUserName: st
             />
             {eyeButton}
           </div>
+          <PasswordHint password={newPassword} owner={passwordOwner} />
         </div>
 
         <div className="space-y-1.5">
@@ -238,20 +245,8 @@ function ChangePasswordModal({ currentUserName, onClose }: { currentUserName: st
             {eyeButton}
           </div>
           {showMismatch && <p className="text-xs font-medium text-rose-600">Passwords do not match.</p>}
-          {passwordsMatch && <p className="text-xs font-medium text-emerald-600">Passwords match.</p>}
+          {passwordsMatch && <FieldNote tone="ok">Passwords match</FieldNote>}
         </div>
-
-        <ul className="grid grid-cols-2 gap-x-3 gap-y-1 px-3.5 py-3 rounded-2xl bg-slate-50">
-          {checks.map((check) => (
-            <li
-              key={check.id}
-              className={`flex items-center gap-1.5 text-xs ${check.valid ? 'text-emerald-600 font-medium' : 'text-slate-500'}`}
-            >
-              <Check className={`w-3.5 h-3.5 shrink-0 ${check.valid ? '' : 'opacity-40'}`} />
-              {check.label}
-            </li>
-          ))}
-        </ul>
 
         <div className="flex justify-end gap-2 pt-1">
           <button

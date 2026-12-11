@@ -18,6 +18,8 @@ import LegalTermsModal from '../components/legal/LegalTermsModal';
 import {
   validateFirstName,
   validateLastName,
+  toNameInput,
+  tidyName,
   validatePHMobile,
   phMobileDigits,
   toPHMobileInput,
@@ -171,7 +173,7 @@ export default function CompleteProfile() {
     if (!userId) return;
 
     setSaving(true);
-    const fullName = `${firstName.trim().replace(/\s+/g, ' ')} ${lastName.trim().replace(/\s+/g, ' ')}`;
+    const fullName = `${tidyName(firstName)} ${tidyName(lastName)}`;
     const canonicalPhone = `+63${phone}`; // same format as the normal sign-up
     try {
       const { error } = await supabase.from('profiles').upsert(
@@ -238,8 +240,7 @@ export default function CompleteProfile() {
       <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-2 pb-10 sm:pb-14 grid lg:grid-cols-[1fr_minmax(0,30rem)] gap-8 lg:gap-16 items-center">
         {/* Intro: centered above the form on phones, beside it on desktop */}
         <section className="text-center lg:text-left max-w-xl mx-auto lg:mx-0 animate-in fade-in slide-in-from-bottom-2 duration-500">
-          <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-semibold bg-orange-100/70 text-orange-700">
-            <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
+          <span className="inline-flex items-center px-3.5 py-1 rounded-full text-xs font-semibold bg-orange-100/70 text-orange-700">
             One last step
           </span>
           <h1 className="mt-3 text-[2rem] leading-[1.05] sm:text-5xl lg:text-6xl font-extrabold tracking-[-0.035em] text-slate-900">
@@ -299,13 +300,13 @@ export default function CompleteProfile() {
         >
           {/* Progress: account made, profile left */}
           <div className="flex items-center gap-2 text-xs font-semibold">
-            <span className="inline-flex items-center gap-1.5 text-emerald-600">
-              <span className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center">
+            <span className="inline-flex items-center gap-1.5 text-slate-500">
+              <span className="w-5 h-5 rounded-full bg-orange-100 text-orange-600 flex items-center justify-center">
                 <Check className="w-3 h-3" />
               </span>
               Account
             </span>
-            <span className="flex-1 h-px bg-gradient-to-r from-emerald-300 to-orange-300" />
+            <span className="flex-1 h-px bg-gradient-to-r from-orange-200 to-orange-300" />
             <span className="inline-flex items-center gap-1.5 text-orange-600">
               <span className="w-5 h-5 rounded-full bg-orange-500 text-white flex items-center justify-center text-[11px]">2</span>
               Your details
@@ -343,7 +344,7 @@ export default function CompleteProfile() {
             <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-4 min-[420px]:gap-3">
               <div className="min-w-0">
                 <label htmlFor="cp-first" className={labelClass}>
-                  First name <span className="text-orange-500">*</span>
+                  First name <span className="text-rose-500">*</span>
                 </label>
                 <input
                   id="cp-first"
@@ -351,8 +352,11 @@ export default function CompleteProfile() {
                   autoComplete="given-name"
                   maxLength={40}
                   value={firstName}
-                  onChange={(e) => setFirstName(e.target.value)}
-                  onBlur={() => setTouched((t) => ({ ...t, first: true }))}
+                  onChange={(e) => setFirstName(toNameInput(e.target.value))}
+                  onBlur={() => {
+                    setFirstName(tidyName(firstName));
+                    setTouched((t) => ({ ...t, first: true }));
+                  }}
                   aria-invalid={Boolean(firstError)}
                   aria-describedby={firstError ? 'cp-first-error' : undefined}
                   placeholder="Juan"
@@ -362,7 +366,7 @@ export default function CompleteProfile() {
               </div>
               <div className="min-w-0">
                 <label htmlFor="cp-last" className={labelClass}>
-                  Last name <span className="text-orange-500">*</span>
+                  Last name <span className="text-rose-500">*</span>
                 </label>
                 <input
                   id="cp-last"
@@ -370,8 +374,11 @@ export default function CompleteProfile() {
                   autoComplete="family-name"
                   maxLength={40}
                   value={lastName}
-                  onChange={(e) => setLastName(e.target.value)}
-                  onBlur={() => setTouched((t) => ({ ...t, last: true }))}
+                  onChange={(e) => setLastName(toNameInput(e.target.value))}
+                  onBlur={() => {
+                    setLastName(tidyName(lastName));
+                    setTouched((t) => ({ ...t, last: true }));
+                  }}
                   aria-invalid={Boolean(lastError)}
                   aria-describedby={lastError ? 'cp-last-error' : undefined}
                   placeholder="Dela Cruz"
@@ -384,7 +391,7 @@ export default function CompleteProfile() {
             {/* Mobile: fixed +63, 10 digits after it (same as the normal sign-up) */}
             <div>
               <label htmlFor="cp-phone" className={labelClass}>
-                Mobile number <span className="text-orange-500">*</span>
+                Mobile number <span className="text-rose-500">*</span>
               </label>
               <div className="relative">
                 <span className="absolute left-1.5 inset-y-1.5 flex items-center gap-1.5 px-3 rounded-xl bg-white border border-slate-200/80 text-sm font-semibold text-slate-700 pointer-events-none select-none">

@@ -496,9 +496,10 @@ export function WorkshopDashboard({
           <h2 className="font-display text-2xl sm:text-[1.75rem] font-extrabold text-slate-900 tracking-[-0.03em] leading-tight truncate">
             {greeting}, <span className="text-orange-500">{firstName}</span>
           </h2>
-          <p className="mt-1 text-sm text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-1">
+          {/* Phones: one fact per line (no "·" left hanging at the end of a line) */}
+          <p className="mt-1 text-sm text-slate-500 flex flex-col items-start sm:flex-row sm:flex-wrap sm:items-center gap-x-2 gap-y-0.5">
             <span>{new Date(now).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</span>
-            <span className="text-slate-300">·</span>
+            <span className="hidden sm:inline text-slate-300">·</span>
             <button
               type="button"
               onClick={() => handleNavigate('/internal/queue?view=inshop')}
@@ -507,7 +508,7 @@ export function WorkshopDashboard({
             >
               <strong className="font-semibold text-slate-800">{inQueueCount}</strong> waiting at Check-in
             </button>
-            <span className="text-slate-300">·</span>
+            <span className="hidden sm:inline text-slate-300">·</span>
             <button
               type="button"
               onClick={() => handleNavigate('queue')}
@@ -646,7 +647,7 @@ export function WorkshopDashboard({
                 <div className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 mt-1">
                   {stat.value}
                 </div>
-                <p className="text-[11px] sm:text-xs text-slate-400 mt-1 truncate">{stat.hint}</p>
+                <p className="text-[11px] sm:text-xs text-slate-400 mt-1 leading-snug line-clamp-2">{stat.hint}</p>
               </>
             );
             return stat.onClick ? (
@@ -769,15 +770,8 @@ export function WorkshopDashboard({
                       : 'bg-white border-slate-200/80'
                   }`}
                 >
-                  <span className="flex items-center justify-between">
-                    <span className="font-display text-base font-bold text-slate-900">
-                      {bay.name.replace(/\D/g, '').padStart(2, '0')}
-                    </span>
-                    <span
-                      className={`w-2 h-2 rounded-full ${
-                        isMaintenance ? 'bg-slate-300' : isOccupied ? 'bg-orange-500' : 'bg-emerald-500'
-                      }`}
-                    />
+                  <span className="block font-display text-base font-bold text-slate-900">
+                    {bay.name.replace(/\D/g, '').padStart(2, '0')}
                   </span>
                   <span
                     className={`block text-[11px] mt-0.5 truncate ${isOccupied ? 'text-orange-700 font-medium' : 'text-slate-400'}`}
@@ -874,7 +868,7 @@ export function WorkshopDashboard({
 
                     <div className="shrink-0 pl-14 sm:pl-0">
                       <div className="text-xs sm:text-right leading-tight">
-                        <span className="block font-medium text-slate-700 truncate max-w-[150px]">
+                        <span className="block font-medium text-slate-700 truncate sm:max-w-[220px]">
                           {bayDisplay(t.assigned_bay) || 'No workstation yet'} · {t.assigned_mechanic || 'No mechanic'}
                         </span>
                         {/* Only a walk-in's ticket starts when the motorcycle arrives */}
@@ -924,13 +918,7 @@ export function WorkshopDashboard({
                           {mech.name.charAt(0).toUpperCase()}
                         </div>
                         <div className="truncate">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-bold text-slate-900 truncate">{mech.name}</span>
-                            <span
-                              className={`w-2 h-2 rounded-full shrink-0 ${isBusy ? 'bg-orange-500 animate-pulse' : 'bg-emerald-500'}`}
-                              title={isBusy ? 'Working on a motorcycle' : 'Done for now'}
-                            />
-                          </div>
+                          <span className="block font-bold text-slate-900 truncate">{mech.name}</span>
                           <span className="text-[11px] text-slate-500 truncate block">
                             {isBusy ? (
                               <span className="text-orange-600 font-semibold">Working on {mech.bays.join(', ')}</span>

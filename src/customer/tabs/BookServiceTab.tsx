@@ -21,8 +21,9 @@ import {
   X,
 } from '../../components/icons';
 import { readBookingDraft, saveBookingDraft, clearBookingDraft, cleanBookingDraft } from '../../utils/bookingDraft';
-import { BTN_PRIMARY, BTN_SECONDARY, BTN_SECONDARY_SM } from '../../components/ui/buttonStyles';
+import { BTN_PRIMARY, BTN_SECONDARY, BTN_SECONDARY_SM, SECONDARY_LOOK } from '../../components/ui/buttonStyles';
 import BookingRulesModal from '../modals/BookingRulesModal';
+import { reportGuide, onBookStepRequest } from '../../lib/guideSignals';
 import { TabType } from '../../types/dashboard';
 import { dayStatus, isSundayDate, DayWork } from '../../utils/workshopCapacity';
 import { getBayCount } from '../../utils/workshopBays';
@@ -41,6 +42,8 @@ interface BookServiceTabProps {
   onRequestCancelTicket?: (ticket: ServiceTicket) => void;
   rescheduleTicket?: ServiceTicket | null;
   onCancelReschedule?: () => void;
+  /** The guide's practice booking is open: a new rider may have no motorcycle yet (it is added after the guide) */
+  practice?: boolean;
 }
 
 import { 
@@ -59,6 +62,10 @@ import {
   matchServiceSearch,
   serviceBlockReason,
   servicesIncludedBy,
+  serviceLevel,
+  sortServicesByLevel,
+  SERVICE_LEVELS,
+  SERVICE_LEVEL_ORDER,
   MORNING_ONLY_SERVICES,
   PRICE_NOTE,
   formatServicePrice,
@@ -97,9 +104,10 @@ export interface ServicePackageOption {
   needsWorkstation?: boolean;
 }
 
+/** The shop's services from easy to hard (Quick, Standard, Major), then "Something else" */
 const getActiveServicePackages = (): ServicePackageOption[] => {
   const shared = getSharedServiceCatalog();
-  return shared.map((s): ServicePackageOption => ({
+  return sortServicesByLevel(shared.map((s): ServicePackageOption => ({
     id: s.id,
     title: s.title || s.name,
     name: s.name,
@@ -116,7 +124,7 @@ const getActiveServicePackages = (): ServicePackageOption[] => {
     timeText: (s.estimatedTime || s.estimatedDuration || '').trim() || undefined,
     durationMins: s.durationMins,
     needsWorkstation: s.needsWorkstation,
-  })).concat(OTHER_PACKAGE);
+  }))).concat(OTHER_PACKAGE);
 };
 
 /** "Something else" (always last): the rider writes what they need, the shop gives the price */
@@ -147,7 +155,10 @@ export default function BookServiceTab({
   onRequestCancelTicket,
   rescheduleTicket,
   onCancelReschedule,
+  practice = false,
 }: BookServiceTabProps) {
+  // Guide practice with no motorcycle yet: skip the motorcycle part (it is added right after the guide)
+  const practiceNoBike = practice && motorcycles.length === 0;
   // What the rider filled in before a page refresh (same account, same booking or reschedule),
   // checked against today first: see utils/bookingDraft.ts. Read once, when this tab opens.
   const [initialDraft] = useState(() => {
@@ -275,6 +286,20 @@ export default function BookServiceTab({
       otherRequest,
     });
   }, [userId, activeReschedule, currentStep, bikeMode, selectedBikeId, newBikeModel, newBikePlate, newBikeYear, pickedServices, dropoffDate, selectedTimeWindow, notes, otherRequest]);
+
+  // Tell the guide what is done here, so it moves on by itself (lib/guideSignals.ts)
+  const pickedCount = pickedServices.length + (otherRequest.trim() ? 1 : 0);
+  useEffect(() => {
+    reportGuide({ bookStep: currentStep, services: pickedCount, date: dropoffDate, booked: false });
+  }, [currentStep, pickedCount, dropoffDate]);
+  // The guide's Back button can bring the form back to an earlier step
+  useEffect(
+    () =>
+      onBookStepRequest((step) => {
+        if (step >= 1 && step <= 3) setCurrentStep(step as 1 | 2 | 3);
+      }),
+    []
+  );
 
   // Guards against a double tap on Confirm sending two bookings
   const submittingRef = useRef(false);
@@ -473,6 +498,25 @@ export default function BookServiceTab({
     });
   }, [selectedCategory, servicePackages, serviceQuery]);
   const searchHits = filteredPackages.filter((p) => p.id !== OTHER_SERVICE_ID).length;
+  /** Quick, Standard or Major for each service (from its work time and workstation need) */
+  const levelLabel = useMemo(
+    () =>
+      new Map(
+        servicePackages
+          .filter((p) => p.id !== OTHER_SERVICE_ID)
+          .map((p) => [p.id, SERVICE_LEVELS[serviceLevel(p.name || p.title, servicePackages)].label])
+      ),
+    [servicePackages]
+  );
+
+  // Clear all works on the services shown right now (category and search)
+  const shownServiceIds = filteredPackages.filter((p) => p.id !== OTHER_SERVICE_ID).map((p) => p.id);
+  const canClearShown = filteredPackages.some((p) => pickedServices.includes(p.id));
+  const clearAllShown = () => {
+    const shown = new Set(filteredPackages.map((p) => p.id));
+    setPickedServices((list) => list.filter((n) => !shown.has(n)));
+    setPickNotice(null);
+  };
 
   // Monthly Calendar Matrix Generation
   const calendarData = useMemo(() => {
@@ -492,6 +536,8 @@ export default function BookServiceTab({
       isPast?: boolean;
       isToday?: boolean;
       isSunday?: boolean;
+      /** "Thursday, December 10", read out by screen readers */
+      dateLabel?: string;
       capacity?: {
         date: string;
         status: 'AVAILABLE' | 'LIMITED' | 'FULL' | 'CLOSED';
@@ -511,6 +557,7 @@ export default function BookServiceTab({
       const isPast = dObj < today;
       const isToday = dObj.getTime() === today.getTime();
       const isSunday = dObj.getDay() === 0;
+      const dateLabel = dObj.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 
       // Sunday: shop is closed (no bookings)
       if (isSunday) {
@@ -522,6 +569,7 @@ export default function BookServiceTab({
           isPast,
           isToday,
           isSunday: true,
+          dateLabel,
           capacity: { date: dateKey, status: 'CLOSED' as const },
         });
         continue;
@@ -538,6 +586,7 @@ export default function BookServiceTab({
         isPast,
         isToday,
         isSunday: false,
+        dateLabel,
         capacity: { date: dateKey, status },
       });
     }
@@ -603,9 +652,9 @@ export default function BookServiceTab({
    */
   const stepProblem = (step: 1 | 2 | 3 = currentStep): { field: ProblemField; title: string; msg: string } | null => {
     if (step === 1) {
-      if (bikeMode === 'new' && !newBikeModel.trim())
+      if (bikeMode === 'new' && !practiceNoBike && !newBikeModel.trim())
         return { field: 'bike-model', title: 'Motorcycle model is missing', msg: 'Type your motorcycle model, like Honda Click 125i.' };
-      if (bikeMode === 'new' && !newBikePlate.trim())
+      if (bikeMode === 'new' && !practiceNoBike && !newBikePlate.trim())
         return { field: 'bike-plate', title: 'Plate number is missing', msg: 'Add your plate number. No plate yet? Type TEMP.' };
       if (activeTicketForSelectedBike)
         return {
@@ -641,20 +690,13 @@ export default function BookServiceTab({
     });
   };
 
-  // Each popup gets a new number so the same message shows again when tapped again
-  const toastSeq = useRef(0);
-  /** Popup about exactly what stopped the rider (its own title, then what to do) */
-  const showMissing = (found: { title: string; msg: string }) => {
-    toastSeq.current += 1;
-    setToast({ key: toastSeq.current, tone: 'problem', title: found.title, message: found.msg });
-  };
 
   const handleNextStep = () => {
     setErrorMsg(null);
     const found = stepProblem();
     if (found) {
       setShowProblems(true);
-      showMissing(found);
+      setToast(null); // the field itself shows what is missing (red outline and message)
       goToProblem(found.field);
       return;
     }
@@ -675,7 +717,7 @@ export default function BookServiceTab({
       if (found) {
         if (s !== currentStep) setCurrentStep(s);
         setShowProblems(true);
-        showMissing(found);
+        setToast(null); // the field itself shows what is missing (red outline and message)
         goToProblem(found.field);
         return;
       }
@@ -692,6 +734,11 @@ export default function BookServiceTab({
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    // Guide practice: Confirm only moves the guide on; nothing is sent to the shop
+    if (practice) {
+      reportGuide({ confirmed: true });
+      return;
+    }
     if (submittingRef.current) return;
     submittingRef.current = true;
     try {
@@ -853,6 +900,7 @@ export default function BookServiceTab({
       broadcastTicketSync({ action: 'NEW_BOOKING', ticket_code: randomCode });
 
       // Sent: the draft must not come back after a refresh
+      reportGuide({ booked: true });
       finishDraft();
       setNewBikeModel('');
       setNewBikePlate('');
@@ -980,11 +1028,12 @@ export default function BookServiceTab({
       {/* ========================================================================= */}
       {/* STEP 1 (first part): MOTORCYCLE & WHAT YOU NOTICE                          */}
       {/* ========================================================================= */}
-      {currentStep === 1 && (
+      {currentStep === 1 && !practiceNoBike && (
         <div className="space-y-4">
-          <div className={`${CARD} p-4 sm:p-7 space-y-4 sm:space-y-6`}>
+          <div id="book-bike" className={`${CARD} p-4 sm:p-7 space-y-4 sm:space-y-6`}>
             <StepTitle
               title="Your motorcycle"
+              required
               subtitle="Pick the motorcycle you'll bring in."
               aside={
                 motorcycles.length > 0 && (
@@ -1014,6 +1063,7 @@ export default function BookServiceTab({
                 )
               }
             />
+            {problem?.field === 'bike' && <MissingNote problem={problem} />}
 
             {/* Motorcycle Selector */}
             {bikeMode === 'existing' && motorcycles.length > 0 ? (
@@ -1076,10 +1126,7 @@ export default function BookServiceTab({
                     setNewBikeYear(next.year);
                   }}
                   idPrefix="book-bike"
-                  errors={{
-                    model: problem?.field === 'bike-model' ? 'Type your motorcycle model' : undefined,
-                    plate: problem?.field === 'bike-plate' ? 'Add your plate number (or TEMP)' : undefined,
-                  }}
+                  showMissing={showProblems}
                 />
               </div>
             )}
@@ -1138,6 +1185,7 @@ export default function BookServiceTab({
           >
             <StepTitle
               title="Choose a service"
+              required
               subtitle={
                 <>
                   Pick one or more. Not sure what&apos;s wrong? Pick{' '}
@@ -1145,6 +1193,7 @@ export default function BookServiceTab({
                 </>
               }
             />
+            {(problem?.field === 'service' || problem?.field === 'other') && <MissingNote problem={problem} />}
 
             {/* Search: finds services by name, and by the jobs a package includes */}
             <div className="relative">
@@ -1199,6 +1248,23 @@ export default function BookServiceTab({
               })}
             </div>
 
+            {/* Clear all, for the services shown */}
+            {shownServiceIds.length > 0 && (
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-xs sm:text-sm text-slate-500">
+                  Showing {shownServiceIds.length} {shownServiceIds.length === 1 ? 'service' : 'services'}
+                </p>
+                <button
+                  type="button"
+                  onClick={clearAllShown}
+                  disabled={!canClearShown}
+                  className={`${BTN_SECONDARY_SM} disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100`}
+                >
+                  Clear all
+                </button>
+              </div>
+            )}
+
             {/* Service list: tidy rows of equal height. "What's included" opens as a small popup
                 over the list, so the cards never grow or leave gaps. */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1236,14 +1302,21 @@ export default function BookServiceTab({
                       <CheckboxMark checked={isSelected} className="mt-0.5" />
                       <div className="min-w-0 flex-1 h-full flex flex-col">
                         <h3 className="font-semibold text-sm text-slate-900 leading-snug">{pkg.title}</h3>
-                        {/* How long it usually takes, and how many jobs a package has */}
-                        {(pkg.timeText || pkg.inclusions.length >= 2) && (
-                          <p className="text-xs font-medium text-slate-400">
-                            {[pkg.timeText, pkg.inclusions.length >= 2 ? `Package · ${pkg.inclusions.length} jobs` : null]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </p>
-                        )}
+                        {/* Quick, Standard or Major; how long it usually takes; how many jobs a package has */}
+                        {(() => {
+                          const level = levelLabel.get(pkg.id);
+                          const rest = [pkg.timeText, pkg.inclusions.length >= 2 ? `Package · ${pkg.inclusions.length} jobs` : null]
+                            .filter(Boolean)
+                            .join(' · ');
+                          if (!level && !rest) return null;
+                          return (
+                            <p className="text-xs font-medium text-slate-400">
+                              {level && <span className="font-semibold text-slate-600">{level}</span>}
+                              {level && rest ? ' · ' : ''}
+                              {rest}
+                            </p>
+                          );
+                        })()}
                         <p className="text-xs sm:text-[13px] text-slate-500 leading-relaxed mt-0.5">{pkg.description}</p>
                         {pkg.priceSmallCc != null && bikeCc != null && bikeCc <= SMALL_CC_MAX ? (
                           <p className="mt-1 text-xs text-slate-500">Price for your {bookingBikeModel}</p>
@@ -1343,15 +1416,32 @@ export default function BookServiceTab({
               </p>
             )}
 
-            <details className="group text-sm text-slate-500">
-              <summary className="w-fit inline-flex items-center gap-1 cursor-pointer text-xs font-semibold text-orange-600 hover:text-orange-700 list-none [&::-webkit-details-marker]:hidden">
-                About prices
-                <ChevronDown className="w-3.5 h-3.5 transition-transform group-open:rotate-180" />
-              </summary>
-              <p className="mt-2 text-xs leading-relaxed">
-                {PRICE_NOTE} {FREE_WITH_SERVICE}
-              </p>
-            </details>
+            <div className="space-y-2.5">
+              {/* Why the list is in this order (easy to hard) */}
+              <details className="group text-sm text-slate-500">
+                <summary className="w-fit inline-flex items-center gap-1 cursor-pointer text-xs font-semibold text-orange-600 hover:text-orange-700 list-none [&::-webkit-details-marker]:hidden">
+                  What do Quick, Standard and Major mean?
+                  <ChevronDown className="w-3.5 h-3.5 transition-transform group-open:rotate-180" />
+                </summary>
+                <ul className="mt-2 space-y-0.5 text-xs leading-relaxed">
+                  {SERVICE_LEVEL_ORDER.map((l) => (
+                    <li key={l}>
+                      <strong className="font-semibold text-slate-700">{SERVICE_LEVELS[l].label}:</strong> {SERVICE_LEVELS[l].rule}
+                    </li>
+                  ))}
+                  <li>The list goes from Quick to Major.</li>
+                </ul>
+              </details>
+              <details className="group text-sm text-slate-500">
+                <summary className="w-fit inline-flex items-center gap-1 cursor-pointer text-xs font-semibold text-orange-600 hover:text-orange-700 list-none [&::-webkit-details-marker]:hidden">
+                  About prices
+                  <ChevronDown className="w-3.5 h-3.5 transition-transform group-open:rotate-180" />
+                </summary>
+                <p className="mt-2 text-xs leading-relaxed">
+                  {PRICE_NOTE} {FREE_WITH_SERVICE}
+                </p>
+              </details>
+            </div>
 
             <StepActions
               left={
@@ -1370,6 +1460,7 @@ export default function BookServiceTab({
               }
             >
               <button
+                id="book-next-1"
                 type="button"
                 onClick={handleNextStep}
                 className={PRIMARY_BTN}
@@ -1387,159 +1478,127 @@ export default function BookServiceTab({
       {/* ========================================================================= */}
       {currentStep === 2 && (
         <div className="space-y-4">
-          <div className={`${CARD} p-4 sm:p-7 space-y-4 sm:space-y-6`}>
+          <div id="book-step-2" className={`${CARD} p-4 sm:p-7 space-y-4 sm:space-y-6`}>
             <StepTitle
               title="Pick a drop-off day and time"
+              required
               subtitle="Choose a day on the calendar, then the time you will arrive."
-              aside={
-                dropoffDate && (
-                <p
-                  className={`text-sm font-semibold sm:text-right ${
-                    currentCapacity.status === 'CLOSED' || currentCapacity.isSunday
-                      ? 'text-slate-500'
-                      : currentCapacity.status === 'FULL'
-                      ? 'text-rose-600'
-                      : currentCapacity.status === 'LIMITED'
-                      ? 'text-orange-600'
-                      : 'text-slate-600'
-                  }`}
-                >
-                  {currentCapacity.status === 'CLOSED' || currentCapacity.isSunday
-                    ? 'Closed on Sundays'
-                    : currentCapacity.status === 'FULL'
-                    ? 'Fully booked on this day'
-                    : currentCapacity.status === 'LIMITED'
-                    ? 'Almost full on this day'
-                    : 'Open on this day'}
-                </p>
-                )
-              }
             />
+            {(problem?.field === 'date' || problem?.field === 'window') && <MissingNote problem={problem} />}
 
             {/* Calendar */}
             <div
               id="book-calendar"
-              className={`space-y-3 scroll-mt-24 rounded-2xl transition ${
+              className={`scroll-mt-24 rounded-2xl transition ${
                 problem?.field === 'date' ? 'ring-2 ring-rose-400 ring-offset-4 ring-offset-white' : ''
               }`}
             >
-              <div className="flex justify-end">
-                <div className="w-full sm:w-auto flex items-center gap-1 sm:gap-2">
-                  {!isCurrentMonth && (
-                    <button
-                      type="button"
-                      onClick={handleJumpToToday}
-                      className="text-[11px] font-semibold text-orange-600 hover:text-orange-700 bg-orange-50 hover:bg-orange-100 px-2 sm:px-2.5 py-1 rounded-lg transition cursor-pointer"
-                    >
+              {/* A card of its own on bigger screens; on phones it uses the full width for bigger days */}
+              <div className="sm:border sm:border-slate-200 sm:rounded-2xl sm:bg-white sm:p-5 sm:shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_28px_-12px_rgba(15,23,42,0.12)]">
+                {/* The month on the left; Today and the arrows always in the same place on the right */}
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="text-base sm:text-lg font-bold text-slate-900 tracking-[-0.01em]" aria-live="polite">
+                    {calendarData.monthLabel}
+                  </h3>
+                  <div className="flex items-center gap-1.5 sm:gap-2">
+                    <button type="button" onClick={handleJumpToToday} className={BTN_SECONDARY_SM}>
                       Today
                     </button>
-                  )}
-                  <div className="flex-1 sm:flex-none flex items-center justify-between border border-slate-200 rounded-xl bg-white shadow-2xs overflow-hidden">
                     <button
                       type="button"
-                      disabled={isCurrentMonth}
                       onClick={handlePrevMonth}
-                      className="p-1.5 sm:px-2 text-slate-600 hover:text-slate-900 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
-                      title="Previous Month"
+                      disabled={isCurrentMonth}
+                      aria-label="Previous month"
+                      className={MONTH_ARROW}
                     >
                       <ChevronLeft className="w-4 h-4" />
                     </button>
-                    <span className="px-2.5 sm:px-3 text-xs font-bold text-slate-800 whitespace-nowrap min-w-[110px] text-center select-none">
-                      {calendarData.monthLabel}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleNextMonth}
-                      className="p-1.5 sm:px-2 text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition cursor-pointer"
-                      title="Next Month"
-                    >
+                    <button type="button" onClick={handleNextMonth} aria-label="Next month" className={MONTH_ARROW}>
                       <ChevronRight className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
-              </div>
 
-              {/* 7-Day Matrix */}
-              <div className="border border-slate-200 rounded-2xl bg-white p-2.5 sm:p-4 card-elevated space-y-2">
-                {/* Weekday Names Header */}
-                <div className="grid grid-cols-7 gap-1 sm:gap-2 text-center pb-2 border-b border-slate-100 text-[10px] sm:text-[11px] font-bold text-slate-400 uppercase sm:tracking-wider">
-                  <div className="text-rose-500/80">Sun</div>
-                  <div>Mon</div>
-                  <div>Tue</div>
-                  <div>Wed</div>
-                  <div>Thu</div>
-                  <div>Fri</div>
-                  <div>Sat</div>
+                {/* Days of the week (Sunday in grey like the rest: red is only for errors) */}
+                <div
+                  className="mt-4 grid grid-cols-7 gap-1 sm:gap-2 text-center text-[11px] font-semibold uppercase tracking-wide text-slate-400"
+                  aria-hidden="true"
+                >
+                  {WEEKDAYS.map((d) => (
+                    <div key={d}>{d}</div>
+                  ))}
                 </div>
 
-                {/* Day Grid Cells */}
-                <div className="grid grid-cols-7 gap-1 sm:gap-2">
+                {/* The days. A day gets one short word only when it needs one:
+                    Closed (Sunday), Full, Busy (almost full) or Today. */}
+                <div className="mt-2 grid grid-cols-7 gap-1 sm:gap-2">
                   {calendarData.cells.map((cell) => {
-                    if (cell.empty) {
-                      return <div key={cell.key} className="h-11 sm:h-16 rounded-xl bg-transparent" />;
-                    }
+                    if (cell.empty) return <div key={cell.key} aria-hidden="true" />;
 
-                    const { dayNum, dateKey, isPast, isToday, capacity, isSunday } = cell;
+                    const { dayNum, dateKey, isPast, isToday, capacity, isSunday, dateLabel } = cell;
                     const isSelected = dropoffDate === dateKey;
                     const isFull = capacity?.status === 'FULL';
-                    const isLimited = capacity?.status === 'LIMITED';
+                    const isBusy = capacity?.status === 'LIMITED';
                     // Today closes once every arrival window has ended
                     const isTodayClosed = Boolean(
                       isToday && dateKey && openWindows.every((w) => isArrivalWindowOver(dateKey, w.id))
                     );
-                    const isDisabled = isPast || isTodayClosed || isFull || Boolean(isSunday);
+                    const isDisabled = Boolean(isPast || isTodayClosed || isFull || isSunday);
+                    const word = isPast
+                      ? null
+                      : isSunday
+                      ? 'Closed'
+                      : isFull
+                      ? 'Full'
+                      : isBusy && !isTodayClosed
+                      ? 'Busy'
+                      : isToday
+                      ? 'Today'
+                      : null;
 
                     return (
                       <button
                         key={cell.key}
                         type="button"
                         disabled={isDisabled}
-                        title={
-                          isSunday
-                            ? 'MotoCare is closed on Sundays (Shop rest day)'
-                            : isTodayClosed
-                            ? 'All arrival windows for today have ended'
-                            : undefined
-                        }
+                        aria-pressed={isSelected}
+                        aria-label={word ? `${dateLabel}, ${word}` : dateLabel}
+                        title={isTodayClosed ? 'Booking for today has ended' : undefined}
                         onClick={() => {
-                          if (!isDisabled && dateKey) {
-                            setDropoffDate(dateKey);
-                            if (isArrivalWindowOver(dateKey, selectedTimeWindow)) {
-                              const firstOpen = openWindows.find((w) => !isArrivalWindowOver(dateKey, w.id));
-                              if (firstOpen) setSelectedTimeWindow(firstOpen.id);
-                            }
-                            if (errorMsg) setErrorMsg(null);
+                          if (isDisabled || !dateKey) return;
+                          setDropoffDate(dateKey);
+                          if (isArrivalWindowOver(dateKey, selectedTimeWindow)) {
+                            const firstOpen = openWindows.find((w) => !isArrivalWindowOver(dateKey, w.id));
+                            if (firstOpen) setSelectedTimeWindow(firstOpen.id);
                           }
+                          if (errorMsg) setErrorMsg(null);
                         }}
-                        className={`relative h-11 sm:h-16 rounded-lg sm:rounded-xl p-1 sm:p-1.5 flex flex-col justify-center sm:justify-between items-center gap-1 sm:gap-0 text-center transition-all cursor-pointer ${
+                        className={`h-12 sm:h-16 rounded-xl border flex flex-col items-center justify-center gap-1 transition ${
                           isSelected
-                            ? 'bg-orange-500 text-white font-bold shadow-md shadow-orange-500/25 ring-2 ring-orange-500 ring-offset-2 z-10'
+                            ? 'bg-orange-500 border-orange-500 text-white shadow-md shadow-orange-500/30 cursor-pointer'
+                            : isPast || isTodayClosed
+                            ? 'border-transparent text-slate-300 cursor-not-allowed'
                             : isDisabled
-                            ? isSunday
-                              ? 'bg-slate-100/70 border border-slate-200/80 text-slate-400 cursor-not-allowed select-none opacity-80'
-                              : isPast || isTodayClosed
-                              ? 'bg-slate-50/60 border border-slate-100 text-slate-300 cursor-not-allowed opacity-40 select-none'
-                              : 'bg-slate-100/70 border border-slate-200/80 text-slate-400 cursor-not-allowed select-none'
-                            : 'bg-white border border-slate-200 hover:border-orange-300 text-slate-800'
+                            ? 'bg-slate-100 border-slate-100 text-slate-400 cursor-not-allowed'
+                            : `bg-white text-slate-900 hover:border-orange-400 hover:bg-orange-50/40 cursor-pointer ${
+                                isToday ? 'border-orange-300' : 'border-slate-200'
+                              }`
                         }`}
                       >
-                        <div className="w-full flex items-center justify-center sm:justify-between text-xs">
-                          <span className={`font-semibold ${isSelected ? 'text-white' : isSunday ? 'text-slate-400 font-normal' : isToday ? 'text-orange-600 font-bold' : ''}`}>
-                            {dayNum}
-                          </span>
-                          {isToday && !isSelected && !isSunday && (
-                            <span className="hidden sm:block w-1.5 h-1.5 rounded-full bg-orange-500" title="Today" />
-                          )}
-                        </div>
-
-                        {/* Only days that need a word get one: "Full", "Closed", or "Busy" (orange) */}
-                        {!isPast && (isSunday || isFull || isLimited) && (
+                        <span
+                          className={`text-sm sm:text-base leading-none ${
+                            isSelected ? 'font-bold' : isToday && !isDisabled ? 'font-bold text-orange-600' : 'font-semibold'
+                          }`}
+                        >
+                          {dayNum}
+                        </span>
+                        {word && (
                           <span
-                            className={`text-[9px] sm:text-[10px] font-semibold leading-none ${
-                              isSelected ? 'text-white/90' : isLimited && !isFull ? 'text-orange-600' : 'text-slate-400'
+                            className={`text-[10px] sm:text-[11px] font-semibold leading-none ${
+                              isSelected ? 'text-white/90' : isDisabled ? 'text-slate-400' : 'text-orange-600'
                             }`}
                           >
-                            {isSunday ? 'Closed' : isFull ? 'Full' : 'Busy'}
+                            {word}
                           </span>
                         )}
                       </button>
@@ -1547,21 +1606,23 @@ export default function BookServiceTab({
                   })}
                 </div>
 
-                <p className="pt-2 border-t border-slate-100 text-[11px] text-slate-500">
-                  Grey days are closed or full for what you picked. <span className="text-orange-600 font-semibold">Busy</span> days are almost full.
+                <p className="mt-3 pt-3 border-t border-slate-100 text-xs text-slate-500 leading-relaxed">
+                  Grey days can&apos;t be booked: Sundays, past days, and days already full for what you picked.{' '}
+                  <span className="font-semibold text-orange-600">Busy</span> means almost full.
                 </p>
               </div>
             </div>
 
-            {/* Arrival time */}
+            {/* Arrival time: one choice, same look as picking a motorcycle */}
             <div
               id="book-arrival"
-              className={`space-y-3 pt-2 border-t border-slate-100 rounded-2xl transition ${
+              className={`space-y-3 pt-2 rounded-2xl transition ${
                 problem?.field === 'window' ? 'ring-2 ring-rose-400 ring-offset-4 ring-offset-white' : ''
               }`}
             >
-              <h3 className="text-sm font-bold text-slate-900">
-                {dropoffDate ? `Arrival time on ${formatDayDate(dropoffDate)}` : 'Arrival time'}
+              <h3 id="book-arrival-title" className="text-sm font-bold text-slate-900">
+                {dropoffDate ? `Arrival time on ${formatDayDate(dropoffDate)}` : 'Arrival time'}{' '}
+                <span className="text-rose-500">*</span>
                 {!dropoffDate && <span className="ml-2 text-xs font-normal text-slate-500">Pick a day first.</span>}
               </h3>
 
@@ -1571,53 +1632,57 @@ export default function BookServiceTab({
                 </p>
               )}
               <div
-                className={`grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-3 transition-all duration-200 ${
-                  !dropoffDate ? 'opacity-30 pointer-events-none select-none' : 'opacity-100'
+                role="radiogroup"
+                aria-labelledby="book-arrival-title"
+                className={`grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3 transition-opacity duration-200 ${
+                  dropoffDate ? '' : 'opacity-40'
                 }`}
               >
                 {TIME_SLOTS.map((w) => {
-                  const isSelected = selectedTimeWindow === w.id;
                   const isOver = Boolean(dropoffDate) && isArrivalWindowOver(dropoffDate, w.id);
                   // Not for an overhaul (morning only)
                   const notForThisJob = morningOnly && w.id !== TIME_SLOTS[0].id;
+                  const unavailable = !dropoffDate || isOver || notForThisJob;
+                  const isSelected = !unavailable && selectedTimeWindow === w.id;
                   return (
-                    <div
+                    <button
                       key={w.id}
-                      onClick={() => {
-                        if (dropoffDate && !isOver && !notForThisJob) setSelectedTimeWindow(w.id);
-                      }}
-                      className={`p-3.5 rounded-2xl border transition-all ${
-                        isOver || notForThisJob
-                          ? 'border-slate-200 bg-slate-50 opacity-50 cursor-not-allowed'
-                          : isSelected && dropoffDate
-                          ? 'border-orange-500 bg-orange-50/30 ring-2 ring-orange-500/20 cursor-pointer'
-                          : 'border-slate-200 hover:border-slate-300 bg-white cursor-pointer'
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      disabled={unavailable}
+                      onClick={() => setSelectedTimeWindow(w.id)}
+                      className={`text-left p-3.5 rounded-2xl border transition flex items-start gap-3 ${
+                        isSelected
+                          ? 'border-orange-500 bg-orange-50/40 ring-2 ring-orange-500/15 cursor-pointer'
+                          : unavailable
+                          ? `border-slate-200 bg-slate-50 cursor-not-allowed ${dropoffDate ? 'opacity-60' : ''}`
+                          : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60 cursor-pointer'
                       }`}
                     >
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="font-bold text-xs text-slate-900">{w.label}</span>
-                        <div
-                          className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                            isSelected && dropoffDate
-                              ? 'border-orange-500 bg-orange-500 text-white'
-                              : 'border-slate-300 bg-white'
-                          }`}
-                        >
-                          {isSelected && dropoffDate && <Check className="w-3 h-3" />}
-                        </div>
-                      </div>
-                      <p className="text-xs text-orange-600 font-semibold">{formatSlotTime(w.id)}</p>
-                      <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                        {isOver ? 'Closed for today' : notForThisJob ? 'Not for overhauls' : w.hint}
-                      </p>
-                    </div>
+                      <span
+                        className={`mt-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition ${
+                          isSelected ? 'border-orange-500' : 'border-slate-300'
+                        }`}
+                        aria-hidden="true"
+                      >
+                        {isSelected && <span className="w-2.5 h-2.5 rounded-full bg-orange-500" />}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-sm font-bold text-slate-900 leading-snug">{formatSlotTime(w.id)}</span>
+                        <span className="block text-xs font-semibold text-slate-500">{w.label}</span>
+                        <span className="block mt-1 text-xs text-slate-500 leading-snug">
+                          {isOver ? 'Closed for today' : notForThisJob ? 'Not for overhauls' : w.hint}
+                        </span>
+                      </span>
+                    </button>
                   );
                 })}
               </div>
             </div>
 
             <StepActions onBack={() => goBack(1)}>
-              <button type="button" onClick={handleNextStep} className={PRIMARY_BTN}>
+              <button id="book-next-2" type="button" onClick={handleNextStep} className={PRIMARY_BTN}>
                 <span>Next<span className="hidden min-[400px]:inline">: check booking</span></span>
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -1635,7 +1700,7 @@ export default function BookServiceTab({
             <StepTitle title="Check your booking" subtitle="Make sure everything is right before you confirm." />
 
             {/* One summary list; "Change" jumps back to that step */}
-            <dl className="rounded-2xl border border-slate-200 divide-y divide-slate-100 text-sm">
+            <dl id="book-summary" className="rounded-2xl border border-slate-200 divide-y divide-slate-100 text-sm">
               {[
                 {
                   label: 'Service',
@@ -1654,11 +1719,15 @@ export default function BookServiceTab({
                   value:
                     bikeMode === 'existing' && selectedExistingBike
                       ? selectedExistingBike.model
-                      : newBikeModel || 'Not set',
+                      : practiceNoBike
+                        ? 'Add after the guide'
+                        : newBikeModel || 'Not set',
                   sub:
                     bikeMode === 'existing' && selectedExistingBike
                       ? selectedExistingBike.plate_number
-                      : newBikePlate || 'No plate',
+                      : practiceNoBike
+                        ? 'You only add it once'
+                        : newBikePlate || 'No plate',
                   step: 1 as const,
                 },
                 {
@@ -1676,17 +1745,20 @@ export default function BookServiceTab({
                     <span className="block font-semibold text-slate-900 break-words">{row.value}</span>
                     {row.sub && <span className="block text-xs text-slate-500 mt-0.5">{row.sub}</span>}
                   </dd>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setErrorMsg(null);
-                      setCurrentStep(row.step);
-                    }}
-                    className="shrink-0 text-xs font-semibold text-orange-600 hover:text-orange-700 cursor-pointer py-1 -my-1"
-                    aria-label={`Change ${row.label.toLowerCase()}`}
-                  >
-                    Change
-                  </button>
+                  {/* Guide practice with no motorcycle yet: nothing to change there */}
+                  {!(practiceNoBike && row.label === 'Motorcycle') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMsg(null);
+                        setCurrentStep(row.step);
+                      }}
+                      className="shrink-0 text-xs font-semibold text-orange-600 hover:text-orange-700 cursor-pointer py-1 -my-1"
+                      aria-label={`Change ${row.label.toLowerCase()}`}
+                    >
+                      Change
+                    </button>
+                  )}
                 </div>
               ))}
             </dl>
@@ -1733,6 +1805,7 @@ export default function BookServiceTab({
 
             <StepActions onBack={() => goBack(2)}>
               <button
+                id="book-confirm"
                 type="button"
                 disabled={loading}
                 onClick={() => handleSubmit()}
@@ -1762,19 +1835,53 @@ const PROBLEM_TARGET: Record<ProblemField, string> = {
   window: 'book-arrival',
 };
 
+/** Calendar: previous / next month (same white look as the Today button) */
+const MONTH_ARROW = `w-8 h-8 sm:w-10 sm:h-10 rounded-full inline-flex items-center justify-center shrink-0 transition active:scale-95 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 ${SECONDARY_LOOK}`;
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
 const PRIMARY_BTN =
   'shrink-0 h-11 px-5 sm:px-6 bg-orange-500 hover:bg-orange-600 text-white font-semibold text-sm whitespace-nowrap rounded-full flex items-center justify-center gap-1.5 shadow-md shadow-orange-500/25 transition active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
 
 /** Heading of each step's card, with an optional item on the right */
-function StepTitle({ title, subtitle, aside }: { title: string; subtitle?: ReactNode; aside?: ReactNode }) {
+function StepTitle({
+  title,
+  subtitle,
+  aside,
+  required = false,
+}: {
+  title: string;
+  subtitle?: ReactNode;
+  aside?: ReactNode;
+  /** Red * : this part must be filled in */
+  required?: boolean;
+}) {
   return (
     <div className="flex items-start sm:items-center justify-between pb-3 sm:pb-4 border-b border-slate-100 gap-3">
       <div className="min-w-0">
-        <h2 className="text-[17px] sm:text-xl font-bold text-slate-900 tracking-[-0.02em] leading-snug">{title}</h2>
+        <h2 className="text-[17px] sm:text-xl font-bold text-slate-900 tracking-[-0.02em] leading-snug">
+          {title}
+          {required && (
+            <span className="text-rose-500" aria-label="required">
+              {' '}*
+            </span>
+          )}
+        </h2>
         {subtitle && <p className="text-[13px] sm:text-sm text-slate-500 mt-0.5 sm:mt-1">{subtitle}</p>}
       </div>
       {aside}
     </div>
+  );
+}
+
+/** Red line under a section title: what is missing there and what to do */
+function MissingNote({ problem }: { problem: { title: string; msg: string } }) {
+  return (
+    <p role="alert" className="flex items-start gap-1.5 text-sm font-medium text-rose-600">
+      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+      <span>
+        {problem.title}. {problem.msg}
+      </span>
+    </p>
   );
 }
 
@@ -1828,7 +1935,7 @@ function BookingErrorDialog({ message, onClose }: { message: string; onClose: ()
     >
       <ScrollLock />
       <div
-        className="bg-white border border-slate-200/90 rounded-3xl max-w-sm w-full p-5 sm:p-6 space-y-4 shadow-xl animate-in fade-in zoom-in-95 duration-200"
+        className="bg-white border border-slate-200/90 rounded-3xl max-w-sm w-full max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-xl animate-in fade-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start gap-3">

@@ -503,8 +503,9 @@ export default function InternalBaysTab({
                   })}
                 </div>
 
-                <div className="mt-auto pt-4 flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-2 min-w-0 text-sm text-slate-600">
+                {/* The buttons move under the mechanic's name when the card is narrow, so the name stays readable */}
+                <div className="mt-auto pt-4 flex flex-wrap items-center justify-between gap-x-2 gap-y-3">
+                  <span className="flex flex-1 items-center gap-2 min-w-[8rem] text-sm text-slate-600">
                     <span
                       className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
                         mechanic ? 'bg-gradient-to-tr from-orange-500 to-amber-400 text-white' : 'bg-slate-100 text-slate-400'
@@ -515,7 +516,7 @@ export default function InternalBaysTab({
                     <span className="truncate">{mechanic || 'No mechanic'}</span>
                   </span>
                   {/* More tools in the menu; the button is the one next step */}
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0 ml-auto">
                     <MoreMenu items={tools.menuItemsFor(ticket, true)} />
                     {nextStepButton(ticket)}
                   </div>
@@ -529,7 +530,7 @@ export default function InternalBaysTab({
             return (
               <div
                 key={bay.id}
-                className="relative rounded-2xl sm:rounded-[1.75rem] border border-slate-200 p-5 flex flex-col min-h-[16rem] bg-[repeating-linear-gradient(135deg,#f1f5f9_0,#f1f5f9_12px,#e9eef4_12px,#e9eef4_24px)]"
+                className="relative rounded-2xl sm:rounded-[1.75rem] border border-slate-200 p-5 flex flex-col min-h-[9rem] sm:min-h-[16rem] bg-[repeating-linear-gradient(135deg,#f1f5f9_0,#f1f5f9_12px,#e9eef4_12px,#e9eef4_24px)]"
               >
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-semibold text-slate-500">Workstation {bay.bayNumber}</span>
@@ -539,7 +540,7 @@ export default function InternalBaysTab({
                   </span>
                 </div>
                 <div className="flex-1 flex items-center justify-center">
-                  <span className="font-display text-7xl font-bold text-slate-300/90 leading-none">{bay.bayNumber}</span>
+                  <span className="font-display text-5xl sm:text-7xl font-bold text-slate-300/90 leading-none">{bay.bayNumber}</span>
                 </div>
                 <button
                   type="button"
@@ -558,7 +559,7 @@ export default function InternalBaysTab({
           return (
             <div
               key={bay.id}
-              className="group relative rounded-2xl sm:rounded-[1.75rem] bg-white/50 border-2 border-dashed border-slate-300/80 hover:border-orange-300 hover:bg-white min-h-[16rem] transition hover:shadow-[0_10px_28px_-12px_rgba(15,23,42,0.15)]"
+              className="group relative rounded-2xl sm:rounded-[1.75rem] bg-white/50 border-2 border-dashed border-slate-300/80 hover:border-orange-300 hover:bg-white min-h-[9rem] sm:min-h-[16rem] transition hover:shadow-[0_10px_28px_-12px_rgba(15,23,42,0.15)]"
             >
               <div className="h-full p-[1.125rem] flex flex-col">
                 <div className="flex items-center justify-between">
@@ -566,7 +567,7 @@ export default function InternalBaysTab({
                   <span className="text-xs font-medium text-slate-500">Free</span>
                 </div>
                 <div className="flex-1 flex items-center justify-center">
-                  <span className="font-display text-7xl font-bold text-slate-300 group-hover:text-orange-200 leading-none transition">
+                  <span className="font-display text-5xl sm:text-7xl font-bold text-slate-300 group-hover:text-orange-200 leading-none transition">
                     {bay.bayNumber}
                   </span>
                 </div>
@@ -616,7 +617,7 @@ export default function InternalBaysTab({
         createPortal(
           <div className="fixed inset-0 z-[60] bg-slate-900/60 flex items-center justify-center p-4">
             <ScrollLock />
-            <div className="bg-white rounded-[1.75rem] max-w-sm w-full shadow-2xl p-6 animate-in fade-in zoom-in-95 duration-200">
+            <div className="bg-white rounded-[1.75rem] max-w-sm w-full max-h-[calc(100dvh-2rem)] overflow-y-auto shadow-2xl p-6 animate-in fade-in zoom-in-95 duration-200">
               <span className="w-11 h-11 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center">
                 <Trash2 className="w-5 h-5" />
               </span>

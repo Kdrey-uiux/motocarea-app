@@ -22,7 +22,8 @@ export const SERVICE_CATEGORIES: ServiceCategoryOption[] = [
   { id: 'diagnostic', label: 'Not sure? Check-up', shortLabel: 'Not sure?' },
   { id: 'cleaning', label: 'Cleaning', shortLabel: 'Cleaning' },
   { id: 'overhaul', label: 'Overhaul', shortLabel: 'Overhaul' },
-  { id: 'quick', label: 'Quick services', shortLabel: 'Quick services' },
+  // Id stays 'quick' (saved on services); called Maintenance so it isn't mixed up with the Quick level
+  { id: 'quick', label: 'Maintenance', shortLabel: 'Maintenance' },
   { id: 'brakes', label: 'Brakes & wheels', shortLabel: 'Brakes & wheels' },
   { id: 'electrical', label: 'Electrical', shortLabel: 'Electrical' },
 ];
@@ -316,6 +317,21 @@ export function servicesIncludedBy(name: string): string[] {
 }
 
 /**
+ * Select all (Book Service): adds the given services to the picked ones, one by one, with the
+ * same rules as tapping them: a bigger job replaces the smaller ones it covers, and a service
+ * that can't go with the picked ones is left out.
+ */
+export function pickAllServices(ids: string[], picked: string[]): { picked: string[]; leftOut: string[] } {
+  let next = [...picked];
+  for (const id of ids) {
+    if (next.includes(id) || serviceBlockReason(id, next)) continue;
+    const covered = servicesIncludedBy(id);
+    next = [...next.filter((n) => !covered.includes(n)), id];
+  }
+  return { picked: next, leftOut: ids.filter((id) => !next.includes(id)) };
+}
+
+/**
  * "Something else": for a request that is not on the list (e.g. air filter only).
  * The rider writes what they need; the shop gives the price at the shop.
  * Saved on the ticket as "Something else: Air filter cleaning".
@@ -444,6 +460,49 @@ export function isQuickService(serviceType: string | null | undefined, catalog: 
   if (names.some((name) => otherRequestOf(name) !== null || !(findService(name, catalog) || DEFAULT_WORK_TIME[name]))) return false;
   const work = ticketWork(serviceType, catalog);
   return work.workstation === 0 && work.work <= QUICK_JOB_MAX_MINS;
+}
+
+/**
+ * How big a job one service is, from easy to hard. It comes from two things the shop's
+ * mechanics gave for every service: how long the work takes, and whether it needs a
+ * workstation (lift). The owner can change both in Services; the level follows.
+ *   Quick:    1 hour or less, and no lift (the same rule as a quick job on the floor)
+ *   Standard: more than 1 hour, or needs a lift; up to 4 hours
+ *   Major:    more than 4 hours (half of an 8-hour work day), like an overhaul
+ */
+export type ServiceLevel = 'quick' | 'standard' | 'major';
+/** Easy to hard */
+export const SERVICE_LEVEL_ORDER: ServiceLevel[] = ['quick', 'standard', 'major'];
+/** A job longer than this (half of an 8-hour work day) is Major */
+export const MAJOR_JOB_MIN_MINS = 240;
+/** Shown to riders: the level's name and what it means */
+export const SERVICE_LEVELS: Record<ServiceLevel, { label: string; rule: string }> = {
+  quick: { label: 'Quick', rule: '1 hour or less, and no lift needed.' },
+  standard: { label: 'Standard', rule: 'More than 1 hour, or needs a lift. Up to 4 hours.' },
+  major: { label: 'Major', rule: 'More than 4 hours, like an overhaul.' },
+};
+
+export function serviceLevel(name: string, catalog: WorkFields[]): ServiceLevel {
+  const work = serviceWork(name, catalog);
+  if (!work.workstation && work.mins <= QUICK_JOB_MAX_MINS) return 'quick';
+  if (work.mins > MAJOR_JOB_MIN_MINS) return 'major';
+  return 'standard';
+}
+
+/**
+ * Services from easy to hard: Quick, then Standard, then Major, and shorter jobs first within
+ * each. "Something else" stays last; services that tie keep the shop's order.
+ */
+export function sortServicesByLevel<T extends WorkFields>(list: T[]): T[] {
+  const rank = (s: T): [number, number] => {
+    const name = s.name || s.title || s.id || '';
+    if (name === OTHER_SERVICE_ID) return [SERVICE_LEVEL_ORDER.length, 0];
+    return [SERVICE_LEVEL_ORDER.indexOf(serviceLevel(name, list)), serviceWork(name, list).mins];
+  };
+  return list
+    .map((s, i) => ({ s, i, r: rank(s) }))
+    .sort((a, b) => a.r[0] - b.r[0] || a.r[1] - b.r[1] || a.i - b.i)
+    .map((x) => x.s);
 }
 
 /** "20 mins", "1 hr", "1 hr 30 mins" */

@@ -23,10 +23,10 @@ interface InternalReviewsTabProps {
 type ReviewFilter = ReviewModerationStatus | 'all';
 
 // Status pill: neutral pill with a colored dot (same style as the Queue)
-const STATUS_BADGE: Record<ReviewModerationStatus, { label: string; dot: string }> = {
-  pending: { label: 'Needs approval', dot: 'bg-orange-500' },
-  published: { label: 'Public', dot: 'bg-emerald-500' },
-  hidden: { label: 'Hidden', dot: 'bg-slate-400' },
+const STATUS_BADGE: Record<ReviewModerationStatus, { label: string; text: string }> = {
+  pending: { label: 'Needs approval', text: 'text-orange-700' },
+  published: { label: 'Public', text: 'text-emerald-700' },
+  hidden: { label: 'Hidden', text: 'text-slate-500' },
 };
 
 function Stars({ rating, size = 'w-3.5 h-3.5' }: { rating: number; size?: string }) {
@@ -338,10 +338,7 @@ export default function InternalReviewsTab({ tickets, currentStaffName = 'Worksh
                       </p>
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-medium whitespace-nowrap shrink-0">
-                    <span className={`w-1.5 h-1.5 rounded-full ${badge.dot}`} />
-                    {badge.label}
-                  </span>
+                  <span className={`text-xs font-semibold whitespace-nowrap shrink-0 ${badge.text}`}>{badge.label}</span>
                 </div>
 
                 {/* Stars + comment */}
