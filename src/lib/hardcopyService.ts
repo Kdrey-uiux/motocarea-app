@@ -6,6 +6,8 @@ export interface HardcopyRequest {
   userId: string;
   customerName: string;
   customerPhone?: string;
+  /** Missing on requests made before migration 42 */
+  motorcycleId?: string;
   bikeModel: string;
   plateNumber: string;
   purpose: string;
@@ -14,6 +16,44 @@ export interface HardcopyRequest {
   createdAt: string;
   readyAt?: string;
   claimedAt?: string;
+}
+
+/** A motorcycle the rider can ask a maintenance record for */
+export interface RecordBike {
+  id: string;
+  model: string;
+  plate_number: string;
+}
+
+/** Motorcycles with at least one Released service (newest first, as in the history) */
+export function recordEligibleBikes(
+  history: {
+    status: string;
+    motorcycle_id?: string | null;
+    motorcycles?: { model?: string | null; plate_number?: string | null } | null;
+  }[]
+): RecordBike[] {
+  const bikes = new Map<string, RecordBike>();
+  for (const t of history) {
+    if (t.status !== 'COMPLETED' || !t.motorcycle_id || bikes.has(t.motorcycle_id)) continue;
+    bikes.set(t.motorcycle_id, {
+      id: t.motorcycle_id,
+      model: t.motorcycles?.model || 'Motorcycle',
+      plate_number: t.motorcycles?.plate_number || '',
+    });
+  }
+  return [...bikes.values()];
+}
+
+/** The rider already asked for this motorcycle and hasn't claimed it yet */
+export function hasOpenRecordRequest(
+  bike: RecordBike,
+  requests: Pick<HardcopyRequest, 'motorcycleId' | 'plateNumber' | 'status'>[]
+): boolean {
+  return requests.some(
+    (r) =>
+      r.status !== 'CLAIMED' && (r.motorcycleId ? r.motorcycleId === bike.id : r.plateNumber === bike.plate_number)
+  );
 }
 
 export const HARDCOPY_BROADCAST_CHANNEL = 'motocare_hardcopy_realtime';
@@ -97,6 +137,7 @@ export async function createHardcopyRequest(params: {
   userId: string;
   customerName: string;
   customerPhone?: string;
+  motorcycleId: string;
   bikeModel: string;
   plateNumber: string;
   purpose: string;
@@ -109,6 +150,7 @@ export async function createHardcopyRequest(params: {
       userId: params.userId,
       customerName: params.customerName,
       customerPhone: params.customerPhone || 'N/A',
+      motorcycleId: params.motorcycleId,
       bikeModel: params.bikeModel,
       plateNumber: params.plateNumber,
       purpose: params.purpose,
@@ -169,8 +211,8 @@ export async function updateHardcopyStatus(params: {
 
     const friendlyMsg =
       params.status === 'READY_FOR_PICKUP'
-        ? `Official hardcopy record #${params.requestId} for ${params.bikeModel} is signed by Lead Tech and stamped! Ready for pickup at Santa Maria Front Desk.`
-        : `Official hardcopy record #${params.requestId} for ${params.bikeModel} has been claimed. Thank you!`;
+        ? `Your maintenance record for ${params.bikeModel} is ready. Bring your motorcycle and its OR/CR to the shop so we can check them, then we print, sign and stamp it.`
+        : `You got your maintenance record for ${params.bikeModel}. Thank you!`;
 
     // 1. Insert update message
     const { error } = await db().from('messages').insert({

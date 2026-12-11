@@ -157,7 +157,8 @@ export function PrivacyContent() {
           items={[
             'Account: your name, email address, and mobile number. If you sign in with Google, we receive your name and email from Google.',
             'Motorcycle: plate number, brand, model, year, and the problems you describe when booking.',
-            'Service records: your bookings, repair stages, assigned workstation and mechanic, hardcopy requests, chats with the shop, and reviews.',
+            'Maintenance record: if you ask for one, its QR code opens a public page with the motorcycle model, plate, year, odometer and services done. It never shows your name, number or email.',
+            'Service records: your bookings, repair stages, assigned workstation and mechanic, maintenance record requests, chats with the shop, and reviews.',
           ]}
         />
         <p>

@@ -92,10 +92,10 @@ export default function InternalHeader({
                   ? 'bg-orange-50 hover:bg-orange-100 border-orange-200 text-orange-800'
                   : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-700'
               }`}
-              title="Customer requests for a certified hardcopy of their service records"
+              title="Riders asking for a verified maintenance record"
             >
               <Stamp className="w-4 h-4 text-orange-500" />
-              <span className="hidden sm:inline">Hardcopies</span>
+              <span className="hidden sm:inline">Records</span>
               {/* Count: a corner badge on phones, inline from tablet up */}
               {pendingHardcopyCount > 0 && (
                 <span className="absolute -top-1 -right-1 sm:static min-w-[18px] sm:min-w-[20px] h-[18px] sm:h-5 px-1 sm:px-1.5 rounded-full bg-orange-500 border-2 border-white sm:border-0 text-white text-[10px] sm:text-[11px] font-semibold leading-[14px] sm:leading-5 text-center">

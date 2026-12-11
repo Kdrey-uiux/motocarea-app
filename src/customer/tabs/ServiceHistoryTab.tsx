@@ -4,10 +4,9 @@ import { broadcastTicketSync } from '../../lib/realtimeSync';
 import { parseTicketReview, submitTicketReview, TicketReview } from '../../utils/ticketReviews';
 import { ServiceTicket, UserProfile, TabType } from '../../types/dashboard';
 import RequestHardcopyModal from '../modals/RequestHardcopyModal';
-import { HardcopyRequest } from '../../lib/hardcopyService';
+import { HardcopyRequest, hasOpenRecordRequest, recordEligibleBikes } from '../../lib/hardcopyService';
 import {
   Inbox,
-  Printer,
   Search,
   FileText,
   X,
@@ -22,9 +21,6 @@ import {
 } from '../../components/icons';
 import { BTN_PRIMARY, BTN_SECONDARY } from '../../components/ui/buttonStyles';
 import { getTicketDisplayDate } from '../../utils/ticketDates';
-import { printDocument } from '../../utils/printDocument';
-import { PrintPortal } from '../../components/print/PrintTemplate';
-import { ServiceHistoryDocument, ServiceRecordDocument } from '../../components/print/MotoCareDocuments';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
 import MechanicAvatar from '../../components/MechanicAvatar';
 import CopyTicketCode from '../../components/CopyTicketCode';
@@ -165,10 +161,12 @@ export default function ServiceHistoryTab({
     return Array.from(map.values());
   }, [serviceHistory]);
 
-  const activeSelectedBike = useMemo(() => {
-    if (selectedBikePlate === 'all') return null;
-    return uniqueBikes.find((b) => b.plate_number.toLowerCase() === selectedBikePlate.toLowerCase()) || null;
-  }, [selectedBikePlate, uniqueBikes]);
+  // A maintenance record needs at least one Released service, and only one open request per motorcycle
+  const recordBikes = useMemo(() => recordEligibleBikes(serviceHistory), [serviceHistory]);
+  const requestableBikes = useMemo(
+    () => recordBikes.filter((bike) => !hasOpenRecordRequest(bike, hardcopyRequests)),
+    [recordBikes, hardcopyRequests]
+  );
 
   const filteredHistory = useMemo(() => {
     return serviceHistory.filter((item) => {
@@ -257,15 +255,9 @@ export default function ServiceHistoryTab({
     );
   };
 
-  // Prints the document in the PrintPortal below (service history list, or the open slip)
-  const handlePrint = printDocument;
-
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* =========================================================================
-          SCREEN UI (Hidden when printing to ensure a 100% clean paper document)
-         ========================================================================= */}
-      <div className="print:hidden space-y-3.5 sm:space-y-5 pb-24 sm:pb-8">
+      <div className="space-y-3.5 sm:space-y-5 pb-24 sm:pb-8">
         {/* 1. Header Hero Card */}
         <div id="tour-records-header" className="flex flex-col lg:flex-row lg:items-end justify-between gap-3 lg:gap-4 px-1.5 sm:px-1">
           <div className="min-w-0">
@@ -277,52 +269,37 @@ export default function ServiceHistoryTab({
             </p>
           </div>
 
-          {serviceHistory.length > 0 && (
-            <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0 w-full sm:w-auto">
-              <button
-                type="button"
-                onClick={() => setIsRequestModalOpen(true)}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 h-10 px-3 sm:px-4 rounded-full bg-white border border-slate-300 text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.08),0_2px_6px_-2px_rgba(15,23,42,0.12)] hover:border-slate-400 hover:shadow-[0_2px_4px_rgba(15,23,42,0.08),0_6px_14px_-4px_rgba(15,23,42,0.18)] text-sm font-semibold whitespace-nowrap transition cursor-pointer active:scale-95"
-                title="Ask the shop for a stamped and signed copy"
-              >
-                <Stamp className="hidden sm:block w-4 h-4 text-orange-500 shrink-0" />
-                Request signed copy
-              </button>
-
-              <button
-                type="button"
-                onClick={handlePrint}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 h-10 px-4 whitespace-nowrap rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold shadow-sm shadow-orange-500/20 transition cursor-pointer active:scale-95"
-                title={
-                  activeSelectedBike
-                    ? `Print the list for ${activeSelectedBike.model}`
-                    : 'Print this list'
-                }
-              >
-                <Printer className="w-4 h-4 shrink-0" />
-                <span>
-                  {activeSelectedBike
-                    ? `Print (${activeSelectedBike.plate_number})`
-                    : 'Print'}
-                </span>
-              </button>
-            </div>
+          {recordBikes.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setIsRequestModalOpen(true)}
+              disabled={requestableBikes.length === 0}
+              className={`${BTN_SECONDARY} w-full sm:w-auto`}
+              title={
+                requestableBikes.length === 0
+                  ? 'You already requested this. See the notice below.'
+                  : 'Ask the shop for a verified maintenance record'
+              }
+            >
+              <Stamp className="w-4 h-4 text-orange-500 shrink-0" />
+              Request maintenance record
+            </button>
           )}
         </div>
 
-        {/* Signed copy request: same look as the other notices (light orange card, title, one line, white button) */}
+        {/* Maintenance record request: same look as the other notices (light orange card, title, one line, white button) */}
         {latestActiveHardcopy && (
           <div className="p-3.5 sm:p-4 bg-orange-50/50 border border-orange-200/80 rounded-2xl flex flex-col sm:flex-row sm:items-center gap-3">
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold text-slate-900">
-                {latestActiveHardcopy.status === 'READY_FOR_PICKUP' ? 'Your signed copy is ready' : 'Signed copy being prepared'}
+                {latestActiveHardcopy.status === 'READY_FOR_PICKUP' ? 'Your maintenance record is ready' : 'Maintenance record requested'}
               </p>
               <p className="text-xs text-slate-500 mt-0.5 break-words">
                 {[latestActiveHardcopy.bikeModel, latestActiveHardcopy.plateNumber].filter(Boolean).join(' · ')}
                 {latestActiveHardcopy.purpose ? ` · For ${latestActiveHardcopy.purpose}` : ''}
                 {' · '}
                 {latestActiveHardcopy.status === 'READY_FOR_PICKUP'
-                  ? 'Pick it up at the shop counter.'
+                  ? 'Bring your motorcycle and OR/CR to the shop to get it.'
                   : "We'll let you know when it's ready."}
               </p>
             </div>
@@ -413,7 +390,7 @@ export default function ServiceHistoryTab({
               <div className="space-y-1">
                 <div className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900">No services yet</div>
                 <p className="text-[11px] sm:text-xs text-slate-500 max-w-sm sm:max-w-md mx-auto leading-relaxed">
-                  Once your ongoing service ticket is marked as completed by the mechanic, official logs and downloadable receipts will appear here automatically.
+                  Once your ongoing service ticket is marked as completed by the mechanic, it will appear here automatically.
                 </p>
               </div>
 
@@ -455,9 +432,9 @@ export default function ServiceHistoryTab({
                   <FileText className="w-3.5 h-3.5" />
                 </div>
                 <div className="min-w-0">
-                  <h4 className="text-xs font-bold text-slate-900">Printable service slips</h4>
+                  <h4 className="text-xs font-bold text-slate-900">Maintenance record</h4>
                   <p className="text-[11px] text-slate-500 leading-snug mt-0.5">
-                    Print the slip of any finished service, for example when selling your motorcycle.
+                    Selling your motorcycle? Ask the shop for a verified record of its services.
                   </p>
                 </div>
               </div>
@@ -467,9 +444,9 @@ export default function ServiceHistoryTab({
                   <Wrench className="w-3.5 h-3.5" />
                 </div>
                 <div className="min-w-0">
-                  <h4 className="text-xs font-bold text-slate-900">Signed hardcopy</h4>
+                  <h4 className="text-xs font-bold text-slate-900">Need help?</h4>
                   <p className="text-[11px] text-slate-500 leading-snug mt-0.5">
-                    Ask for a stamped and signed copy, then pick it up at the shop.
+                    Questions about a record? Open Messages.
                   </p>
                 </div>
               </div>
@@ -491,9 +468,9 @@ export default function ServiceHistoryTab({
                 <div className="w-8 h-8 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center">
                   <FileText className="w-4 h-4" />
                 </div>
-                <h4 className="text-xs font-bold text-slate-900">Printable service slips</h4>
+                <h4 className="text-xs font-bold text-slate-900">Maintenance record</h4>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Print the slip of any finished service, for example when selling your motorcycle.
+                  Selling your motorcycle? Ask the shop for a verified record of its services.
                 </p>
               </div>
 
@@ -636,30 +613,8 @@ export default function ServiceHistoryTab({
       </div>
 
 
-      {/* What goes on paper (shared print template): the open service slip, or else the
-          service history list for the selected motorcycle / all motorcycles */}
-      <PrintPortal>
-        {selectedTicket ? (
-          <ServiceRecordDocument
-            ticket={selectedTicket}
-            customer={{ name: userProfile?.full_name, phone: userProfile?.phone_number, email: userProfile?.email }}
-          />
-        ) : (
-          <ServiceHistoryDocument
-            rows={filteredHistory}
-            customer={{ name: userProfile?.full_name, phone: userProfile?.phone_number, email: userProfile?.email }}
-            coverage={
-              activeSelectedBike
-                ? `${activeSelectedBike.model} (${activeSelectedBike.plate_number})`
-                : `All motorcycles (${uniqueBikes.length})`
-            }
-            referenceNo={`SH-${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }).replace(/-/g, '')}`}
-          />
-        )}
-      </PrintPortal>
-
       {/* =========================================================================
-          SLIP MODAL (Prints cleanly as a receipt if opened)
+          SLIP POPUP
          ========================================================================= */}
       {selectedTicket && (
         createPortal(
@@ -834,15 +789,6 @@ export default function ServiceHistoryTab({
                     >
                       Close
                     </button>
-                    {done && (
-                      <button
-                        type="button"
-                        onClick={handlePrint}
-                        className={`${BTN_PRIMARY} flex-1`}
-                      >
-                        Print
-                      </button>
-                    )}
                   </div>
                 </>
               );
@@ -853,14 +799,13 @@ export default function ServiceHistoryTab({
         )
       )}
 
-      {/* Request Certified Hardcopy Modal */}
+      {/* Request a maintenance record */}
       <RequestHardcopyModal
         isOpen={isRequestModalOpen}
         onClose={() => setIsRequestModalOpen(false)}
         userId={userId || null}
         userProfile={userProfile}
-        uniqueBikes={uniqueBikes}
-        initialBikePlate={selectedBikePlate}
+        bikes={requestableBikes}
         onSuccess={() => {
           if (onRefreshHardcopy) onRefreshHardcopy();
         }}

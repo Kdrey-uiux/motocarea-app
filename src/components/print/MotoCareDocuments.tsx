@@ -1,11 +1,17 @@
 import { QRCodeSVG } from 'qrcode.react';
 import type { InternalTicket } from '../../internal/types/internal';
-import type { HardcopyRequest } from '../../lib/hardcopyService';
 import { parseTicketNotes } from '../../utils/ticketNotesParser';
-import { getTicketDisplayDate } from '../../utils/ticketDates';
 import { formatPrintDate } from '../../utils/printDocument';
 import { bayDisplay } from '../../utils/workshopBays';
 import { useShopInfo } from '../../utils/shopInfo';
+import {
+  recordDate,
+  recordSummary,
+  recordVerifyUrl,
+  RECORD_DISCLAIMER,
+  VERIFIED_SHOP_NAME,
+  type MaintenanceRecord,
+} from '../../lib/maintenanceRecord';
 import MotoCareLogo from '../brand/MotoCareLogo';
 import {
   PrintDocument,
@@ -21,27 +27,6 @@ import {
  * Prices are never printed: payment is settled in cash at the counter, outside the system.
  */
 
-/** A completed (or past) service, as listed on service records */
-export interface PrintServiceRow {
-  id: string;
-  ticket_code: string;
-  service_type: string;
-  status: string;
-  created_at: string;
-  updated_at?: string | null;
-  paid_at?: string | null;
-  dropoff_date?: string | null;
-  assigned_bay?: string | null;
-  assigned_mechanic?: string | null;
-  motorcycles?: { model?: string | null; plate_number?: string | null } | null;
-}
-
-export interface PrintCustomer {
-  name?: string | null;
-  phone?: string | null;
-  email?: string | null;
-}
-
 /** Placeholder values the app stores before a real one is known */
 function clean(value?: string | null): string {
   const v = (value || '').trim();
@@ -55,47 +40,6 @@ function code(ticketCode: string): string {
 
 function shortDate(date: Date): string {
   return date.toLocaleDateString('en-US', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric' });
-}
-
-function ServiceRowsTable({ rows }: { rows: PrintServiceRow[] }) {
-  return (
-    <table className="print-doc__table">
-      <thead>
-        <tr>
-          <th style={{ width: '5%' }}>#</th>
-          <th style={{ width: '15%' }}>Ticket</th>
-          <th style={{ width: '15%' }}>Date</th>
-          <th style={{ width: '25%' }}>Motorcycle</th>
-          <th>Work done</th>
-          <th style={{ width: '17%' }}>Mechanic</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.length === 0 ? (
-          <tr>
-            <td colSpan={6} className="print-doc__center">
-              No completed services on record.
-            </td>
-          </tr>
-        ) : (
-          rows.map((row, i) => (
-            <tr key={row.id}>
-              <td>{i + 1}</td>
-              <td className="print-doc__mono">{code(row.ticket_code)}</td>
-              <td>{shortDate(getTicketDisplayDate(row))}</td>
-              <td>
-                <strong>{row.motorcycles?.model || 'Motorcycle'}</strong>
-                <br />
-                <span className="print-doc__mono">{row.motorcycles?.plate_number || '—'}</span>
-              </td>
-              <td>{row.service_type}</td>
-              <td>{clean(row.assigned_mechanic) || '—'}</td>
-            </tr>
-          ))
-        )}
-      </tbody>
-    </table>
-  );
 }
 
 /* -------------------------------------------------------------------------
@@ -225,160 +169,80 @@ export function GatePassDocument({ ticket }: { ticket: InternalTicket }) {
 }
 
 /* -------------------------------------------------------------------------
-   3. Service Record — one completed service, printed by the customer
+   3. Verified Maintenance Record — for a rider selling their motorcycle. Printed only by the
+      shop. No owner details, mechanic, ticket codes or prices; the QR code opens the same record.
    ------------------------------------------------------------------------- */
-export function ServiceRecordDocument({ ticket, customer }: { ticket: PrintServiceRow; customer: PrintCustomer }) {
-  const doneAt = getTicketDisplayDate(ticket);
+export function MaintenanceRecordDocument({ record }: { record: MaintenanceRecord }) {
+  const summary = recordSummary(record);
+  const verifyUrl = recordVerifyUrl(record.record_no);
 
   return (
     <PrintDocument
-      title="Service Record"
-      numberLabel="Ticket no."
-      number={code(ticket.ticket_code)}
-      issuedLabel="Date completed"
-      issuedAt={doneAt}
-      footnote="This record was generated from the MotoCare workshop system. Payment for this service was settled in cash at the counter."
+      title="Maintenance Record"
+      numberLabel="Record no."
+      number={record.record_no}
+      issuedAt={new Date(record.issued_at)}
+      footnote={`Not valid without the signature and stamp of ${VERIFIED_SHOP_NAME}. ${RECORD_DISCLAIMER}`}
     >
-      <PrintSection title="Owner and motorcycle">
-        <PrintFields
-          fields={[
-            { label: 'Owner', value: clean(customer.name) },
-            { label: 'Contact no.', value: clean(customer.phone) || clean(customer.email) },
-            { label: 'Motorcycle', value: ticket.motorcycles?.model },
-            { label: 'Plate no.', value: ticket.motorcycles?.plate_number, mono: true },
-          ]}
-        />
-      </PrintSection>
+      <div className="print-doc__verified">
+        <div>
+          <div className="print-doc__verified-title">Verified by {VERIFIED_SHOP_NAME}</div>
+          <p className="print-doc__text">
+            Every service below was done and released at our shop. To check this paper, scan the QR code or open{' '}
+            <strong>{verifyUrl}</strong>. The page must match this paper.
+          </p>
+        </div>
+        <QRCodeSVG value={verifyUrl} size={92} level="M" marginSize={0} />
+      </div>
 
-      <PrintSection title="Service performed">
-        <PrintFields
-          fields={[
-            { label: 'Service', value: ticket.service_type, wide: true },
-            { label: 'Workstation', value: bayDisplay(ticket.assigned_bay) || '' },
-            { label: 'Mechanic', value: clean(ticket.assigned_mechanic) },
-            { label: 'Date received', value: formatPrintDate(new Date(ticket.created_at), false) },
-            { label: 'Date completed', value: formatPrintDate(doneAt, false) },
-          ]}
-        />
-      </PrintSection>
-
-      <PrintSignatures signers={[{ role: 'Service advisor' }, { role: 'Customer' , name: clean(customer.name) }]} />
-    </PrintDocument>
-  );
-}
-
-/* -------------------------------------------------------------------------
-   4. Service History — all completed services of a customer (or one motorcycle)
-   ------------------------------------------------------------------------- */
-export function ServiceHistoryDocument({
-  rows,
-  customer,
-  coverage,
-  referenceNo,
-}: {
-  rows: PrintServiceRow[];
-  customer: PrintCustomer;
-  /** e.g. "Yamaha NMAX 155 (ABC 1234)" or "All motorcycles (2)" */
-  coverage: string;
-  referenceNo: string;
-}) {
-  return (
-    <PrintDocument
-      title="Service History"
-      numberLabel="Reference no."
-      number={referenceNo}
-      footnote="This is a printout of the customer's service records in the MotoCare workshop system. For an official certified copy with the workshop seal, request a hardcopy from the Service Records page."
-    >
-      <PrintSection title="Customer">
+      <PrintSection title="Motorcycle">
         <PrintFields
           columns={3}
           fields={[
-            { label: 'Name', value: clean(customer.name) },
-            { label: 'Contact no.', value: clean(customer.phone) },
-            { label: 'Email', value: clean(customer.email) },
-            { label: 'Coverage', value: coverage, wide: true },
+            { label: 'Model', value: record.model },
+            { label: 'Plate / MV file no.', value: record.plate_number, mono: true },
+            { label: 'Year', value: record.year_model },
+            { label: 'Odometer on date issued', value: `${record.odometer_km.toLocaleString('en-US')} km` },
+            { label: 'First service', value: summary.first },
+            { label: 'Last service', value: summary.last },
           ]}
         />
       </PrintSection>
 
-      <PrintSection title={`Completed services (${rows.length})`}>
-        <ServiceRowsTable rows={rows} />
-      </PrintSection>
-    </PrintDocument>
-  );
-}
-
-/* -------------------------------------------------------------------------
-   5. Certified Maintenance Record — signed and sealed copy a customer requested
-   ------------------------------------------------------------------------- */
-export function CertifiedRecordDocument({
-  request,
-  rows,
-  certifiedBy,
-}: {
-  request: HardcopyRequest;
-  rows: PrintServiceRow[];
-  certifiedBy: string;
-}) {
-  return (
-    <PrintDocument
-      title="Certified Maintenance Record"
-      numberLabel="Request no."
-      number={request.id}
-      footnote="Not valid without the signature of an authorized MotoCare staff member and the workshop seal."
-    >
-      <PrintSection title="Owner and motorcycle">
-        <PrintFields
-          fields={[
-            { label: 'Owner', value: clean(request.customerName) },
-            { label: 'Contact no.', value: clean(request.customerPhone) },
-            { label: 'Motorcycle', value: request.bikeModel },
-            { label: 'Plate no.', value: request.plateNumber, mono: true },
-            { label: 'Purpose', value: request.purpose, wide: true },
-          ]}
-        />
+      <PrintSection title={`Visits (${summary.visits})`}>
+        <table className="print-doc__table">
+          <thead>
+            <tr>
+              <th style={{ width: '7%' }}>#</th>
+              <th style={{ width: '20%' }}>Date</th>
+              <th>Services done</th>
+            </tr>
+          </thead>
+          <tbody>
+            {record.services.map((s, i) => (
+              <tr key={i}>
+                <td>{i + 1}</td>
+                <td>{recordDate(s.date)}</td>
+                <td>{s.service}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </PrintSection>
 
-      <PrintSection title={`Service history at MotoCare (${rows.length})`}>
-        <ServiceRowsTable rows={rows} />
-      </PrintSection>
-
-      <PrintSection title="Certification">
-        <div className="print-doc__statement">
-          This certifies that the motorcycle described above was serviced at MotoCare Motorcycle Workshop, and that
-          the services listed above are true and correct based on the workshop&apos;s records as of the date issued.
-          Issued upon the request of the owner for the purpose stated above.
-        </div>
-      </PrintSection>
-
-      <div className="print-doc__signatures" style={{ gridTemplateColumns: '1fr 1fr' }}>
+      <div className="print-doc__signatures" style={{ gridTemplateColumns: '1fr 1fr', alignItems: 'end' }}>
         <div className="print-doc__signer">
-          <div className="print-doc__signer-name">{certifiedBy}</div>
-          <div className="print-doc__signer-role">Certified by (MotoCare staff)</div>
+          <div className="print-doc__signer-name">{' '}</div>
+          <div className="print-doc__signer-role">Authorized signature, {VERIFIED_SHOP_NAME}</div>
         </div>
-        <div className="print-doc__signer">
-          <div
-            style={{
-              height: 70,
-              border: '1.5px dashed #94a3b8',
-              borderRadius: 8,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#94a3b8',
-              fontSize: '7.5pt',
-            }}
-          >
-            Workshop dry seal
-          </div>
-        </div>
+        <div className="print-doc__stamp">Shop stamp</div>
       </div>
     </PrintDocument>
   );
 }
 
 /* -------------------------------------------------------------------------
-   6. Walk-in Ticket — half-page slip for customers without an account
+   4. Walk-in Ticket — half-page slip for customers without an account
    ------------------------------------------------------------------------- */
 export interface WalkInTicketInfo {
   ticketCode: string;

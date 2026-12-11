@@ -370,6 +370,35 @@ html.dark:has(.loading-screen) body {
   padding: 7px 10px;
   font-size: 9pt;
 }
+.print-doc__verified {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border: 1.5px solid #0f172a;
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  overflow-wrap: anywhere;
+}
+.print-doc__verified svg {
+  flex-shrink: 0;
+}
+.print-doc__verified-title {
+  font-size: 13pt;
+  font-weight: 800;
+  margin-bottom: 3px;
+}
+.print-doc__stamp {
+  height: 74px;
+  border: 1.5px dashed #94a3b8;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #94a3b8;
+  font-size: 7.5pt;
+}
 .print-doc__lines div {
   height: 20px;
   border-bottom: 1px solid #cbd5e1;

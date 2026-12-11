@@ -10,6 +10,7 @@ import LoadingScreen, { LoadingOverlayHost } from './components/brand/LoadingScr
 // Code-split route components for fast initial page load & low bundle size
 const Home = lazy(() => import('./pages/Home'));
 const TrackStatus = lazy(() => import('./pages/TrackStatus'));
+const VerifyRecord = lazy(() => import('./pages/VerifyRecord'));
 const WalkIn = lazy(() => import('./pages/WalkIn'));
 const Login = lazy(() => import('./pages/Login'));
 const ResetPassword = lazy(() => import('./pages/ResetPassword'));
@@ -66,6 +67,9 @@ export default function App() {
             <Route path="/" element={<Home />} />
             <Route path="/track" element={<TrackStatus />} />
             <Route path="/track/:ticketCode" element={<TrackStatus />} />
+            {/* Opened by the QR code on a verified maintenance record */}
+            <Route path="/verify" element={<VerifyRecord />} />
+            <Route path="/verify/:recordNo" element={<VerifyRecord />} />
             <Route path="/walk-in" element={<WalkIn />} />
             <Route path="/login" element={<Login />} />
             <Route path="/terms" element={<Legal page="terms" />} />

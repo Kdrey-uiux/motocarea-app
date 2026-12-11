@@ -18,7 +18,7 @@ Tatlong role lang ang meron: `customer`, `staff`, `admin` (wala nang superadmin)
 
 ```
 src/
-  App.tsx                 Routes: / , /track/:code, /walk-in, /login, /reset-password, /dashboard/:page (customer), /internal/:page (staff/admin)
+  App.tsx                 Routes: / , /track/:code, /verify/:recordNo, /walk-in, /login, /reset-password, /dashboard/:page (customer), /internal/:page (staff/admin)
   pages/                  Public pages (Home, Login, TrackStatus, ResetPassword)
   components/             Shared UI (Navbar, home sections, auth/ProtectedRoute, tutorial, legal)
   customer/               Customer dashboard: tabs/ (Overview, BookService, ServiceHistory, Profile, Settings), modals/, components/
@@ -50,6 +50,7 @@ supabase/migrations_old/  Lumang migrations (archive lang, huwag nang i-run)
 - **Maintenance (PMS) reminders (migration 37):** next maintenance = 6 months after the last released service of each motorcycle (`src/utils/serviceSchedule.ts` sa app, `PMS_INTERVAL_MONTHS` sa notify-customer; keep them the same). Email 7 days before and on the due date, 9:00 AM PH (pg_cron `motocare-maintenance-reminders`). Test: `supabase/scripts/test_maintenance_reminder.sql`.
 - **Stage timer sa Bays (migration 38):** ang database (trigger) ang sumusulat sa `ticket_stage_events` tuwing nag-check-in o nagbago ang stage; walang write mula sa app. Open hours lang ang binibilang (Mon–Sat, oras sa Website content, PH time), kaya automatic na naka-pause pag sarado (`src/utils/shopHours.ts`, `src/internal/utils/stageTimer.ts`).
 - **Block rider (migration 29):** owner lang, sa Messages tab. `profiles.is_active = false` + `blocked_reason`; hindi makakapag-book o makakapag-chat ang blocked rider.
+- **Verified maintenance record (migration 42):** papel na maipapakita ng rider pag ibebenta ang motor, may "Verified by Garahe Motoworks" at QR (`/verify/:recordNo`, public). **Request lang ang rider** (Service history; kailangan ng kahit isang Released service); **staff/admin lang ang nagpi-print** (Records sa header → Check and print: i-check ang motor at OR/CR, ilagay ang odometer). Walang pangalan, number, email, mechanic, ticket code o presyo sa papel at sa public page. Ang database ang kumukuha ng services (`issue_maintenance_record`), kaya hindi ito nata-type. Pag may Released service na ang motor, shop na lang ang makakapagpalit ng model/plate/year.
 - **Walang bayad na pumapasok sa system.** Sa labas (cash sa counter) ang lahat ng bayaran. Estimate lang ang mga presyo (services, parts approval); walang revenue tracking o sales analytics.
 - Realtime updates: `broadcastTicketSync` sa `src/lib/realtimeSync.ts` + Supabase `postgres_changes`. **Walang RLS ang broadcast channels**, kaya signal lang ang ipinapadala (ticket id at action) — huwag maglagay ng pangalan, number, notes o ticket code sa broadcast payload.
 

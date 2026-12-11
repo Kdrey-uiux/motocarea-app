@@ -4,6 +4,9 @@ import { Motorcycle } from '../types/dashboard';
 /** Plate without spaces or dashes, upper case: "nd 4582-1" -> "ND45821" (for comparing) */
 export const cleanPlate = (str: string) => str.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
 
+/** A real plate or MV file number, not a placeholder such as TEMP (same rule as is_real_plate, migration 42) */
+export const isRealPlate = (plate: string) => cleanPlate(plate).length >= 4 && /[0-9]/.test(plate);
+
 export interface MotorcycleInput {
   model: string;
   plate: string;

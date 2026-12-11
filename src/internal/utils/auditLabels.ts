@@ -47,6 +47,7 @@ export const ACTION_LABELS: Record<string, string> = {
   REVIEW_HIDDEN: 'Hid a review',
   REVIEW_REPLIED: 'Replied to a review',
   REVIEW_REPLY_REMOVED: 'Removed a review reply',
+  MAINTENANCE_RECORD_PRINTED: 'Printed a maintenance record',
   SERVICE_UPDATED: 'Edited a service',
   WEBSITE_UPDATED: 'Edited the website content',
   PHONE_CHANGE_APPROVED: 'Changed a rider’s mobile number',

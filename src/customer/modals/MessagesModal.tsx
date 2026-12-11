@@ -287,11 +287,11 @@ export default function MessagesModal({
 
     switch (tag) {
       case 'HARDCOPY_REQUEST':
-        return notice('Hardcopy requested', 'text-white', [bike, data.purpose && `For: ${data.purpose}`]);
+        return notice('Maintenance record requested', 'text-white', [bike, data.purpose && `For: ${data.purpose}`]);
       case 'HARDCOPY_STATUS_UPDATE':
         return data.status === 'READY_FOR_PICKUP'
-          ? notice('Hardcopy ready', 'text-orange-700', [data.message || 'Your stamped copy is ready at the front desk.'])
-          : notice('Hardcopy update', 'text-slate-900', [data.message || bike]);
+          ? notice('Maintenance record ready', 'text-orange-700', [data.message || 'Bring your motorcycle and OR/CR to the shop.'])
+          : notice('Maintenance record claimed', 'text-slate-900', [data.message || bike]);
       case 'BOOKING_REMINDER':
         return notice('Drop-off today', 'text-orange-700', [
           `Bring your ${bike || 'motorcycle'} in the ${data.timeWindow || 'time you picked'}.`,

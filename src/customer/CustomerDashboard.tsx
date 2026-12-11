@@ -30,7 +30,7 @@ import MotorcycleModal from './modals/MotorcycleModal';
 import { fetchMissedSummary, formatPauseDate, MISSED_POLICY, MissedSummary } from '../lib/missedPolicy';
 
 import { MessageSquare } from '../components/icons';
-import { HardcopyRequest, fetchHardcopyRequests } from '../lib/hardcopyService';
+import { HardcopyRequest, fetchHardcopyRequests, recordEligibleBikes } from '../lib/hardcopyService';
 import { runMissedBookingScanInBackground, checkAndSendBookingReminders } from '../utils/bookingLifecycle';
 import { TICKET_SYNC_CHANNEL, TICKET_SYNC_EVENT, broadcastTicketSync, debounce } from '../lib/realtimeSync';
 import { useThemePreference } from '../utils/theme';
@@ -663,6 +663,7 @@ export default function CustomerDashboard() {
               onPhoneUpdated={handlePhoneUpdated}
               motorcycles={motorcycles}
               busyBikeIds={activeTickets.map((t) => t.motorcycle_id).filter((id): id is string => Boolean(id))}
+              servicedBikeIds={recordEligibleBikes(serviceHistory).map((b) => b.id)}
               onMotorcyclesChanged={() => {
                 if (userId) loadDashboardData(userId);
               }}

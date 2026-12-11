@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom';
 import { useRef, useState } from 'react';
 import { Loader2 } from '../../components/icons';
 import { UserProfile } from '../../types/dashboard';
-import { createHardcopyRequest, HardcopyRequest } from '../../lib/hardcopyService';
+import { createHardcopyRequest, HardcopyRequest, RecordBike } from '../../lib/hardcopyService';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
 import { BTN_SECONDARY } from '../../components/ui/buttonStyles';
 import TopToast, { TopToastMessage } from '../components/TopToast';
@@ -12,15 +12,13 @@ interface RequestHardcopyModalProps {
   onClose: () => void;
   userId: string | null;
   userProfile: UserProfile | null;
-  uniqueBikes: Array<{ model: string; plate_number: string }>;
-  /** Kept for callers; the rider always picks on purpose (nothing is pre-selected) */
-  initialBikePlate?: string;
+  /** Motorcycles with at least one released service and no open request */
+  bikes: RecordBike[];
   onSuccess: (newReq: HardcopyRequest) => void;
 }
 
 /** What the copy is for (saved as the request's purpose, read by the shop) */
 const PURPOSES = ['Selling the motorcycle', 'Warranty or insurance', 'Bank or loan', 'For my own records'];
-const ALL = 'all';
 const NOTES_MAX = 200;
 
 /** Chip look shared by the motorcycle and purpose choices (same as the Cancel booking popup) */
@@ -29,17 +27,16 @@ const chip = (isOn: boolean) =>
     isOn ? 'bg-orange-500 text-white' : 'bg-white border border-slate-200 text-slate-700 hover:border-orange-300'
   }`;
 
-/** Ask the shop for a stamped, signed copy of the service history. Nothing is picked until the rider picks. */
+/** Ask the shop for a verified maintenance record of one motorcycle. Nothing is picked until the rider picks. */
 export default function RequestHardcopyModal({
   isOpen,
   onClose,
   userId,
   userProfile,
-  uniqueBikes,
+  bikes,
   onSuccess,
 }: RequestHardcopyModalProps) {
-  const onlyBike = uniqueBikes.length === 1 ? uniqueBikes[0].plate_number : null;
-  const [plate, setPlate] = useState<string | null>(null);
+  const [bikeId, setBikeId] = useState<string | null>(null);
   const [purpose, setPurpose] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
@@ -51,7 +48,7 @@ export default function RequestHardcopyModal({
   if (isOpen !== wasOpen) {
     setWasOpen(isOpen);
     if (isOpen) {
-      setPlate(null);
+      setBikeId(null);
       setPurpose(null);
       setNotes('');
       setToast(null);
@@ -61,9 +58,9 @@ export default function RequestHardcopyModal({
   if (!isOpen) return null;
 
   // One motorcycle: nothing to choose
-  const chosenPlate = onlyBike ?? plate;
-  const targetBike = uniqueBikes.find((b) => b.plate_number.toLowerCase() === (chosenPlate || '').toLowerCase());
-  const canSend = Boolean(chosenPlate && purpose) && !loading;
+  const onlyBike = bikes.length === 1 ? bikes[0] : null;
+  const bike = onlyBike ?? bikes.find((b) => b.id === bikeId) ?? null;
+  const canSend = Boolean(bike && purpose) && !loading;
 
   const showProblem = (message: string) => {
     toastSeq.current += 1;
@@ -71,7 +68,7 @@ export default function RequestHardcopyModal({
   };
 
   const handleSubmit = async () => {
-    if (!chosenPlate || !purpose || loading) return;
+    if (!bike || !purpose || loading) return;
     if (!userId) {
       showProblem('Please sign in again, then try once more.');
       return;
@@ -82,8 +79,9 @@ export default function RequestHardcopyModal({
         userId,
         customerName: userProfile?.full_name || 'Rider',
         customerPhone: userProfile?.phone_number || 'N/A',
-        bikeModel: targetBike ? targetBike.model : 'All my motorcycles',
-        plateNumber: targetBike ? targetBike.plate_number : 'All',
+        motorcycleId: bike.id,
+        bikeModel: bike.model,
+        plateNumber: bike.plate_number,
         purpose,
         notes: notes.trim(),
       });
@@ -117,36 +115,27 @@ export default function RequestHardcopyModal({
           <div className="sm:hidden mx-auto mb-4 h-1.5 w-10 rounded-full bg-slate-200" aria-hidden="true" />
 
           <h3 id="hardcopy-title" className="text-lg sm:text-xl font-bold text-slate-900 tracking-[-0.01em]">
-            Request a signed copy
+            Request maintenance record
           </h3>
           <p className="mt-1 text-sm text-slate-500 leading-relaxed">
-            The shop prints and signs your service history. Pick it up at the shop.
+            A paper with the shop's stamp that shows the services done on your motorcycle. No personal details or prices.
           </p>
 
           {/* Which motorcycle (only asked when there is more than one) */}
           {onlyBike ? (
             <div className="mt-4 rounded-2xl border border-slate-200 px-4 py-3">
-              <span className="text-sm font-semibold text-slate-900">{uniqueBikes[0].model}</span>
-              <span className="text-sm text-slate-500"> · {uniqueBikes[0].plate_number}</span>
+              <span className="text-sm font-semibold text-slate-900">{onlyBike.model}</span>
+              <span className="text-sm text-slate-500"> · {onlyBike.plate_number}</span>
             </div>
           ) : (
             <fieldset className="mt-5">
               <legend className="text-sm font-semibold text-slate-800">Which motorcycle?</legend>
               <div className="mt-2 flex flex-wrap gap-2">
-                {uniqueBikes.map((bike) => (
-                  <button
-                    key={bike.plate_number}
-                    type="button"
-                    onClick={() => setPlate(bike.plate_number)}
-                    aria-pressed={plate === bike.plate_number}
-                    className={chip(plate === bike.plate_number)}
-                  >
-                    {bike.model} · {bike.plate_number}
+                {bikes.map((b) => (
+                  <button key={b.id} type="button" onClick={() => setBikeId(b.id)} aria-pressed={bikeId === b.id} className={chip(bikeId === b.id)}>
+                    {b.model} · {b.plate_number}
                   </button>
                 ))}
-                <button type="button" onClick={() => setPlate(ALL)} aria-pressed={plate === ALL} className={chip(plate === ALL)}>
-                  All my motorcycles
-                </button>
               </div>
             </fieldset>
           )}
@@ -178,7 +167,7 @@ export default function RequestHardcopyModal({
             />
           </label>
 
-          <p className="mt-3 text-sm text-slate-500 leading-relaxed">We'll message you when it's ready.</p>
+          <p className="mt-3 text-sm text-slate-500 leading-relaxed">We'll message you when it's ready. Bring your motorcycle and its OR/CR to the shop.</p>
         </div>
 
         <div className="px-5 sm:px-7 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-7 grid grid-cols-2 gap-2.5">

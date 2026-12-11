@@ -77,8 +77,8 @@ export function buildRiderNotifications(
       list.push({
         id: `hardcopy-${hr.id}-${hr.status}`,
         kind: 'hardcopy_ready',
-        title: 'Signed copy ready',
-        desc: `${hr.bikeModel} · pick it up at the shop.`,
+        title: 'Maintenance record ready',
+        desc: `${hr.bikeModel} · bring the motorcycle and OR/CR to the shop.`,
         meta: `Request ${hr.id}`,
         targetTab: 'history',
       });
@@ -86,7 +86,7 @@ export function buildRiderNotifications(
       list.push({
         id: `hardcopy-${hr.id}-${hr.status}`,
         kind: 'hardcopy',
-        title: 'Signed copy requested',
+        title: 'Maintenance record requested',
         desc: `${hr.bikeModel} · we'll tell you when it's ready.`,
         meta: `Request ${hr.id}`,
         targetTab: 'history',

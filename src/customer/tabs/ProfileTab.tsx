@@ -13,6 +13,7 @@ import {
   nextPhoneChangeDate,
   type PhoneChangeRequest,
 } from '../../lib/phoneChangeService';
+import { isRealPlate } from '../../lib/riderMotorcycles';
 import ChangePhoneModal from '../modals/ChangePhoneModal';
 import { CARD } from '../ui';
 
@@ -28,6 +29,8 @@ interface ProfileTabProps {
   motorcycles?: Motorcycle[];
   /** Motorcycles with an open booking or in the shop: not editable until done */
   busyBikeIds?: string[];
+  /** Motorcycles the shop already serviced: only the shop can change them (migration 42) */
+  servicedBikeIds?: string[];
   /** A motorcycle was added or edited: reload the garage */
   onMotorcyclesChanged?: () => void;
 }
@@ -40,6 +43,7 @@ export default function ProfileTab({
   onPhoneUpdated,
   motorcycles = [],
   busyBikeIds = [],
+  servicedBikeIds = [],
   onMotorcyclesChanged,
 }: ProfileTabProps) {
   // My motorcycles: add, or edit one (null = closed, 'new' = add)
@@ -210,6 +214,8 @@ export default function ProfileTab({
           <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200">
             {motorcycles.map((bike) => {
               const busy = busyBikeIds.includes(bike.id);
+              // A missing plate (TEMP) can still be filled in
+              const locked = servicedBikeIds.includes(bike.id) && isRealPlate(bike.plate_number);
               return (
                 <li key={bike.id} className="flex items-center justify-between gap-3 px-4 py-3">
                   <div className="min-w-0">
@@ -221,6 +227,13 @@ export default function ProfileTab({
                   </div>
                   {busy ? (
                     <span className="text-xs text-slate-400 shrink-0">Has an open booking</span>
+                  ) : locked ? (
+                    <span
+                      className="text-xs text-slate-400 shrink-0 text-right"
+                      title="Already serviced here, so its records stay true. Message the shop to fix a mistake."
+                    >
+                      Ask the shop to edit
+                    </span>
                   ) : (
                     <button
                       type="button"

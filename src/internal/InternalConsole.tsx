@@ -447,8 +447,8 @@ export default function InternalConsole() {
           setNotifications((prev) => [
             {
               id: `notif-hc-${Date.now()}`,
-              title: 'New Certified Hardcopy Request',
-              message: 'A rider requested a certified copy of their service record.',
+              title: 'New maintenance record request',
+              message: 'A rider asked for a maintenance record.',
               timestamp: new Date().toISOString(),
               type: 'system',
               read: false,

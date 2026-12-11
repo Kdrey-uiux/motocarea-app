@@ -106,9 +106,9 @@ export function summarizeMessage(text?: string | null): string {
     case '[RESCHEDULE_CONFIRMED]':
       return `${code} rescheduled to ${str('newDropoffDate')} (${str('newTimeWindow')}).`;
     case '[HARDCOPY_REQUEST]':
-      return `Hardcopy request ${str('id')}: ${str('bikeModel')} (${str('plateNumber')}) — ${str('purpose')}`;
+      return `Maintenance record request ${str('id')}: ${str('bikeModel')} (${str('plateNumber')}) — ${str('purpose')}`;
     case '[HARDCOPY_STATUS_UPDATE]':
-      return `Hardcopy ${str('requestId')} marked ${str('status').replace(/_/g, ' ').toLowerCase()}.`;
+      return `Maintenance record ${str('requestId')} marked ${str('status').replace(/_/g, ' ').toLowerCase()}.`;
     default:
       return str('message') || raw;
   }

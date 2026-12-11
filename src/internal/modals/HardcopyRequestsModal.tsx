@@ -1,8 +1,10 @@
 import { useState, useMemo } from 'react';
 import { HardcopyRequest, updateHardcopyStatus } from '../../lib/hardcopyService';
-import { db } from '../../lib/supabase';
+import { fetchRecordForRequest, VERIFIED_SHOP_NAME, type MaintenanceRecord } from '../../lib/maintenanceRecord';
+import MaintenanceRecordForm from '../components/MaintenanceRecordForm';
+import { toast } from '../utils/toast';
 import { PrintPreviewModal } from '../../components/print/PrintTemplate';
-import { CertifiedRecordDocument, type PrintServiceRow } from '../../components/print/MotoCareDocuments';
+import { MaintenanceRecordDocument } from '../../components/print/MotoCareDocuments';
 import { 
   X, 
   Stamp, 
@@ -49,8 +51,9 @@ export default function HardcopyRequestsModal({
     }
   }
   const [updatingId, setUpdatingId] = useState<string | null>(null);
-  const [printableRequest, setPrintableRequest] = useState<HardcopyRequest | null>(null);
-  const [printableRows, setPrintableRows] = useState<PrintServiceRow[] | null>(null);
+  // Printing: first the counter check (OR/CR and odometer), then the paper itself
+  const [formRequest, setFormRequest] = useState<HardcopyRequest | null>(null);
+  const [printRecord, setPrintRecord] = useState<MaintenanceRecord | null>(null);
 
   const filteredRequests = useMemo(() => {
     return requests.filter((req) => {
@@ -104,21 +107,25 @@ export default function HardcopyRequestsModal({
     }
   };
 
-  // Opens a preview of the certified record, with the motorcycle's completed services listed
-  const handlePrintCertificate = async (req: HardcopyRequest) => {
-    setPrintableRequest(req);
-    setPrintableRows(null);
-    const { data, error } = await db()
-      .from('service_tickets')
-      .select(
-        'id, ticket_code, service_type, status, created_at, updated_at, paid_at, dropoff_date, assigned_bay, assigned_mechanic, motorcycles!inner(model, plate_number)'
-      )
-      .eq('user_id', req.userId)
-      .eq('status', 'COMPLETED')
-      .eq('motorcycles.plate_number', req.plateNumber)
-      .order('created_at', { ascending: true });
-    if (error) console.error('Failed to load service history for certificate:', error);
-    setPrintableRows((data || []) as unknown as PrintServiceRow[]);
+  // A claimed record only prints again as it was; before that the counter check comes first
+  const handlePrint = async (req: HardcopyRequest) => {
+    if (req.status !== 'CLAIMED') {
+      setFormRequest(req);
+      return;
+    }
+    const record = await fetchRecordForRequest(req.userId, req.id).catch(() => null);
+    if (record) setPrintRecord(record);
+    else toast.error('This request has no printed record.');
+  };
+
+  // Claimed = the paper was handed over, so it must have been printed first
+  const handleClaim = async (req: HardcopyRequest) => {
+    const record = await fetchRecordForRequest(req.userId, req.id).catch(() => null);
+    if (!record) {
+      toast.error('Print the record first, then mark it as claimed.');
+      return;
+    }
+    handleUpdateStatus(req, 'CLAIMED');
   };
 
   return (
@@ -133,10 +140,10 @@ export default function HardcopyRequestsModal({
             </div>
             <div className="min-w-0">
               <h3 className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900 leading-tight">
-                Hardcopy requests
+                Maintenance records
               </h3>
               <p className="text-xs sm:text-sm text-slate-500 truncate">
-                Stamped and signed service records that customers asked for.
+                Riders asked for these. Check the motorcycle and its OR/CR, then print, sign and stamp.
               </p>
             </div>
           </div>
@@ -154,8 +161,8 @@ export default function HardcopyRequestsModal({
         <div className="mt-4 border-b border-slate-200/80">
           <nav className="flex items-center gap-5 overflow-x-auto px-5 sm:px-6 -mb-px [scrollbar-width:none]" aria-label="Request status">
             {[
-              { id: 'PENDING', label: 'To sign', count: counts.pending, alert: counts.pending > 0 },
-              { id: 'READY_FOR_PICKUP', label: 'Ready for pickup', count: counts.ready },
+              { id: 'PENDING', label: 'Requested', count: counts.pending, alert: counts.pending > 0 },
+              { id: 'READY_FOR_PICKUP', label: 'Ready', count: counts.ready },
               { id: 'CLAIMED', label: 'Claimed', count: counts.claimed },
               { id: 'ALL', label: 'All', count: counts.all },
             ].map((tab) => {
@@ -208,20 +215,20 @@ export default function HardcopyRequestsModal({
                 {searchQuery.trim()
                   ? 'No requests match your search'
                   : {
-                      PENDING: 'No requests waiting for signature',
-                      READY_FOR_PICKUP: 'Nothing waiting for pickup',
-                      CLAIMED: 'No claimed copies yet',
-                      ALL: 'No hardcopy requests yet',
+                      PENDING: 'No new requests',
+                      READY_FOR_PICKUP: 'No riders coming for a record',
+                      CLAIMED: 'No claimed records yet',
+                      ALL: 'No requests yet',
                     }[statusFilter]}
               </p>
               <p className="text-sm text-slate-500 mt-1 max-w-sm mx-auto">
                 {searchQuery.trim()
                   ? 'Try a different name, plate or request ID.'
                   : {
-                      PENDING: 'New customer requests show up here for stamping and sign-off.',
-                      READY_FOR_PICKUP: 'Signed copies waiting at the front desk show up here.',
-                      CLAIMED: 'Copies the customer has picked up show up here.',
-                      ALL: 'Customers can request a certified copy from their Service History page.',
+                      PENDING: 'New requests from riders show up here.',
+                      READY_FOR_PICKUP: 'Riders told to bring their motorcycle and OR/CR show up here.',
+                      CLAIMED: 'Records the rider already has show up here.',
+                      ALL: 'Riders can request one from their Service history page.',
                     }[statusFilter]}
               </p>
             </div>
@@ -237,9 +244,9 @@ export default function HardcopyRequestsModal({
               });
               const status =
                 req.status === 'PENDING'
-                  ? { label: 'To sign', icon: Clock, className: 'bg-amber-50 text-amber-800 border-amber-200' }
+                  ? { label: 'Requested', icon: Clock, className: 'bg-amber-50 text-amber-800 border-amber-200' }
                   : req.status === 'READY_FOR_PICKUP'
-                  ? { label: 'Ready for pickup', icon: CheckCircle2, className: 'bg-emerald-50 text-emerald-800 border-emerald-200' }
+                  ? { label: 'Ready', icon: CheckCircle2, className: 'bg-emerald-50 text-emerald-800 border-emerald-200' }
                   : { label: 'Claimed', icon: Check, className: 'bg-slate-100 text-slate-600 border-slate-200' };
 
               return (
@@ -248,7 +255,7 @@ export default function HardcopyRequestsModal({
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="font-display text-base font-bold tracking-tight text-slate-900 leading-snug">
-                        {req.purpose || 'Official certified vehicle record'}
+                        {req.purpose || 'Maintenance record'}
                       </p>
                       <p className="text-xs text-slate-500 mt-0.5">
                         <span className="font-mono font-semibold text-orange-600">#{req.id}</span>
@@ -276,8 +283,8 @@ export default function HardcopyRequestsModal({
                     </div>
                     <div className="min-w-0">
                       <span className="text-xs text-slate-500 block">Pickup</span>
-                      <span className="font-semibold text-slate-900 block">Santa Maria front desk</span>
-                      <span className="text-xs text-slate-500 block">No charge</span>
+                      <span className="font-semibold text-slate-900 block">At the shop counter</span>
+                      <span className="text-xs text-slate-500 block">With motorcycle and OR/CR</span>
                     </div>
                   </div>
 
@@ -291,12 +298,12 @@ export default function HardcopyRequestsModal({
                   <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-slate-100">
                     <button
                       type="button"
-                      onClick={() => handlePrintCertificate(req)}
+                      onClick={() => handlePrint(req)}
                       className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-sm flex items-center justify-center gap-1.5 transition cursor-pointer"
-                      title="Print the certificate"
+                      title="Print the maintenance record"
                     >
                       <Printer className="w-4 h-4 text-slate-500" />
-                      <span>Print certificate</span>
+                      <span>{req.status === 'CLAIMED' ? 'Print again' : 'Check and print'}</span>
                     </button>
 
                     {req.status === 'PENDING' && (
@@ -307,7 +314,7 @@ export default function HardcopyRequestsModal({
                         className="px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white font-semibold rounded-xl text-sm flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer disabled:opacity-50"
                       >
                         <Stamp className="w-4 h-4" />
-                        <span>{isUpdating ? 'Saving...' : 'Sign & mark ready'}</span>
+                        <span>{isUpdating ? 'Saving...' : 'Tell rider it is ready'}</span>
                       </button>
                     )}
 
@@ -315,7 +322,7 @@ export default function HardcopyRequestsModal({
                       <button
                         type="button"
                         disabled={isUpdating}
-                        onClick={() => handleUpdateStatus(req, 'CLAIMED')}
+                        onClick={() => handleClaim(req)}
                         className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl text-sm flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer disabled:opacity-50"
                       >
                         <CheckCircle2 className="w-4 h-4" />
@@ -333,7 +340,7 @@ export default function HardcopyRequestsModal({
         <div className="px-5 sm:px-6 py-3.5 border-t border-slate-200/80 flex items-center justify-between gap-3 text-xs text-slate-500">
           <span className="flex items-center gap-1.5 min-w-0">
             <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span className="truncate">Signed by {currentStaffName} · Santa Maria, Bulacan</span>
+            <span className="truncate">Printed as &quot;Verified by {VERIFIED_SHOP_NAME}&quot;</span>
           </span>
           <button
             type="button"
@@ -345,18 +352,26 @@ export default function HardcopyRequestsModal({
         </div>
       </div>
 
-      {/* Certified record preview (shared print template); shown once its service history has loaded */}
-      {printableRequest && printableRows && (
-        <PrintPreviewModal
-          title="Certified maintenance record"
-          description={`${printableRequest.id} · ${printableRequest.customerName} · ${printableRequest.plateNumber}`}
-          printLabel="Print record"
-          onClose={() => {
-            setPrintableRequest(null);
-            setPrintableRows(null);
+      {formRequest && (
+        <MaintenanceRecordForm
+          request={formRequest}
+          staffName={currentStaffName}
+          onClose={() => setFormRequest(null)}
+          onReady={(record) => {
+            setFormRequest(null);
+            setPrintRecord(record);
           }}
+        />
+      )}
+
+      {printRecord && (
+        <PrintPreviewModal
+          title="Maintenance record"
+          description={`${printRecord.record_no} · ${printRecord.model} · ${printRecord.plate_number}`}
+          printLabel="Print"
+          onClose={() => setPrintRecord(null)}
         >
-          <CertifiedRecordDocument request={printableRequest} rows={printableRows} certifiedBy={currentStaffName} />
+          <MaintenanceRecordDocument record={printRecord} />
         </PrintPreviewModal>
       )}
     </div>
