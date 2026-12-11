@@ -92,13 +92,22 @@ export async function saveBookingCapacity(next: BookingCapacity, actorName?: str
   return result;
 }
 
-/** How much work online bookings can fill in an open day (whole minutes, same math as the database) */
-export function dayLimits(capacity: Pick<BookingCapacity, 'mechanics' | 'workHours'>, workstations: number = getBayCount()): DayWork {
+/** The work day starts at 8:00 AM (the first arrival window) */
+const WORK_STARTS = 8 * 60;
+
+/**
+ * How much work online bookings can fill in an open day (whole minutes, same math as the database).
+ * Half day: pass its closing time (minutes after midnight); only the hours before it count.
+ */
+export function dayLimits(
+  capacity: Pick<BookingCapacity, 'mechanics' | 'workHours'>,
+  workstations: number = getBayCount(),
+  closesAt?: number
+): DayWork {
   const minutes = capacity.workHours * 60;
-  return {
-    work: Math.floor((capacity.mechanics * minutes * ONLINE_SHARE_PERCENT) / 100),
-    workstation: Math.floor((workstations * minutes * ONLINE_SHARE_PERCENT) / 100),
-  };
+  const open = closesAt === undefined ? minutes : Math.min(minutes, Math.max(0, closesAt - WORK_STARTS));
+  const limit = (people: number) => Math.floor((Math.floor((people * minutes * ONLINE_SHARE_PERCENT) / 100) * open) / minutes);
+  return { work: limit(capacity.mechanics), workstation: limit(workstations) };
 }
 
 /** Does a booking with this work still fit in a day that already has `used`? */

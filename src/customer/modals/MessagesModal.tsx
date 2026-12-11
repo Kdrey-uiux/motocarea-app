@@ -305,10 +305,10 @@ export default function MessagesModal({
         ]);
       case 'SHOP_CLOSED':
         return notice(
-          'Shop closed on your day',
+          data.closesAt ? 'Shop closes early on your day' : 'Shop closed on your day',
           'text-orange-700',
           [
-            `We are closed on ${formatDayDate(data.date)}${data.reason ? ` (${data.reason})` : ''}. Your booking for ${bike || 'your motorcycle'} is saved.`,
+            `${data.closesAt ? `We close at ${data.closesAt} on` : 'We are closed on'} ${formatDayDate(data.date)}${data.reason ? ` (${data.reason})` : ''}. Your booking for ${bike || 'your motorcycle'} is saved.`,
             data.ticketCode && `Ticket ${data.ticketCode}`,
           ],
           onRescheduleTicket && data.ticketCode ? (

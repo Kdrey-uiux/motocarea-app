@@ -120,6 +120,13 @@ describe('Booking emails', () => {
     expect(sent).toHaveLength(0);
   });
 
+  it('half day: no reminder for a booking that arrives after closing', async () => {
+    db.app_settings.push({ key: 'shop_closures', value: { days: [], early: [{ date: manila(1), closesAt: '12:00', reason: 'Holiday' }] } });
+    ticket({ dropoff_date: manila(1), notes: '[BOOKING:PENDING_DROPOFF] | Arrival Window: 10:00 AM - 12:00 PM' });
+    ticket({ dropoff_date: manila(1), notes: '[BOOKING:PENDING_DROPOFF] | Arrival Window: 01:00 PM - 03:00 PM' });
+    expect(Object.values((await call({ kind: 'reminders' })).body.results)).toEqual(['sent', 'skipped: shop closes early']);
+  });
+
   it('sends the missed email, but not for an excused miss', async () => {
     const missed = ticket({ status: 'MISSED', dropoff_date: manila(-1) });
     const excused = ticket({ status: 'MISSED', dropoff_date: manila(-1), notes: '[MISSED_EXCUSED: rider called]' });

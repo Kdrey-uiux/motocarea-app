@@ -3,28 +3,50 @@ import { createPortal } from 'react-dom';
 import { Loader2 } from '../../components/icons';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
 import { InternalTicket } from '../types/internal';
-import { CLOSURE_MAX_DAYS, CLOSURE_REASONS, CLOSURE_REASON_MAX, daysToClose, isNotHereYet, useShopClosures } from '../../utils/shopClosures';
-import { formatDayDate } from '../../utils/dates';
+import {
+  bookingEndMinute,
+  clockText,
+  CLOSURE_MAX_DAYS,
+  CLOSURE_REASONS,
+  CLOSURE_REASON_MAX,
+  daysToClose,
+  HALF_DAY_HOURS,
+  isNotHereYet,
+  needsNewDate,
+  useShopClosures,
+} from '../../utils/shopClosures';
+import { holidayOn } from '../../utils/phHolidays';
+import { formatDayDate, formatFullDayDate } from '../../utils/dates';
 
 interface CloseShopModalProps {
+  /** Closed all day (one day or a few), or open until noon or so on one day */
+  kind: 'closed' | 'half';
   /** The day picked on the calendar ("2026-12-24") */
   startDate: string;
   todayKey: string;
   tickets: InternalTicket[];
   busy: boolean;
   onClose: () => void;
-  onConfirm: (from: string, to: string, reason: string) => void;
+  /** hour: closing time of a half day (12 = 12:00 PM) */
+  onConfirm: (from: string, to: string, reason: string, hour: number) => void;
 }
 
 const INPUT =
   'w-full bg-slate-50 border border-slate-200 rounded-2xl px-3.5 py-2.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 transition';
 
-/** Owner closes one day or a few in a row: dates, reason, and the bookings that will need a new date */
-export default function CloseShopModal({ startDate, todayKey, tickets, busy, onClose, onConfirm }: CloseShopModalProps) {
+/** Owner closes a day (or a few in a row), or sets a half day: when, why, and the bookings that will need a new date */
+export default function CloseShopModal({ kind, startDate, todayKey, tickets, busy, onClose, onConfirm }: CloseShopModalProps) {
   const closures = useShopClosures();
   const [from, setFrom] = useState(startDate);
   const [to, setTo] = useState(startDate);
-  const [choice, setChoice] = useState('');
+  // A holiday is its own reason ("Christmas Day")
+  const holiday = holidayOn(startDate);
+  const [choice, setChoice] = useState<string>(holiday ?? '');
+  const isHalf = kind === 'half';
+  const [hour, setHour] = useState(() => {
+    const now = closures.early?.get(startDate);
+    return now ? Math.floor(now.closesAt / 60) : 12;
+  });
   const [other, setOther] = useState('');
   const [problem, setProblem] = useState('');
 
@@ -40,9 +62,16 @@ export default function CloseShopModal({ startDate, todayKey, tickets, busy, onC
   const affected = useMemo(
     () =>
       tickets
-        .filter((t) => t.dropoff_date && days.includes(t.dropoff_date) && !closures.has(t.dropoff_date) && isNotHereYet(t))
+        .filter(
+          (t) =>
+            t.dropoff_date &&
+            days.includes(t.dropoff_date) &&
+            !needsNewDate(t, closures) &&
+            isNotHereYet(t) &&
+            (!isHalf || (bookingEndMinute(t) ?? 0) > hour * 60)
+        )
         .sort((a, b) => (a.dropoff_date || '').localeCompare(b.dropoff_date || '')),
-    [tickets, days, closures]
+    [tickets, days, closures, isHalf, hour]
   );
 
   const submit = () => {
@@ -54,7 +83,7 @@ export default function CloseShopModal({ startDate, todayKey, tickets, busy, onC
       return setProblem(`You can close up to ${CLOSURE_MAX_DAYS} days at a time.`);
     if (!reason) return setProblem(choice === 'Other' ? 'Write a short reason.' : 'Pick a reason.');
     setProblem('');
-    onConfirm(from, to, reason);
+    onConfirm(from, to, reason, hour);
   };
 
   return createPortal(
@@ -73,11 +102,35 @@ export default function CloseShopModal({ startDate, todayKey, tickets, busy, onC
       >
         <div>
           <h3 id="close-shop-title" className="font-display text-lg font-bold tracking-tight text-slate-900">
-            Close the shop
+            {isHalf ? 'Half day' : 'Close the shop'}
           </h3>
-          <p className="mt-1 text-sm text-slate-500">Riders can't book these days. Closing one day only? Leave both dates the same.</p>
+          <p className="mt-1 text-sm text-slate-500">
+            {isHalf
+              ? `${formatFullDayDate(startDate)}. Riders can only book arrival times before closing.`
+              : "Riders can't book these days. Closing one day only? Leave both dates the same."}
+          </p>
         </div>
 
+        {isHalf ? (
+          <div className="space-y-1.5">
+            <span className="text-sm font-semibold text-slate-800 block">The shop closes at</span>
+            <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Closing time">
+              {HALF_DAY_HOURS.map((h) => (
+                <button
+                  key={h}
+                  type="button"
+                  aria-pressed={hour === h}
+                  onClick={() => setHour(h)}
+                  className={`h-9 rounded-full border text-sm font-semibold transition cursor-pointer ${
+                    hour === h ? 'border-orange-500 bg-orange-50 text-orange-700' : 'border-slate-200 bg-white text-slate-600 hover:border-orange-300'
+                  }`}
+                >
+                  {clockText(h * 60)}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1.5">
             <label htmlFor="close-from" className="text-sm font-semibold text-slate-800 block">
@@ -102,11 +155,12 @@ export default function CloseShopModal({ startDate, todayKey, tickets, busy, onC
             <input id="close-to" type="date" min={from || todayKey} value={to} onChange={(e) => setTo(e.target.value)} className={INPUT} />
           </div>
         </div>
+        )}
 
         <div className="space-y-1.5">
           <span className="text-sm font-semibold text-slate-800 block">Reason (riders will see this)</span>
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Reason">
-            {[...CLOSURE_REASONS, 'Other'].map((r) => (
+            {[...(holiday ? [holiday] : []), ...CLOSURE_REASONS.filter((r) => !holiday || r !== 'Holiday'), 'Other'].map((r) => (
               <button
                 key={r}
                 type="button"
@@ -153,7 +207,7 @@ export default function CloseShopModal({ startDate, todayKey, tickets, busy, onC
           </div>
         ) : (
           <p className="text-sm text-slate-500">
-            {days.length > 0 ? `No bookings on ${days.length === 1 ? 'this day' : `these ${days.length} days`}.` : ''}
+            {days.length > 0 ? isHalf ? 'No bookings after closing time.' : `No bookings on ${days.length === 1 ? 'this day' : `these ${days.length} days`}.` : ''}
           </p>
         )}
 
@@ -176,10 +230,10 @@ export default function CloseShopModal({ startDate, todayKey, tickets, busy, onC
             type="button"
             onClick={submit}
             disabled={busy}
-            className="h-10 px-4 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+            className={`h-10 px-4 rounded-full ${isHalf ? 'bg-orange-500 hover:bg-orange-600' : 'bg-rose-600 hover:bg-rose-700'} text-white text-sm font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 disabled:opacity-50`}
           >
             {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-            {days.length > 1 ? `Close ${days.length} days` : 'Close the shop'}
+            {isHalf ? `Close at ${clockText(hour * 60)}` : days.length > 1 ? `Close ${days.length} days` : 'Close the shop'}
           </button>
         </div>
       </div>

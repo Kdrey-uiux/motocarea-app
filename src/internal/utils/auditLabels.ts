@@ -19,6 +19,7 @@ export const ACTION_LABELS: Record<string, string> = {
   BAY_ADDED: 'Added a workstation',
   BOOKING_CAPACITY_CHANGED: 'Changed the online booking capacity',
   SHOP_CLOSED: 'Closed the shop',
+  SHOP_HALF_DAY: 'Set a half day',
   SHOP_REOPENED: 'Reopened the shop',
   BAY_REMOVED: 'Removed a workstation',
   STAFF_HIRED: 'Added a staff account',

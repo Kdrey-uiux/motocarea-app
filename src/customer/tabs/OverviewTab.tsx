@@ -37,7 +37,7 @@ import { CARD } from '../ui';
 import StatusStrip from '../../components/ui/StatusStrip';
 import { formatDayDate, formatArrivalWindow } from '../../utils/dates';
 import { riderStageName, riderStagesFor, riderStepOf } from '../../utils/serviceStages';
-import { needsNewDate, useShopClosures } from '../../utils/shopClosures';
+import { closedDayText, needsNewDate, useShopClosures } from '../../utils/shopClosures';
 import { isQuickJobTicket, riderWorkstationText } from '../../utils/workshopBays';
 
 /** A missed drop-off stays on the dashboard this many days */
@@ -83,8 +83,7 @@ export default function OverviewTab({
   // Bookings on a day the owner closed the shop need a new date
   const closures = useShopClosures();
   const closedBookings = activeTickets.filter((t) => needsNewDate(t, closures));
-  const closedText = (t: ServiceTicket) =>
-    `The shop is closed on ${formatDayDate(t.dropoff_date)} (${closures.get(t.dropoff_date || '')}).`;
+  const closedText = (t: ServiceTicket) => closedDayText(t.dropoff_date, closures);
   // Support switching between multiple active booked motorcycles
   const [selectedTicketId, setSelectedTicketId] = useState<string>(
     activeTickets.length > 0 ? activeTickets[0].id : ''

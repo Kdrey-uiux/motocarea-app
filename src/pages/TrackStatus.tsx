@@ -13,7 +13,7 @@ import MotoCareLogo from '../components/brand/MotoCareLogo';
 import { BTN_PRIMARY } from '../components/ui/buttonStyles';
 import { normalizeTicketCode } from '../utils/ticketCode';
 import { formatDayDate } from '../utils/dates';
-import { useShopClosures } from '../utils/shopClosures';
+import { closedDayText, useShopClosures } from '../utils/shopClosures';
 import { riderStagesFor, riderStepOf } from '../utils/serviceStages';
 import { isQuickJobTicket, riderWorkstationText } from '../utils/workshopBays';
 
@@ -323,6 +323,8 @@ export default function TrackStatus() {
     ? 'This booking was cancelled.'
     : isMissed
     ? 'The drop-off time passed without a check-in.'
+    : isWaitingForIntake && closures.early?.has(ticket?.dropoff_date || '')
+    ? `${closedDayText(ticket?.dropoff_date, closures)} Bring the motorcycle before then, or sign in to pick a new date.`
     : isWaitingForIntake && closedReason
     ? `The shop is closed on ${formatDayDate(ticket?.dropoff_date)} (${closedReason}). If the motorcycle is not at the shop yet, sign in to pick a new date.`
     : isWaitingForIntake

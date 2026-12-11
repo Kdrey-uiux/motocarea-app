@@ -6,8 +6,8 @@ export const INTERNAL_TAB_INFO: Record<InternalTab, { title: string; subtitle: s
   bays: { title: 'Queue', subtitle: 'Every booking and motorcycle in one place: to do, in the shop, ready for pickup, and upcoming.' },
   calendar: {
     title: 'Calendar',
-    subtitle: 'Bookings per day. Tap a day to see its bookings, or to close the shop that day.',
-    staffSubtitle: 'Bookings per day and the days the shop is closed. Only the owner can close a day.',
+    subtitle: 'Bookings per day. Tap a day to see its bookings, or to set it as open, half day or closed.',
+    staffSubtitle: 'Bookings per day and the days the shop is closed. Only the owner can change a day.',
   },
   messages: { title: 'Customer Messages', subtitle: 'Chat with customers about their bookings and repairs.' },
   reviews: { title: 'Customer Reviews', subtitle: 'Choose which reviews show on the website, and reply as MotoCare.' },

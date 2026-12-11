@@ -7,7 +7,18 @@ import { toast } from '../utils/toast';
 import { useNow } from '../hooks/useNow';
 import { broadcastTicketSync } from '../../lib/realtimeSync';
 import { isSundayDate } from '../../utils/workshopCapacity';
-import { closeShopDays, daysToClose, isNotHereYet, needsNewDate, reopenShopDay, useShopClosures } from '../../utils/shopClosures';
+import {
+  bookingEndMinute,
+  clockText,
+  closeShopDays,
+  closeShopEarly,
+  daysToClose,
+  isNotHereYet,
+  needsNewDate,
+  reopenShopDay,
+  useShopClosures,
+} from '../../utils/shopClosures';
+import { comingHolidays, holidayOn } from '../../utils/phHolidays';
 import { parseTicketNotes } from '../../utils/ticketNotesParser';
 import { formatArrivalWindow, formatDayDate, formatFullDayDate, localDateString } from '../../utils/dates';
 import { ChevronLeft, ChevronRight, Inbox } from '../../components/icons';
@@ -31,8 +42,9 @@ const NOT_SHOWN = ['CANCELLED', 'CANCELLED_BY_ADMIN', 'MISSED', 'NO_SHOW'];
 const bookingsText = (n: number) => `${n} ${n === 1 ? 'booking' : 'bookings'}`;
 
 /**
- * Shop Calendar: online bookings per day, and the days the shop is closed. The owner closes
- * or reopens a day here (holiday, emergency, bad weather...); staff can only look.
+ * Shop Calendar: online bookings per day, the holidays, and the days the shop is closed. The
+ * owner sets a day as Open, Half day or Closed; staff can only look. A holiday stays open until
+ * the owner picks otherwise (the shop is open on many of them).
  * Bookings on a closed day are not cancelled: they wait for a new date in Queue › Needs action.
  */
 export default function InternalCalendarTab({ tickets, currentRole, currentUserName, onOpenNeedsNewDate }: InternalCalendarTabProps) {
@@ -41,7 +53,7 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
   const todayKey = localDateString(new Date(useNow()));
   const [selected, setSelected] = useState(todayKey);
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
-  const [isClosing, setIsClosing] = useState(false);
+  const [isClosing, setIsClosing] = useState<'closed' | 'half' | null>(null);
   const [isReopening, setIsReopening] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -79,29 +91,69 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
 
   const monthBookings = cells.reduce((sum, d) => sum + (d ? bookingsByDay.get(d)?.length ?? 0 : 0), 0);
   const monthClosed = cells.filter((d) => d && closures.has(d)).length;
+  const monthHalf = cells.filter((d) => d && closures.early?.has(d)).length;
 
   const upcomingClosed = useMemo(
-    () => [...closures].filter(([date]) => date >= todayKey).sort(([a], [b]) => a.localeCompare(b)),
+    () =>
+      [
+        ...[...closures].map(([date, reason]) => ({ date, text: reason })),
+        ...[...(closures.early ?? [])].map(([date, e]) => ({ date, text: `Until ${clockText(e.closesAt)} · ${e.reason}` })),
+      ]
+        .filter((d) => d.date >= todayKey)
+        .sort((a, b) => a.date.localeCompare(b.date)),
     [closures, todayKey]
   );
+  const holidays = useMemo(() => comingHolidays(todayKey, 5), [todayKey]);
+
+  const goToDay = (date: string) => {
+    const [y, m] = date.split('-').map(Number);
+    setMonth(new Date(y, m - 1, 1));
+    pickDay(date);
+  };
 
   const dayBookings = bookingsByDay.get(selected) ?? [];
   const dayReason = closures.get(selected);
+  const dayEarly = closures.early?.get(selected);
+  const dayHoliday = holidayOn(selected);
   const isSunday = isSundayDate(selected);
   const isPast = selected < todayKey;
   const waiting = dayBookings.filter((t) => needsNewDate(t, closures)).length;
 
-  const handleClose = async (from: string, to: string, reason: string) => {
+  const handleClose = async (from: string, to: string, reason: string, hour: number) => {
     setBusy(true);
+    const isHalf = isClosing === 'half';
     const days = daysToClose(from, to);
-    const moved = tickets.filter((t) => days.includes(t.dropoff_date || '') && !closures.has(t.dropoff_date || '') && isNotHereYet(t)).length;
-    const result = await closeShopDays(from, to, reason);
+    const moved = tickets.filter(
+      (t) =>
+        days.includes(t.dropoff_date || '') &&
+        !needsNewDate(t, closures) &&
+        isNotHereYet(t) &&
+        (!isHalf || (bookingEndMinute(t) ?? 0) > hour * 60)
+    ).length;
+    const result = isHalf ? await closeShopEarly(from, hour, reason) : await closeShopDays(from, to, reason);
     setBusy(false);
     if (!result.success) {
       toast.error(result.error || 'Could not close the shop.');
       return;
     }
-    setIsClosing(false);
+    setIsClosing(null);
+    const before = dayReason ? 'Closed' : dayEarly ? `Half day, until ${clockText(dayEarly.closesAt)}` : 'Open';
+    if (isHalf) {
+      const until = clockText(hour * 60);
+      toast.success(
+        `${formatDayDate(from)}: open until ${until}.${moved > 0 ? ` ${bookingsText(moved)} moved to Queue, Needs action for a new date.` : ''}`
+      );
+      broadcastTicketSync({ action: 'SHOP_CLOSED' });
+      await recordAuditLog({
+        ticketCode: 'SYSTEM',
+        action: 'SHOP_HALF_DAY',
+        actor: currentUserName,
+        details: `${formatDayDate(from)}: closes at ${until}. Reason: ${reason}.${moved > 0 ? ` ${bookingsText(moved)} need a new date.` : ''}`,
+        previousValue: before,
+        newValue: `Half day, until ${until}`,
+      });
+      return;
+    }
     const when = days.length > 1 ? `${formatDayDate(days[0])} to ${formatDayDate(days[days.length - 1])}` : formatDayDate(days[0]);
     toast.success(
       `Shop closed: ${when}.${moved > 0 ? ` ${bookingsText(moved)} moved to Queue, Needs action for a new date.` : ''}`
@@ -112,7 +164,7 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
       action: 'SHOP_CLOSED',
       actor: currentUserName,
       details: `Closed ${when}. Reason: ${reason}.${moved > 0 ? ` ${bookingsText(moved)} need a new date.` : ''}`,
-      previousValue: 'Open',
+      previousValue: before,
       newValue: 'Closed',
     });
   };
@@ -132,8 +184,8 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
       ticketCode: 'SYSTEM',
       action: 'SHOP_REOPENED',
       actor: currentUserName,
-      details: `Reopened ${formatDayDate(selected)} (was closed: ${dayReason}).`,
-      previousValue: 'Closed',
+      details: `Reopened ${formatDayDate(selected)} (was ${dayReason ? `closed: ${dayReason}` : `a half day: ${dayEarly?.reason}`}).`,
+      previousValue: dayReason ? 'Closed' : 'Half day',
       newValue: 'Open',
     });
   };
@@ -150,6 +202,7 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
             <p className="text-sm text-slate-500">
               {bookingsText(monthBookings)}
               {monthClosed > 0 && ` · ${monthClosed} ${monthClosed === 1 ? 'day' : 'days'} closed`}
+              {monthHalf > 0 && ` · ${monthHalf} half ${monthHalf === 1 ? 'day' : 'days'}`}
             </p>
           </div>
           <div className="flex items-center gap-1.5">
@@ -183,6 +236,8 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
           {cells.map((dateKey, i) => {
             if (!dateKey) return <div key={`empty-${i}`} aria-hidden="true" />;
             const reason = closures.get(dateKey);
+            const early = closures.early?.get(dateKey);
+            const holiday = holidayOn(dateKey);
             const sunday = isSundayDate(dateKey);
             const count = bookingsByDay.get(dateKey)?.length ?? 0;
             const isSelected = dateKey === selected;
@@ -191,7 +246,8 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
             const label = [
               formatFullDayDate(dateKey),
               isToday && 'today',
-              reason ? `closed, ${reason}` : sunday && 'closed',
+              reason ? `closed, ${reason}` : sunday ? 'closed' : early && `open until ${clockText(early.closesAt)}, ${early.reason}`,
+              holiday && holiday !== reason && holiday !== early?.reason && holiday,
               count > 0 && bookingsText(count),
             ]
               .filter(Boolean)
@@ -202,14 +258,16 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
                 type="button"
                 aria-label={label}
                 aria-pressed={isSelected}
-                title={reason ? `Closed: ${reason}` : undefined}
+                title={reason ? `Closed: ${reason}` : early ? `Open until ${clockText(early.closesAt)}: ${early.reason}` : holiday}
                 onClick={() => pickDay(dateKey)}
                 className={`min-h-[4rem] sm:min-h-[5.5rem] min-w-0 rounded-2xl border-2 p-1 sm:p-2.5 flex flex-col items-center sm:items-start gap-0.5 text-left transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 ${
                   // Highlights are borders only: orange = today, dark = the picked day
-                  isToday ? 'border-orange-500' : isSelected ? 'border-slate-400' : reason ? 'border-rose-100' : sunday ? 'border-transparent' : 'border-slate-100'
+                  isToday ? 'border-orange-500' : isSelected ? 'border-slate-400' : reason ? 'border-rose-100' : early ? 'border-amber-100' : sunday ? 'border-transparent' : 'border-slate-100'
                 } ${
                   reason
                     ? 'bg-rose-50 hover:bg-rose-100'
+                    : early
+                    ? 'bg-amber-50 hover:bg-amber-100'
                     : sunday
                     ? 'bg-slate-50 hover:bg-slate-100'
                     : 'bg-white hover:bg-slate-50'
@@ -227,8 +285,24 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
                     <span className="text-[10px] sm:hidden font-semibold text-rose-700 leading-tight">Closed</span>
                     <span className="hidden sm:line-clamp-2 w-full text-xs font-semibold text-rose-700 leading-tight break-words">{reason}</span>
                   </>
+                ) : early ? (
+                  <span className="text-[10px] sm:text-xs font-semibold text-amber-800 leading-tight">
+                    <span className="hidden sm:inline">Until </span>
+                    {clockText(early.closesAt).replace(':00', '')}
+                  </span>
                 ) : (
                   sunday && <span className="text-[10px] sm:text-xs text-slate-400 leading-tight">Closed</span>
+                )}
+                {/* The holiday's name; the shop can still be open */}
+                {holiday && !reason && (
+                  <>
+                    <span className={`text-[10px] sm:hidden leading-tight ${isPastDay ? 'text-slate-400' : 'text-sky-700'}`}>Holiday</span>
+                    <span
+                      className={`hidden sm:line-clamp-2 w-full text-xs leading-tight break-words ${isPastDay ? 'text-slate-400' : 'text-sky-700'}`}
+                    >
+                      {holiday}
+                    </span>
+                  </>
                 )}
                 {count > 0 && (
                   <span
@@ -251,6 +325,12 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
           <li className="flex items-center gap-1.5">
             <span className="w-3.5 h-3.5 rounded bg-rose-100 border border-rose-200" /> Closed by the owner
           </li>
+          <li className="flex items-center gap-1.5">
+            <span className="w-3.5 h-3.5 rounded bg-amber-100 border border-amber-200" /> Half day
+          </li>
+          <li className="flex items-center gap-1.5">
+            <span className="font-semibold text-sky-700">Holiday</span> Open unless the owner closes it
+          </li>
         </ul>
       </section>
 
@@ -262,31 +342,43 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
               <h2 className="font-display text-lg font-bold tracking-tight text-slate-900">{formatFullDayDate(selected)}</h2>
               <span
                 className={`mt-1.5 inline-block max-w-full px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                  dayReason ? 'bg-rose-100 text-rose-700' : isSunday ? 'bg-slate-100 text-slate-600' : 'bg-emerald-50 text-emerald-700'
+                  dayReason ? 'bg-rose-100 text-rose-700' : dayEarly ? 'bg-amber-100 text-amber-800' : isSunday ? 'bg-slate-100 text-slate-600' : 'bg-emerald-50 text-emerald-700'
                 }`}
               >
-                {dayReason ? `Closed: ${dayReason}` : isSunday ? 'Closed on Sundays' : isPast ? 'Past' : 'Open'}
+                {dayReason
+                  ? `Closed: ${dayReason}`
+                  : dayEarly
+                  ? `Open until ${clockText(dayEarly.closesAt)}: ${dayEarly.reason}`
+                  : isSunday ? 'Closed on Sundays' : isPast ? 'Past' : 'Open'}
               </span>
               {dayBookings.length > 0 && <span className="ml-2 text-sm text-slate-500">{bookingsText(dayBookings.length)}</span>}
+              {dayHoliday && (
+                <p className="mt-2 text-sm text-slate-600">
+                  <span className="font-semibold text-sky-700">Holiday: {dayHoliday}.</span>
+                  {!isPast && !isSunday && !dayReason && !dayEarly && ' The shop is open unless the owner changes it.'}
+                </p>
+              )}
             </div>
             {isOwner && !isPast && !isSunday && (
-              dayReason ? (
-                <button
-                  type="button"
-                  onClick={() => setIsReopening(true)}
-                  className="w-full h-10 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold transition cursor-pointer"
-                >
-                  Reopen
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setIsClosing(true)}
-                  className="w-full h-10 rounded-full border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 text-sm font-semibold transition cursor-pointer"
-                >
-                  Close this day
-                </button>
-              )
+              <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-slate-100" role="group" aria-label="The shop on this day">
+                {[
+                  { label: 'Open', on: !dayReason && !dayEarly, look: 'text-emerald-700', pick: () => (dayReason || dayEarly) && setIsReopening(true) },
+                  { label: 'Half day', on: Boolean(dayEarly), look: 'text-amber-800', pick: () => setIsClosing('half') },
+                  { label: 'Closed', on: Boolean(dayReason), look: 'text-rose-700', pick: () => !dayReason && setIsClosing('closed') },
+                ].map((o) => (
+                  <button
+                    key={o.label}
+                    type="button"
+                    aria-pressed={o.on}
+                    onClick={o.pick}
+                    className={`h-9 rounded-full text-sm font-semibold transition cursor-pointer ${
+                      o.on ? `bg-white shadow-sm ${o.look}` : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
             )}
             {waiting > 0 && (
               <button
@@ -323,24 +415,57 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
           )}
         </section>
 
-        {/* What is already closed from today on */}
-        {upcomingClosed.length > 0 && (
-          <section className={CARD}>
-            <h2 className="px-5 py-4 border-b border-slate-100 font-display text-lg font-bold tracking-tight text-slate-900">Closed days</h2>
-            <ul className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
-              {upcomingClosed.map(([date, reason]) => (
+        {/* The next holidays, and what the owner decided for each */}
+        <section className={CARD}>
+          <div className="px-5 py-4 border-b border-slate-100">
+            <h2 className="font-display text-lg font-bold tracking-tight text-slate-900">Coming holidays</h2>
+            <p className="text-sm text-slate-500">
+              {isOwner ? 'Open unless you pick Half day or Closed.' : 'Open unless the owner closes them.'}
+            </p>
+          </div>
+          <ul className="divide-y divide-slate-100">
+            {holidays.map(({ date, name }) => {
+              const early = closures.early?.get(date);
+              const isClosed = closures.has(date);
+              return (
                 <li key={date}>
                   <button
                     type="button"
-                    onClick={() => {
-                      const [y, m] = date.split('-').map(Number);
-                      setMonth(new Date(y, m - 1, 1));
-                      pickDay(date);
-                    }}
+                    onClick={() => goToDay(date)}
+                    className="w-full px-5 py-3 flex items-center justify-between gap-3 text-left text-sm hover:bg-slate-50 transition cursor-pointer"
+                  >
+                    <span className="min-w-0">
+                      <span className="block font-semibold text-slate-900 break-words">{name}</span>
+                      <span className="block text-xs text-slate-500">{formatFullDayDate(date)}</span>
+                    </span>
+                    <span
+                      className={`shrink-0 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                        isClosed ? 'bg-rose-100 text-rose-700' : early ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'
+                      }`}
+                    >
+                      {isClosed ? 'Closed' : early ? `Until ${clockText(early.closesAt)}` : 'Open'}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        {/* What is already closed from today on */}
+        {upcomingClosed.length > 0 && (
+          <section className={CARD}>
+            <h2 className="px-5 py-4 border-b border-slate-100 font-display text-lg font-bold tracking-tight text-slate-900">Closed and half days</h2>
+            <ul className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
+              {upcomingClosed.map(({ date, text }) => (
+                <li key={date}>
+                  <button
+                    type="button"
+                    onClick={() => goToDay(date)}
                     className="w-full px-5 py-3 flex items-center justify-between gap-3 text-left text-sm hover:bg-slate-50 transition cursor-pointer"
                   >
                     <span className="font-semibold text-slate-900 whitespace-nowrap">{formatDayDate(date)}</span>
-                    <span className="text-slate-500 truncate">{reason}</span>
+                    <span className="text-slate-500 truncate">{text}</span>
                   </button>
                 </li>
               ))}
@@ -351,23 +476,24 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
 
       {isClosing && (
         <CloseShopModal
+          kind={isClosing}
           startDate={selected}
           todayKey={todayKey}
           tickets={tickets}
           busy={busy}
-          onClose={() => setIsClosing(false)}
+          onClose={() => setIsClosing(null)}
           onConfirm={handleClose}
         />
       )}
-      {isReopening && dayReason && (
+      {isReopening && (dayReason || dayEarly) && (
         <ConfirmDialog
-          title={`Reopen ${formatDayDate(selected)}?`}
+          title={`Open ${formatDayDate(selected)}?`}
           message={
             waiting > 0
-              ? `Riders can book this day again. ${bookingsText(waiting)} without a new date will stay on this day, and those riders get a chat message.`
-              : 'Riders can book this day again.'
+              ? `Riders can book the whole day again. ${bookingsText(waiting)} without a new date will stay on this day, and those riders get a chat message.`
+              : 'Riders can book the whole day again.'
           }
-          confirmLabel="Reopen"
+          confirmLabel="Open the shop"
           busy={busy}
           onConfirm={handleReopen}
           onClose={() => setIsReopening(false)}

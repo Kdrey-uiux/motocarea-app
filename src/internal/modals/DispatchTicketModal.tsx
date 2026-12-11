@@ -58,7 +58,10 @@ const STAGES = SERVICE_STAGES.filter((s) => s.step >= 2).map((s) => ({
 function readyByOptions(now: Date): { label: string; value: string }[] {
   const options: { label: string; value: string }[] = [];
   const addDay = (day: Date, dayLabel: string) => {
+    // Half day: not after closing time
+    const closesAt = getShopClosures().early?.get(localDateString(day))?.closesAt ?? Infinity;
     for (const hour of [12, 16]) {
+      if (hour * 60 > closesAt) continue;
       const at = new Date(day);
       at.setHours(hour, 0, 0, 0);
       if (at <= now) continue;

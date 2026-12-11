@@ -136,12 +136,14 @@ export function WorkshopDashboard({
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }, []);
-  const isClosedToday = isShopClosedOn(todayDateStr, useShopClosures());
+  const closures = useShopClosures();
+  const isClosedToday = isShopClosedOn(todayDateStr, closures);
+  const closesAtToday = closures.early?.get(todayDateStr)?.closesAt;
   const todayWorkPct = useMemo(() => {
-    const limit = dayLimits(bookingCapacity, bayCount).work;
+    const limit = dayLimits(bookingCapacity, bayCount, closesAtToday).work;
     const booked = bookedWorkOn(tickets, todayDateStr, getSharedServiceCatalog()).work;
     return limit > 0 ? Math.round((booked / limit) * 100) : 0;
-  }, [tickets, todayDateStr, bookingCapacity, bayCount]);
+  }, [tickets, todayDateStr, bookingCapacity, bayCount, closesAtToday]);
 
   // Dynamic Workshop Bay Maintenance Sync
   const [maintenanceBays, setMaintenanceBays] = useState<Record<string, boolean>>(() => {

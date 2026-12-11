@@ -21,7 +21,7 @@ import { normalizeBayNumber } from '../utils/bays';
 import { bayDisplay, isQuickJobTicket, QUICK_JOB_BAY, useBayCount } from '../../utils/workshopBays';
 import { placeOnFloor, FloorPlacement } from '../utils/floorPlacement';
 import { parseOpenHours } from '../../utils/shopHours';
-import { needsNewDate, useShopClosures } from '../../utils/shopClosures';
+import { clockText, isWindowOpenOn, needsNewDate, useShopClosures } from '../../utils/shopClosures';
 import { formatDayDate } from '../../utils/dates';
 import { useShopInfo } from '../../utils/shopInfo';
 import { readSharedSetting, SHARED_SETTINGS } from '../../lib/sharedSettings';
@@ -574,6 +574,11 @@ export function InternalQueueTab({
       toast.error(`The shop is closed on ${formatDayDate(rescheduleDate)} (${closedReason}). Please pick another date.`);
       return;
     }
+    const early = closures.early?.get(rescheduleDate);
+    if (early && !isWindowOpenOn(rescheduleDate, rescheduleSlot, closures)) {
+      toast.error(`The shop closes at ${clockText(early.closesAt)} on ${formatDayDate(rescheduleDate)} (${early.reason}). Please pick an earlier time.`);
+      return;
+    }
     if (isArrivalWindowOver(rescheduleDate, rescheduleSlot)) {
       toast.error('That time slot has already ended today. Please pick a later slot or date.');
       return;
@@ -581,7 +586,7 @@ export function InternalQueueTab({
     // Same day check as online bookings: the day's work time (migration 39)
     const catalog = getSharedServiceCatalog();
     const bookedThatDay = bookedWorkOn(tickets, rescheduleDate, catalog, rescheduleTarget.id);
-    if (!fitsInDay(bookedThatDay, ticketWork(rescheduleTarget.service_type, catalog), dayLimits(bookingCapacity, bayCount))) {
+    if (!fitsInDay(bookedThatDay, ticketWork(rescheduleTarget.service_type, catalog), dayLimits(bookingCapacity, bayCount, early?.closesAt))) {
       toast.error(`${rescheduleDate} is full. Please pick another date.`);
       return;
     }
@@ -790,7 +795,11 @@ export function InternalQueueTab({
             {/* What staff should do with this ticket, in a few words */}
             <p className={`text-xs font-semibold ${isNewDate ? 'text-rose-600' : isPending ? 'text-orange-600' : isMissed ? 'text-rose-600' : appt?.isToday ? 'text-emerald-600' : 'text-slate-500'}`}>
               {isNewDate
-                ? `Needs new date: shop closed on ${formatDayDate(ticket.dropoff_date)} (${closures.get(ticket.dropoff_date || '')})`
+                ? `Needs new date: ${
+                    closures.has(ticket.dropoff_date || '') ? 'shop closed' : `shop closes at ${clockText(closures.early?.get(ticket.dropoff_date || '')?.closesAt ?? 0)}`
+                  } on ${formatDayDate(ticket.dropoff_date)} (${
+                    closures.get(ticket.dropoff_date || '') ?? closures.early?.get(ticket.dropoff_date || '')?.reason
+                  })`
                 : isPending
                 ? 'New request: accept, or decline with a reason'
                 : isMissed
@@ -1197,20 +1206,24 @@ export function InternalQueueTab({
               <span className="text-sm font-semibold text-slate-800 block">Arrival time</span>
               <div className="space-y-1.5" role="group" aria-label="Arrival time">
                 {TIME_SLOTS.map((slot) => {
-                  const selected = rescheduleSlot === slot.id;
+                  // Half day: not after closing time
+                  const isOpen = isWindowOpenOn(rescheduleDate, slot.id, closures);
+                  const selected = isOpen && rescheduleSlot === slot.id;
                   return (
                     <button
                       key={slot.id}
                       type="button"
+                      disabled={!isOpen}
                       aria-pressed={selected}
                       onClick={() => setRescheduleSlot(slot.id)}
-                      className={`w-full px-3.5 py-2.5 rounded-2xl border text-sm text-left flex items-center justify-between gap-2 transition cursor-pointer ${
+                      className={`w-full disabled:opacity-50 disabled:cursor-not-allowed px-3.5 py-2.5 rounded-2xl border text-sm text-left flex items-center justify-between gap-2 transition cursor-pointer ${
                         selected
                           ? 'border-orange-500 bg-orange-50 font-semibold text-orange-700'
                           : 'border-slate-200 bg-white font-medium text-slate-700 hover:border-slate-300'
                       }`}
                     >
                       {slot.id}
+                      {!isOpen && <span className="text-xs">Shop closes early</span>}
                       {selected && <Check className="w-4 h-4 shrink-0" />}
                     </button>
                   );

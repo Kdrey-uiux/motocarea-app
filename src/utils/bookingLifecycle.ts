@@ -265,7 +265,7 @@ export async function checkAndSendBookingReminders(userId: string): Promise<void
     if (getShopClosures().has(todayStr)) return;
     const { data: todayBookings } = await db()
       .from('service_tickets')
-      .select('id, ticket_code, user_id, dropoff_date, notes, stage, status, service_type, motorcycles(model, plate_number)')
+      .select('id, ticket_code, user_id, dropoff_date, notes, stage, status, service_type, dropoff_window, motorcycles(model, plate_number)')
       .eq('user_id', userId)
       .eq('dropoff_date', todayStr)
       .eq('stage', 1)
@@ -274,6 +274,8 @@ export async function checkAndSendBookingReminders(userId: string): Promise<void
     if (!todayBookings || todayBookings.length === 0) return;
 
     for (const b of todayBookings) {
+      // Half day: their arrival time is after closing
+      if (needsNewDate(b)) continue;
       const slot = parseTimeSlotFromNotes(b.notes);
       const slotLabel = slot ? `${slot.label} (${slot.id})` : 'scheduled arrival window';
       const bikeRec = Array.isArray(b.motorcycles) ? b.motorcycles[0] : b.motorcycles;

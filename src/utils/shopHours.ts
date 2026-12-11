@@ -10,7 +10,11 @@ export interface OpenHours {
   /** Minutes after midnight when the shop closes (8:00 PM = 1200) */
   closeMinute: number;
   /** Days the owner closed ("2026-12-24"), see shopClosures.ts */
-  closedDays?: { has(dateKey: string): boolean };
+  closedDays?: {
+    has(dateKey: string): boolean;
+    /** Half days: the shop closes early */
+    early?: ReadonlyMap<string, { closesAt: number }>;
+  };
 }
 
 export const DEFAULT_OPEN_HOURS: OpenHours = { openMinute: 8 * 60, closeMinute: 20 * 60 };
@@ -54,10 +58,18 @@ function phWeekday(dayStartMs: number): number {
   return new Date(dayStartMs + PH_OFFSET_MS).getUTCDay();
 }
 
+const phDateKey = (dayStartMs: number) => new Date(dayStartMs + PH_OFFSET_MS).toISOString().slice(0, 10);
+
 /** Sunday, or a day the owner closed */
 function isClosedDay(dayStartMs: number, hours: OpenHours): boolean {
   if (phWeekday(dayStartMs) === SUNDAY) return true;
-  return hours.closedDays?.has(new Date(dayStartMs + PH_OFFSET_MS).toISOString().slice(0, 10)) ?? false;
+  return hours.closedDays?.has(phDateKey(dayStartMs)) ?? false;
+}
+
+/** Closing time that day (earlier on a half day, never before opening) */
+function closeMinuteOn(dayStartMs: number, hours: OpenHours): number {
+  const early = hours.closedDays?.early?.get(phDateKey(dayStartMs))?.closesAt ?? hours.closeMinute;
+  return Math.max(hours.openMinute, Math.min(hours.closeMinute, early));
 }
 
 /** Is the shop open at this moment? */
@@ -65,7 +77,7 @@ export function isShopOpenAt(ms: number, hours: OpenHours = DEFAULT_OPEN_HOURS):
   const day = phDayStart(ms);
   if (isClosedDay(day, hours)) return false;
   const minute = (ms - day) / 60000;
-  return minute >= hours.openMinute && minute < hours.closeMinute;
+  return minute >= hours.openMinute && minute < closeMinuteOn(day, hours);
 }
 
 /** Minutes between two moments that fall inside open hours (nights, Sundays and closed days are skipped) */
@@ -75,7 +87,7 @@ export function openMinutesBetween(startMs: number, endMs: number, hours: OpenHo
   for (let day = phDayStart(startMs); day < endMs; day += DAY_MS) {
     if (isClosedDay(day, hours)) continue;
     const open = day + hours.openMinute * 60000;
-    const close = day + hours.closeMinute * 60000;
+    const close = day + closeMinuteOn(day, hours) * 60000;
     const from = Math.max(open, startMs);
     const to = Math.min(close, endMs);
     if (to > from) total += to - from;
@@ -94,7 +106,7 @@ export function addOpenMinutes(startMs: number, minutes: number, hours: OpenHour
   for (let guard = 0; guard < 400; guard++) {
     const day = phDayStart(cursor);
     const open = day + hours.openMinute * 60000;
-    const close = day + hours.closeMinute * 60000;
+    const close = day + closeMinuteOn(day, hours) * 60000;
     if (isClosedDay(day, hours) || cursor >= close) {
       cursor = day + DAY_MS + hours.openMinute * 60000;
       continue;

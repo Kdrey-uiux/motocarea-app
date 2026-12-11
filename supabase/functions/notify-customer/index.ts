@@ -183,11 +183,25 @@ async function loadShopInfo(): Promise<ShopInfo> {
   };
 }
 
-/** Did the owner close this day in the Calendar? (app_settings 'shop_closures', migration 43) */
-async function isShopClosedOn(dateKey: string): Promise<boolean> {
+/**
+ * Did the owner close this day in the Calendar? (app_settings 'shop_closures', migration 43)
+ * A half day (migration 44) gives its closing time, like "12:00".
+ */
+async function shopClosureOn(dateKey: string): Promise<{ closed: boolean; closesAt: string | null }> {
   const { data } = await supabase.from('app_settings').select('value').eq('key', 'shop_closures').maybeSingle();
-  const days = (data?.value as { days?: unknown } | null | undefined)?.days;
-  return Array.isArray(days) && days.some((d) => (d as { date?: unknown } | null)?.date === dateKey);
+  const value = data?.value as { days?: unknown; early?: unknown } | null | undefined;
+  const find = (list: unknown) =>
+    Array.isArray(list)
+      ? (list as ({ date?: unknown; closesAt?: unknown } | null)[]).find((d) => d?.date === dateKey)
+      : undefined;
+  const closesAt = find(value?.early)?.closesAt;
+  return { closed: Boolean(find(value?.days)), closesAt: typeof closesAt === 'string' ? closesAt : null };
+}
+
+/** End of the arrival window as "14:00", or null when there is none */
+function windowEnd(notes: string | null): string | null {
+  const m = arrivalWindow(notes)?.match(/(\d{1,2}):(\d{2}) ([AP])M$/);
+  return m ? `${String((Number(m[1]) % 12) + (m[3] === 'P' ? 12 : 0)).padStart(2, '0')}:${m[2]}` : null;
 }
 
 /** The rider's sign-in email (verified by Supabase Auth); the profile copy is only a fallback */
@@ -456,9 +470,15 @@ Deno.serve(async (req) => {
 
       const results: Record<string, string> = {};
       // Closed that day (Calendar, migration 43): nobody should come in
-      if (await isShopClosedOn(dateKey)) return json({ date: dateKey, results, skipped: 'shop is closed' });
+      const { closed, closesAt } = await shopClosureOn(dateKey);
+      if (closed) return json({ date: dateKey, results, skipped: 'shop is closed' });
       const shop = await loadShopInfo();
       for (const t of (tickets || []) as unknown as TicketRow[]) {
+        // Half day, and this booking arrives after closing: the rider was asked to pick a new date
+        if (closesAt && (windowEnd(t.notes) ?? '') > closesAt) {
+          results[t.ticket_code] = 'skipped: shop closes early';
+          continue;
+        }
         try {
           results[t.ticket_code] = await notify(today ? 'reminder_today' : 'reminder', t, shop);
         } catch (err) {

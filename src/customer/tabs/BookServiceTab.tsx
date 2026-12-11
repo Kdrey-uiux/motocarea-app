@@ -25,7 +25,7 @@ import { BTN_PRIMARY, BTN_SECONDARY, BTN_SECONDARY_SM, SECONDARY_LOOK } from '..
 import BookingRulesModal from '../modals/BookingRulesModal';
 import { reportGuide, onBookStepRequest } from '../../lib/guideSignals';
 import { TabType } from '../../types/dashboard';
-import { isShopClosedOn, useShopClosures } from '../../utils/shopClosures';
+import { clockText, closedDayText, isShopClosedOn, isWindowOpenOn, useShopClosures } from '../../utils/shopClosures';
 import { dayStatus, isSundayDate, DayWork } from '../../utils/workshopCapacity';
 import { getBayCount } from '../../utils/workshopBays';
 import { rescheduleServiceTicket, isArrivalWindowOver, TIME_SLOTS, formatSlotTime } from '../../utils/bookingLifecycle';
@@ -312,6 +312,8 @@ export default function BookServiceTab({
   // Before migration 39 runs: the old count per day (1 booking per workstation).
   const [bookingLoad, setBookingLoad] = useState<{
     limits: DayWork;
+    /** Half days take less work (migration 44) */
+    early?: Record<string, DayWork>;
     days: Record<string, DayWork>;
     byCount: boolean;
     /** Most bookings are accepted right away (migration 40) */
@@ -329,10 +331,17 @@ export default function BookServiceTab({
             workstation_limit: number;
             auto_accept?: boolean;
             days?: { date: string; work: number; workstation: number }[];
+            early?: { date: string; work_limit: number; workstation_limit: number }[];
           };
           if (isMounted) {
             setBookingLoad({
               limits: { work: Number(row.work_limit) || 0, workstation: Number(row.workstation_limit) || 0 },
+              early: Object.fromEntries(
+                (row.early ?? []).map((d) => [
+                  d.date,
+                  { work: Number(d.work_limit) || 0, workstation: Number(d.workstation_limit) || 0 },
+                ])
+              ),
               days: Object.fromEntries(
                 (row.days ?? []).map((d) => [d.date, { work: Number(d.work) || 0, workstation: Number(d.workstation) || 0 }])
               ),
@@ -464,11 +473,14 @@ export default function BookServiceTab({
     const own =
       activeReschedule && activeReschedule.dropoff_date === dateKey && activeReschedule.status !== 'MISSED' ? add : { work: 0, workstation: 0 };
     const used = { work: Math.max(0, booked.work - own.work), workstation: Math.max(0, booked.workstation - own.workstation) };
-    return dayStatus(used, add, bookingLoad.limits);
+    return dayStatus(used, add, bookingLoad.early?.[dateKey] ?? bookingLoad.limits);
   };
   // An overhaul takes most of the day: only the morning window can be booked
   const morningOnly = orderedPicks.some((n) => MORNING_ONLY_SERVICES.includes(n));
   const openWindows = morningOnly ? TIME_SLOTS.slice(0, 1) : TIME_SLOTS;
+  /** Not over yet today, and not after closing time on a half day */
+  const canArriveIn = (dateKey: string, windowId: string) =>
+    !isArrivalWindowOver(dateKey, windowId) && isWindowOpenOn(dateKey, windowId, closures);
 
   const togglePick = (name: string) => {
     if (errorMsg) setErrorMsg(null);
@@ -699,6 +711,8 @@ export default function BookServiceTab({
       if (!selectedTimeWindow) return { field: 'window', title: 'No arrival time yet', msg: 'Pick the time you will arrive.' };
       if (isArrivalWindowOver(dropoffDate, selectedTimeWindow))
         return { field: 'window', title: 'That time has passed', msg: 'Pick a later time or another day.' };
+      if (!isWindowOpenOn(dropoffDate, selectedTimeWindow, closures))
+        return { field: 'window', title: 'The shop closes early that day', msg: 'Pick an earlier time or another day.' };
       if (morningOnly && !openWindows.some((w) => w.id === selectedTimeWindow))
         return { field: 'window', title: 'Overhauls start in the morning', msg: 'Pick 8:00 – 10:00 AM.' };
     }
@@ -798,6 +812,11 @@ export default function BookServiceTab({
 
     if (isArrivalWindowOver(dropoffDate, selectedTimeWindow)) {
       setErrorMsg('Your arrival time has already passed. Go back and pick a later time or another day.');
+      return;
+    }
+
+    if (!isWindowOpenOn(dropoffDate, selectedTimeWindow, closures)) {
+      setErrorMsg(`${closedDayText(dropoffDate, closures)} Go back and pick an earlier time or another day.`);
       return;
     }
 
@@ -1574,8 +1593,9 @@ export default function BookServiceTab({
                     const isBusy = capacity?.status === 'LIMITED';
                     // Today closes once every arrival window has ended
                     const isTodayClosed = Boolean(
-                      isToday && dateKey && openWindows.every((w) => isArrivalWindowOver(dateKey, w.id))
+                      isToday && dateKey && openWindows.every((w) => !canArriveIn(dateKey, w.id))
                     );
+                    const early = closures.early?.get(dateKey ?? '');
                     const isDisabled = Boolean(isPast || isTodayClosed || isFull || isClosedDay);
                     const word = isPast
                       ? null
@@ -1583,6 +1603,8 @@ export default function BookServiceTab({
                       ? 'Closed'
                       : isFull
                       ? 'Full'
+                      : early && !isTodayClosed
+                      ? 'Half day'
                       : isBusy && !isTodayClosed
                       ? 'Busy'
                       : isToday
@@ -1595,13 +1617,21 @@ export default function BookServiceTab({
                         type="button"
                         disabled={isDisabled}
                         aria-pressed={isSelected}
-                        aria-label={[dateLabel, word, !isPast && closedReason].filter(Boolean).join(', ')}
-                        title={closedReason ? `Closed: ${closedReason}` : isTodayClosed ? 'Booking for today has ended' : undefined}
+                        aria-label={[dateLabel, word, !isPast && (closedReason || (early && `open until ${clockText(early.closesAt)}`))].filter(Boolean).join(', ')}
+                        title={
+                          closedReason
+                            ? `Closed: ${closedReason}`
+                            : isTodayClosed
+                            ? 'Booking for today has ended'
+                            : early
+                            ? `Open until ${clockText(early.closesAt)}: ${early.reason}`
+                            : undefined
+                        }
                         onClick={() => {
                           if (isDisabled || !dateKey) return;
                           setDropoffDate(dateKey);
-                          if (isArrivalWindowOver(dateKey, selectedTimeWindow)) {
-                            const firstOpen = openWindows.find((w) => !isArrivalWindowOver(dateKey, w.id));
+                          if (!canArriveIn(dateKey, selectedTimeWindow)) {
+                            const firstOpen = openWindows.find((w) => canArriveIn(dateKey, w.id));
                             if (firstOpen) setSelectedTimeWindow(firstOpen.id);
                           }
                           if (errorMsg) setErrorMsg(null);
@@ -1639,16 +1669,21 @@ export default function BookServiceTab({
                   })}
                 </div>
 
-                {/* Closed days this month and why (phones have no hover) */}
-                {calendarData.cells.some((c) => c.closedReason && !c.isPast) && (
+                {/* Closed days and half days this month and why (phones have no hover) */}
+                {calendarData.cells.some((c) => !c.isPast && (c.closedReason || closures.early?.has(c.dateKey ?? ''))) && (
                   <ul className="mt-3 pt-3 border-t border-slate-100 space-y-0.5 text-xs text-slate-600">
-                    {calendarData.cells
-                      .filter((c) => c.closedReason && !c.isPast)
-                      .map((c) => (
+                    {calendarData.cells.map((c) => {
+                      const early = closures.early?.get(c.dateKey ?? '');
+                      if (c.isPast || (!c.closedReason && !early)) return null;
+                      return (
                         <li key={c.key}>
-                          <span className="font-semibold text-slate-800">Closed {formatDayDate(c.dateKey)}</span>: {c.closedReason}
+                          <span className="font-semibold text-slate-800">
+                            {early ? `Open until ${clockText(early.closesAt)}` : 'Closed'} {formatDayDate(c.dateKey)}
+                          </span>
+                          : {early?.reason ?? c.closedReason}
                         </li>
-                      ))}
+                      );
+                    })}
                   </ul>
                 )}
 
@@ -1688,7 +1723,9 @@ export default function BookServiceTab({
                   const isOver = Boolean(dropoffDate) && isArrivalWindowOver(dropoffDate, w.id);
                   // Not for an overhaul (morning only)
                   const notForThisJob = morningOnly && w.id !== TIME_SLOTS[0].id;
-                  const unavailable = !dropoffDate || isOver || notForThisJob;
+                  // Half day: the shop is already closed by then
+                  const tooLate = Boolean(dropoffDate) && !isWindowOpenOn(dropoffDate, w.id, closures);
+                  const unavailable = !dropoffDate || isOver || notForThisJob || tooLate;
                   const isSelected = !unavailable && selectedTimeWindow === w.id;
                   return (
                     <button
@@ -1718,7 +1755,7 @@ export default function BookServiceTab({
                         <span className="block text-sm font-bold text-slate-900 leading-snug">{formatSlotTime(w.id)}</span>
                         <span className="block text-xs font-semibold text-slate-500">{w.label}</span>
                         <span className="block mt-1 text-xs text-slate-500 leading-snug">
-                          {isOver ? 'Closed for today' : notForThisJob ? 'Not for overhauls' : w.hint}
+                          {isOver ? 'Closed for today' : tooLate ? 'Shop closes early' : notForThisJob ? 'Not for overhauls' : w.hint}
                         </span>
                       </span>
                     </button>
