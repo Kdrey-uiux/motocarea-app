@@ -10,7 +10,7 @@ import { isSundayDate } from '../../utils/workshopCapacity';
 import { closeShopDays, daysToClose, isNotHereYet, needsNewDate, reopenShopDay, useShopClosures } from '../../utils/shopClosures';
 import { parseTicketNotes } from '../../utils/ticketNotesParser';
 import { formatArrivalWindow, formatDayDate, formatFullDayDate, localDateString } from '../../utils/dates';
-import { Bike, ChevronLeft, ChevronRight, Inbox } from '../../components/icons';
+import { ChevronLeft, ChevronRight, Inbox } from '../../components/icons';
 
 interface InternalCalendarTabProps {
   tickets: InternalTicket[];
@@ -232,13 +232,11 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
                 )}
                 {count > 0 && (
                   <span
-                    className={`mt-auto sm:w-full inline-flex items-center justify-center sm:justify-start gap-1 text-[11px] sm:text-xs font-medium leading-5 ${
+                    className={`mt-auto sm:w-full inline-flex items-center justify-center sm:justify-start text-[10px] sm:text-xs font-medium whitespace-nowrap leading-5 ${
                       isPastDay ? 'text-slate-400' : 'text-slate-600'
                     }`}
                   >
-                    <Bike className="w-3.5 h-3.5 shrink-0" />
-                    {count}
-                    <span className="hidden sm:inline">booked</span>
+                    {count} booked
                   </span>
                 )}
               </button>
@@ -249,9 +247,6 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
         <ul className="mt-4 pt-4 border-t border-slate-100 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-500">
           <li className="flex items-center gap-1.5">
             <span className="w-3.5 h-3.5 rounded border-2 border-orange-500" /> Today
-          </li>
-          <li className="flex items-center gap-1.5">
-            <Bike className="w-3.5 h-3.5 text-slate-600" /> Online bookings
           </li>
           <li className="flex items-center gap-1.5">
             <span className="w-3.5 h-3.5 rounded bg-rose-100 border border-rose-200" /> Closed by the owner
