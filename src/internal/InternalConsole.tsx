@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSidebarCollapsed } from '../hooks/useSidebarCollapsed';
 import PageGlow from '../components/ui/PageGlow';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { db } from '../lib/supabase';
+import { db, workshopSupabase } from '../lib/supabase';
+import { getMfaState } from '../lib/mfa';
 import { 
   InternalTab, 
   InternalTicket, 
@@ -325,6 +326,13 @@ export default function InternalConsole() {
           clearInternalSession();
           // The sign-in page explains why (no browser popup)
           window.location.replace('/internal/login?ended=1');
+          return;
+        }
+        // Two-step sign-in was turned on for this account while this tab was open
+        const mfa = await getMfaState(workshopSupabase);
+        if (mfa === 'code' || mfa === 'setup') {
+          clearInternalSession();
+          window.location.replace('/internal/login?ended=code');
         }
       } catch {
         // Network drop or temporary timeout - do NOT logout

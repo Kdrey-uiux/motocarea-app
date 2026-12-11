@@ -407,6 +407,34 @@ export async function sendStaffPasswordResetEmail(
   }
 }
 
+/** Ids of the accounts with two-step sign-in on (owner only); null when it can't be read, e.g. before migration 45 */
+export async function fetchStaffMfa(): Promise<Set<string> | null> {
+  try {
+    const { data, error } = await db().rpc('list_staff_mfa');
+    if (error || !Array.isArray(data)) return null;
+    return new Set((data as { user_id: string; enabled: boolean }[]).filter((r) => r.enabled).map((r) => r.user_id));
+  } catch {
+    return null;
+  }
+}
+
+/** A staff member lost their phone: they set up two-step sign-in again (owner only) */
+export async function resetStaffMfa(staff: InternalStaffMember, actorName: string): Promise<{ success: boolean; error?: string }> {
+  try {
+    const { error } = await db().rpc('reset_staff_mfa', { p_user_id: staff.id });
+    if (error) return { success: false, error: error.message };
+    await recordAuditLog({
+      ticketCode: 'PERSONNEL',
+      action: 'MFA_RESET',
+      actor: actorName,
+      details: `Reset two-step sign-in of ${staff.fullName}.`,
+    });
+    return { success: true };
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : 'Could not reset two-step sign-in.' };
+  }
+}
+
 export function getActiveWorkshopStaff(staffList: InternalStaffMember[]) {
   if (!staffList || staffList.length === 0) {
     return [

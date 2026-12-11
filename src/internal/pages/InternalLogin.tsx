@@ -1,7 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { 
-  authenticateInternal, 
+  authenticateInternal,
+  clearInternalSession,
+  finishInternalSignIn,
+  type InternalSession,
   getRememberedEmail,
   getInternalSession
 } from '../utils/internalAuth';
@@ -18,6 +21,10 @@ import { CAPTCHA_ENABLED } from '../../lib/captcha';
 import TurnstileWidget, { type TurnstileHandle } from '../../components/auth/TurnstileWidget';
 import MotoCareLogo from '../../components/brand/MotoCareLogo';
 import Checkbox from '../../components/ui/Checkbox';
+import { MfaCodeForm, MfaSetupSteps } from '../../components/auth/MfaForms';
+import { confirmMfaSetup, startMfaSetup, verifyMfaCode, type MfaSetup } from '../../lib/mfa';
+import { workshopSupabase } from '../../lib/supabase';
+import { recordAuditLog } from '../utils/databaseAuditLogger';
 
 export default function InternalLogin() {
   const navigate = useNavigate();
@@ -40,12 +47,15 @@ export default function InternalLogin() {
   // Cloudflare check (only when a site key is set): one token per sign-in try
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   const captchaRef = useRef<TurnstileHandle>(null);
-  // Signed out by the console because the owner turned this account off
-  const [errorMessage, setErrorMessage] = useState<string | null>(() =>
-    new URLSearchParams(window.location.search).get('ended') === '1'
-      ? 'You were signed out because this account was turned off. Please ask the shop owner.'
-      : null
-  );
+  // Signed out by the console: the owner turned this account off, or it now needs a code
+  const [errorMessage, setErrorMessage] = useState<string | null>(() => {
+    const ended = new URLSearchParams(window.location.search).get('ended');
+    if (ended === '1') return 'You were signed out because this account was turned off. Please ask the shop owner.';
+    if (ended === 'code') return 'Please sign in again. Your account now needs a code from your phone.';
+    return null;
+  });
+  // Password accepted; the code from the phone (or setting it up) is next
+  const [secondStep, setSecondStep] = useState<{ session: InternalSession; setup: MfaSetup | null } | null>(null);
   const [opening, setOpening] = useState(false);
 
   // Already logged in on this tab: go straight to the console
@@ -86,6 +96,14 @@ export default function InternalLogin() {
         throw new Error(result.error || 'Wrong email or password.');
       }
 
+      if (result.mfa) {
+        const setup = result.mfa === 'setup' ? await startMfaSetup(workshopSupabase) : null;
+        setSecondStep({ session: result.session, setup });
+        setPassword('');
+        setLoading(false);
+        return;
+      }
+
       // Signed in: go straight to the console (the button keeps its spinner until the page changes)
       setOpening(true);
       navigate('/internal', { replace: true });
@@ -98,6 +116,33 @@ export default function InternalLogin() {
       // The token was used up: get a fresh check for the next try
       captchaRef.current?.reset();
     }
+  };
+
+  const handleCode = async (code: string): Promise<string | null> => {
+    if (!secondStep) return null;
+    const { session, setup } = secondStep;
+    const problem = setup
+      ? await confirmMfaSetup(workshopSupabase, setup.factorId, code)
+      : await verifyMfaCode(workshopSupabase, code);
+    if (problem) return problem;
+    finishInternalSignIn(session, rememberMe);
+    if (setup) {
+      await recordAuditLog({
+        ticketCode: 'PROFILE',
+        action: 'MFA_ENABLED',
+        actor: session.fullName,
+        details: `${session.fullName} turned on two-step sign-in.`,
+      });
+    }
+    navigate('/internal', { replace: true });
+    return null;
+  };
+
+  const handleStartOver = () => {
+    clearInternalSession();
+    setSecondStep(null);
+    setCaptchaToken(null);
+    setErrorMessage(null);
   };
 
   return (
@@ -114,10 +159,14 @@ export default function InternalLogin() {
         {/* Header Titles */}
         <div className="text-center mb-6">
           <h2 className="text-xl sm:text-2xl font-bold text-slate-900">
-            Staff sign in
+            {!secondStep ? 'Staff sign in' : secondStep.setup ? 'Protect your account' : 'Enter your code'}
           </h2>
           <p className="text-slate-500 text-xs mt-1">
-            For MotoCare owner and staff only
+            {!secondStep
+              ? 'For MotoCare owner and staff only'
+              : secondStep.setup
+              ? 'Set up two-step sign-in to continue. You only do this once.'
+              : 'Open the authenticator app on your phone and find MotoCare.'}
           </p>
         </div>
 
@@ -129,7 +178,26 @@ export default function InternalLogin() {
           </div>
         )}
 
-        {/* Form with Native Keyboard Enter Submission */}
+        {secondStep ? (
+          <div className="space-y-4">
+            {secondStep.setup ? (
+              <MfaSetupSteps setup={secondStep.setup} onConfirm={handleCode} />
+            ) : (
+              <>
+                <MfaCodeForm submitLabel="Sign in" onSubmit={handleCode} />
+                <p className="text-center text-xs text-slate-500">Lost your phone? Ask the shop owner to reset it.</p>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={handleStartOver}
+              className="w-full text-center text-sm font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+            >
+              Use another account
+            </button>
+          </div>
+        ) : (
+        /* Form with Native Keyboard Enter Submission */
         <form onSubmit={handleSignIn} className="space-y-4 text-xs" noValidate>
           {/* Work Email */}
           <div>
@@ -212,6 +280,7 @@ export default function InternalLogin() {
             )}
           </button>
         </form>
+        )}
 
         {/* Footer Note */}
         <div className="mt-6 pt-4 border-t border-slate-100 text-center">

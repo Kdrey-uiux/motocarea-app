@@ -1,5 +1,6 @@
 import { workshopSupabase, WORKSHOP_TOKEN_STORAGE_KEY } from '../../lib/supabase';
 import { getCaptchaToken } from '../../lib/captcha';
+import { getMfaState, type MfaState } from '../../lib/mfa';
 
 const INTERNAL_AUTH_KEY = 'motocare_internal_auth_session';
 const INTERNAL_SUPABASE_TOKEN_KEY = WORKSHOP_TOKEN_STORAGE_KEY;
@@ -144,6 +145,12 @@ export function setRememberedEmail(email: string): void {
   }
 }
 
+/** Opens the console on this tab (after the password, and the code when the account needs one) */
+export function finishInternalSignIn(session: InternalSession, rememberMe: boolean): void {
+  setInternalSession(session);
+  setRememberedEmail(rememberMe ? session.email : '');
+}
+
 /**
  * Unified Login Authenticator for /internal
  * Uses Tab-Isolated Supabase Authentication only (no local/built-in account fallbacks).
@@ -155,7 +162,13 @@ export async function authenticateInternal(
   rememberMe: boolean = false,
   /** Token from the visible Cloudflare box; without it a quiet check runs */
   captchaToken?: string
-): Promise<{ success: boolean; session?: InternalSession; error?: string }> {
+): Promise<{
+  success: boolean;
+  session?: InternalSession;
+  error?: string;
+  /** Password is right, but two-step sign-in comes next: finishInternalSignIn(session) after the code */
+  mfa?: 'code' | 'setup';
+}> {
   const cleanEmail = email.trim().toLowerCase();
 
   if (!cleanEmail || !password) {
@@ -163,6 +176,8 @@ export async function authenticateInternal(
   }
 
   try {
+    // Whoever was signed in on this tab before is out, even if this sign-in stops halfway
+    sessionStorage.removeItem(INTERNAL_AUTH_KEY);
     const token = captchaToken ?? (await getCaptchaToken('staff_login'));
     const { data: authData, error: authError } =
       await internalTabAuthClient.auth.signInWithPassword({
@@ -223,8 +238,17 @@ export async function authenticateInternal(
         loggedAt: new Date().toISOString(),
       };
 
-      setInternalSession(session);
-      setRememberedEmail(rememberMe ? cleanEmail : '');
+      // The console opens only after the second step, when this account has one
+      let mfa: MfaState;
+      try {
+        mfa = await getMfaState(internalTabAuthClient);
+      } catch (err) {
+        await internalTabAuthClient.auth.signOut({ scope: 'local' });
+        throw err;
+      }
+      if (mfa === 'code' || mfa === 'setup') return { success: true, session, mfa };
+
+      finishInternalSignIn(session, rememberMe);
       return { success: true, session };
     }
 
@@ -235,7 +259,9 @@ export async function authenticateInternal(
   } catch (err: unknown) {
     const raw = err instanceof Error ? err.message : '';
     // Short, plain messages instead of raw server text
-    const msg = /captcha/i.test(raw)
+    const msg = /reach the server/i.test(raw)
+      ? raw
+      : /captcha/i.test(raw)
       ? 'Security check failed. Please try again.'
       : /fetch|network|timeout/i.test(raw)
         ? "Can't reach the server. Check your internet and try again."

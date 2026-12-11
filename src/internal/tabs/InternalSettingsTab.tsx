@@ -12,7 +12,8 @@ import { recordAuditLog } from '../utils/databaseAuditLogger';
 import { toast } from '../utils/toast';
 import { UserRole } from '../types/internal';
 import WebsiteContentModal from '../modals/WebsiteContentModal';
-import { ArrowUpRight, CheckCircle, Clock, Edit, Eye, EyeOff, Globe, KeyRound, Loader2, Monitor, Moon, Sun, Users } from '../../components/icons';
+import TwoStepModal from '../modals/TwoStepModal';
+import { ArrowUpRight, CheckCircle, Clock, Edit, Eye, EyeOff, Globe, KeyRound, Loader2, Monitor, Moon, ShieldCheck, Sun, Users } from '../../components/icons';
 import {
   BookingCapacity,
   dayLimits,
@@ -282,6 +283,7 @@ export default function InternalSettingsTab({
 }: InternalSettingsTabProps) {
   const isOwner = currentRole === 'admin';
   const [isPasswordOpen, setIsPasswordOpen] = useState(false);
+  const [isTwoStepOpen, setIsTwoStepOpen] = useState(false);
   const [isWebsiteOpen, setIsWebsiteOpen] = useState(false);
 
   // Online bookings: how much work a day can take (owner only)
@@ -335,6 +337,12 @@ export default function InternalSettingsTab({
         <SettingRow icon={KeyRound} title="Password" hint="Change your sign-in password.">
           <button type="button" onClick={() => setIsPasswordOpen(true)} className={OUTLINE_BTN}>
             Change
+          </button>
+        </SettingRow>
+
+        <SettingRow icon={ShieldCheck} title="Two-step sign-in" hint="Password, then a code from your phone.">
+          <button type="button" onClick={() => setIsTwoStepOpen(true)} className={OUTLINE_BTN}>
+            Manage
           </button>
         </SettingRow>
 
@@ -438,6 +446,7 @@ export default function InternalSettingsTab({
       )}
 
       {isWebsiteOpen && <WebsiteContentModal currentUserName={currentUserName} onClose={() => setIsWebsiteOpen(false)} />}
+      {isTwoStepOpen && <TwoStepModal currentUserName={currentUserName} onClose={() => setIsTwoStepOpen(false)} />}
       {isPasswordOpen && <ChangePasswordModal currentUserName={currentUserName} onClose={() => setIsPasswordOpen(false)} />}
     </div>
   );

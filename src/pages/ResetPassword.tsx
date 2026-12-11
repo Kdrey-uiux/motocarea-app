@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import { verifyMfaCode } from '../lib/mfa';
+import { MfaCodeForm } from '../components/auth/MfaForms';
 import { ArrowLeft, Check, Eye, EyeOff, Loader2, AlertCircle } from 'lucide-react';
 import MotoCareLogo from '../components/brand/MotoCareLogo';
 import PasswordHint from '../components/auth/PasswordHint';
@@ -21,6 +23,8 @@ export default function ResetPassword() {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [linkExpired, setLinkExpired] = useState(false);
+  // Staff with two-step sign-in: the code from their phone comes before the new password is saved
+  const [needsCode, setNeedsCode] = useState(false);
   // Where to sign in after the change (riders and the workshop have different sign-in pages)
   const [doneLoginPath, setDoneLoginPath] = useState<string | null>(null);
 
@@ -44,6 +48,18 @@ export default function ResetPassword() {
       return;
     }
 
+    await savePassword();
+  };
+
+  const handleCode = async (code: string): Promise<string | null> => {
+    const problem = await verifyMfaCode(supabase, code);
+    if (problem) return problem;
+    setNeedsCode(false);
+    await savePassword();
+    return null;
+  };
+
+  const savePassword = async () => {
     setLoading(true);
     try {
       const { data: updated, error } = await supabase.auth.updateUser({ password });
@@ -66,6 +82,10 @@ export default function ResetPassword() {
       setDoneLoginPath(loginPath);
     } catch (err: unknown) {
       const msg = (err instanceof Error && err.message) || '';
+      if ((err as { code?: string } | null)?.code === 'insufficient_aal' || /aal2/i.test(msg)) {
+        setNeedsCode(true);
+        return;
+      }
       // No session from the link: it expired or was already used
       if (/session|expired|invalid|jwt/i.test(msg)) {
         setLinkExpired(true);
@@ -150,7 +170,13 @@ export default function ResetPassword() {
                 </div>
               )}
 
-              <form onSubmit={handleUpdatePassword} className="space-y-3.5 text-sm" noValidate>
+              {needsCode && (
+                <>
+                  <p className="mb-4 text-sm text-slate-600">One more step: open the authenticator app on your phone.</p>
+                  <MfaCodeForm submitLabel="Save new password" onSubmit={handleCode} />
+                </>
+              )}
+              <form hidden={needsCode} onSubmit={handleUpdatePassword} className="space-y-3.5 text-sm" noValidate>
                 <div>
                   <label htmlFor="new-password" className="block text-xs font-semibold text-slate-700 mb-1">
                     New password <span className="text-rose-500">*</span>

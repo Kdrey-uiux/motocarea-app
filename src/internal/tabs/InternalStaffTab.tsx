@@ -6,12 +6,15 @@ import {
   createDatabaseStaffMember, 
   updateDatabaseStaffMember,
   toggleDatabaseStaffStatus,
-  sendStaffPasswordResetEmail 
+  sendStaffPasswordResetEmail,
+  fetchStaffMfa,
+  resetStaffMfa
 } from '../utils/databaseStaffManager';
 import { 
   UserPlus, 
   Search, 
-  ShieldAlert, 
+  ShieldAlert,
+  ShieldCheck,
   RefreshCw,
   UserCheck,
   UserX,
@@ -22,6 +25,7 @@ import {
 import { toast } from '../utils/toast';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
+import ConfirmDialog from '../modals/ConfirmDialog';
 import MechanicsCard from '../components/MechanicsCard';
 
 // Random 12-character starting password (no look-alike characters), shown once to the admin
@@ -73,6 +77,9 @@ function StaffManagement({ currentStaffName, tickets }: { currentStaffName: stri
   const [editingStaff, setEditingStaff] = useState<InternalStaffMember | null>(null);
   const [statusTarget, setStatusTarget] = useState<InternalStaffMember | null>(null);
   const [resetTarget, setResetTarget] = useState<InternalStaffMember | null>(null);
+  // Who has two-step sign-in on (null: not known)
+  const [mfaIds, setMfaIds] = useState<Set<string> | null>(null);
+  const [mfaTarget, setMfaTarget] = useState<InternalStaffMember | null>(null);
   const [disableReason, setDisableReason] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -90,6 +97,7 @@ function StaffManagement({ currentStaffName, tickets }: { currentStaffName: stri
 
   // The spinner starts on (initial load) or from the Refresh button
   const loadStaff = useCallback(() => {
+    fetchStaffMfa().then(setMfaIds);
     return fetchDatabaseStaffMembers().then((data) => {
       setStaffList(data);
       setLoading(false);
@@ -221,6 +229,20 @@ function StaffManagement({ currentStaffName, tickets }: { currentStaffName: stri
     } else {
       toast.error(result.error || 'Failed to send password reset email.');
     }
+  };
+
+  const handleResetMfa = async () => {
+    if (!mfaTarget) return;
+    setIsProcessing(true);
+    const result = await resetStaffMfa(mfaTarget, currentStaffName);
+    setIsProcessing(false);
+    if (!result.success) {
+      toast.error(result.error || 'Could not reset two-step sign-in.');
+      return;
+    }
+    toast.success(`Two-step sign-in reset for ${mfaTarget.fullName}.`);
+    setMfaTarget(null);
+    loadStaff();
   };
 
   const handleToggleStatus = async () => {
@@ -364,6 +386,11 @@ function StaffManagement({ currentStaffName, tickets }: { currentStaffName: stri
                     <span className={`text-[11px] font-semibold ${staff.isActive ? 'text-emerald-600' : 'text-rose-600'}`}>
                       {staff.isActive ? 'Active' : 'Turned off'}
                     </span>
+                    {mfaIds && (
+                      <span className={`text-[11px] font-semibold ${mfaIds.has(staff.id) ? 'text-emerald-600' : 'text-slate-400'}`}>
+                        {mfaIds.has(staff.id) ? 'Two-step on' : 'Two-step off'}
+                      </span>
+                    )}
                   </div>
                   {staff.position && staff.position !== (staff.role === 'admin' ? 'Owner' : 'Staff') && (
                     <p className="text-sm text-slate-500 truncate">{staff.position}</p>
@@ -394,6 +421,17 @@ function StaffManagement({ currentStaffName, tickets }: { currentStaffName: stri
                   <KeyRound className="w-3.5 h-3.5" />
                   Reset password
                 </button>
+                {staff.role !== 'admin' && mfaIds?.has(staff.id) && (
+                  <button
+                    type="button"
+                    onClick={() => setMfaTarget(staff)}
+                    className="h-9 px-3.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-sm font-medium text-slate-700 transition cursor-pointer flex items-center gap-1.5"
+                    title="They lost their phone"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    Reset two-step
+                  </button>
+                )}
                 {/* The shop owner (admin) account can't be turned off */}
                 {staff.role !== 'admin' && (
                   <button
@@ -436,6 +474,17 @@ function StaffManagement({ currentStaffName, tickets }: { currentStaffName: stri
 
       {/* Mechanics have no account: a separate list staff pick from */}
       <MechanicsCard tickets={tickets} currentStaffName={currentStaffName} />
+
+      {mfaTarget && (
+        <ConfirmDialog
+          title={`Reset two-step sign-in of ${mfaTarget.fullName}?`}
+          message="Use this when they lost their phone. They are signed out, and set up a new phone the next time they sign in. Make sure it is really them asking."
+          confirmLabel="Reset"
+          busy={isProcessing}
+          onConfirm={handleResetMfa}
+          onClose={() => setMfaTarget(null)}
+        />
+      )}
 
       {/* Provision Staff Modal */}
       {isCreateModalOpen && (
