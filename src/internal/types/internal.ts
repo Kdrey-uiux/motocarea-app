@@ -3,6 +3,7 @@ export type UserRole = 'admin' | 'staff' | 'customer';
 export type InternalTab =
   | 'dashboard'
   | 'queue'
+  | 'calendar'
   | 'bays'
   | 'staff'
   | 'reviews'

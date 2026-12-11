@@ -23,6 +23,8 @@ import { useBayCount, bayList, bayDisplay, QUICK_JOB_BAY } from '../../utils/wor
 import { getSharedServiceCatalog, isQuickService } from '../../utils/serviceCatalog';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
 import { parseOpenHours } from '../../utils/shopHours';
+import { getShopClosures, isShopClosedOn } from '../../utils/shopClosures';
+import { localDateString } from '../../utils/dates';
 import { useShopInfo } from '../../utils/shopInfo';
 import { NO_READY_TIME, needsReadyTime, readyAround } from '../utils/floorPlacement';
 
@@ -50,7 +52,7 @@ const STAGES = SERVICE_STAGES.filter((s) => s.step >= 2).map((s) => ({
 
 
 /**
- * Times to pick from for "Ready by": what is left of today, then the next open day (closed Sundays).
+ * Times to pick from for "Ready by": what is left of today, then the next open day (not a Sunday or a day the owner closed).
  * Saves a real date ("Nov 6, 4:00 PM"), because a saved "Today" would be wrong by tomorrow.
  */
 function readyByOptions(now: Date): { label: string; value: string }[] {
@@ -67,12 +69,23 @@ function readyByOptions(now: Date): { label: string; value: string }[] {
     }
   };
 
-  if (now.getDay() !== 0) addDay(now, 'Today');
+  const isClosed = (day: Date) => isShopClosedOn(localDateString(day));
+  if (!isClosed(now)) addDay(now, 'Today');
   const next = new Date(now);
   next.setDate(next.getDate() + 1);
-  const isTomorrow = next.getDay() !== 0;
-  if (!isTomorrow) next.setDate(next.getDate() + 1);
-  addDay(next, isTomorrow ? 'Tomorrow' : next.toLocaleDateString('en-US', { weekday: 'short' }));
+  let isTomorrow = true;
+  // At most a month closed in a row; the limit only stops an endless loop
+  for (let i = 0; i < 60 && isClosed(next); i++) {
+    isTomorrow = false;
+    next.setDate(next.getDate() + 1);
+  }
+  const isFar = next.getTime() - now.getTime() > 6 * 24 * 60 * 60 * 1000;
+  addDay(
+    next,
+    isTomorrow
+      ? 'Tomorrow'
+      : next.toLocaleDateString('en-US', isFar ? { month: 'short', day: 'numeric' } : { weekday: 'short' })
+  );
   return options;
 }
 
@@ -217,7 +230,7 @@ export default function DispatchTicketModal({
   // Kept when the shop already set a time; staff can change it later in Update ticket.
   const autoReadyBy =
     isAssignMode && needsReadyTime(ticket.estimated_pickup)
-      ? readyAround(ticket.service_type, new Date().getTime(), parseOpenHours(shop.openHours))
+      ? readyAround(ticket.service_type, new Date().getTime(), parseOpenHours(shop.openHours, getShopClosures()))
       : null;
   // A quick job skips Inspection: putting one on the quick list starts its Repair
   const isQuickPick = assignedBay === QUICK_JOB_BAY;

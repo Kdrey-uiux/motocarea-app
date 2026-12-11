@@ -25,6 +25,7 @@ import { BTN_PRIMARY, BTN_SECONDARY, BTN_SECONDARY_SM, SECONDARY_LOOK } from '..
 import BookingRulesModal from '../modals/BookingRulesModal';
 import { reportGuide, onBookStepRequest } from '../../lib/guideSignals';
 import { TabType } from '../../types/dashboard';
+import { isShopClosedOn, useShopClosures } from '../../utils/shopClosures';
 import { dayStatus, isSundayDate, DayWork } from '../../utils/workshopCapacity';
 import { getBayCount } from '../../utils/workshopBays';
 import { rescheduleServiceTicket, isArrivalWindowOver, TIME_SLOTS, formatSlotTime } from '../../utils/bookingLifecycle';
@@ -157,6 +158,8 @@ export default function BookServiceTab({
   onCancelReschedule,
   practice = false,
 }: BookServiceTabProps) {
+  // Days the owner closed in the Calendar (holidays, bad weather...), on top of Sundays
+  const closures = useShopClosures();
   // Guide practice with no motorcycle yet: skip the motorcycle part (it is added right after the guide)
   const practiceNoBike = practice && motorcycles.length === 0;
   // What the rider filled in before a page refresh (same account, same booking or reschedule),
@@ -166,7 +169,7 @@ export default function BookServiceTab({
     if (!saved || saved.rescheduleId !== (rescheduleTicket?.id ?? null)) return null;
     return cleanBookingDraft(saved, {
       todayKey: new Date().toLocaleDateString('en-CA'),
-      isClosedDay: isSundayDate,
+      isClosedDay: (dateKey) => isShopClosedOn(dateKey),
       serviceIds: getActiveServicePackages().map((p) => p.id),
       bikeIds: motorcycles.map((b) => b.id),
       windowIds: TIME_SLOTS.map((w) => w.id),
@@ -536,6 +539,8 @@ export default function BookServiceTab({
       isPast?: boolean;
       isToday?: boolean;
       isSunday?: boolean;
+      /** Why the owner closed this day */
+      closedReason?: string;
       /** "Thursday, December 10", read out by screen readers */
       dateLabel?: string;
       capacity?: {
@@ -575,6 +580,24 @@ export default function BookServiceTab({
         continue;
       }
 
+      // A day the owner closed
+      const closedReason = closures.get(dateKey);
+      if (closedReason) {
+        cells.push({
+          empty: false,
+          key: dateKey,
+          dayNum: day,
+          dateKey,
+          isPast,
+          isToday,
+          isSunday: false,
+          closedReason,
+          dateLabel,
+          capacity: { date: dateKey, status: 'CLOSED' as const },
+        });
+        continue;
+      }
+
       // Monday to Saturday: full when this booking's work no longer fits in the day
       const status = statusOnDay(dateKey);
 
@@ -597,7 +620,7 @@ export default function BookServiceTab({
     };
     // statusOnDay reads bookingLoad, myWork and activeReschedule
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [calendarMonth, bookingLoad, myWork, activeReschedule]);
+  }, [calendarMonth, bookingLoad, myWork, activeReschedule, closures]);
 
   const isCurrentMonth = useMemo(() => {
     const now = new Date();
@@ -625,10 +648,11 @@ export default function BookServiceTab({
   const currentCapacity = useMemo((): { status: 'UNSELECTED' | 'CLOSED' | 'AVAILABLE' | 'LIMITED' | 'FULL'; isSunday: boolean } => {
     if (!dropoffDate) return { status: 'UNSELECTED', isSunday: false };
     if (isSundayDate(dropoffDate)) return { status: 'CLOSED', isSunday: true };
+    if (closures.has(dropoffDate)) return { status: 'CLOSED', isSunday: false };
     return { status: statusOnDay(dropoffDate), isSunday: false };
     // statusOnDay reads bookingLoad, myWork and activeReschedule
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dropoffDate, bookingLoad, myWork, activeReschedule]);
+  }, [dropoffDate, bookingLoad, myWork, activeReschedule, closures]);
 
   const isDateFullyBooked = dropoffDate
     ? isSundayDate(dropoffDate) || currentCapacity.status === 'FULL' || currentCapacity.status === 'CLOSED'
@@ -669,6 +693,8 @@ export default function BookServiceTab({
     if (step === 2) {
       if (!dropoffDate) return { field: 'date', title: 'No day picked yet', msg: 'Pick a day on the calendar.' };
       if (isSundayDate(dropoffDate)) return { field: 'date', title: 'Closed on Sundays', msg: 'Pick another day.' };
+      if (closures.has(dropoffDate))
+        return { field: 'date', title: 'The shop is closed that day', msg: `${closures.get(dropoffDate)}. Pick another day.` };
       if (isDateFullyBooked) return { field: 'date', title: 'That day is full', msg: 'It has no room left for what you picked. Pick another day.' };
       if (!selectedTimeWindow) return { field: 'window', title: 'No arrival time yet', msg: 'Pick the time you will arrive.' };
       if (isArrivalWindowOver(dropoffDate, selectedTimeWindow))
@@ -756,6 +782,12 @@ export default function BookServiceTab({
 
     if (!dropoffDate || isSundayDate(dropoffDate)) {
       setErrorMsg('The shop is closed on Sundays. Go back and pick another day.');
+      return;
+    }
+
+    const closedReason = closures.get(dropoffDate);
+    if (closedReason) {
+      setErrorMsg(`The shop is closed on ${formatDayDate(dropoffDate)} (${closedReason}). Go back and pick another day.`);
       return;
     }
 
@@ -1530,12 +1562,13 @@ export default function BookServiceTab({
                 </div>
 
                 {/* The days. A day gets one short word only when it needs one:
-                    Closed (Sunday), Full, Busy (almost full) or Today. */}
+                    Closed (Sunday, or a day the owner closed), Full, Busy (almost full) or Today. */}
                 <div className="mt-2 grid grid-cols-7 gap-1 sm:gap-2">
                   {calendarData.cells.map((cell) => {
                     if (cell.empty) return <div key={cell.key} aria-hidden="true" />;
 
-                    const { dayNum, dateKey, isPast, isToday, capacity, isSunday, dateLabel } = cell;
+                    const { dayNum, dateKey, isPast, isToday, capacity, isSunday, closedReason, dateLabel } = cell;
+                    const isClosedDay = isSunday || Boolean(closedReason);
                     const isSelected = dropoffDate === dateKey;
                     const isFull = capacity?.status === 'FULL';
                     const isBusy = capacity?.status === 'LIMITED';
@@ -1543,10 +1576,10 @@ export default function BookServiceTab({
                     const isTodayClosed = Boolean(
                       isToday && dateKey && openWindows.every((w) => isArrivalWindowOver(dateKey, w.id))
                     );
-                    const isDisabled = Boolean(isPast || isTodayClosed || isFull || isSunday);
+                    const isDisabled = Boolean(isPast || isTodayClosed || isFull || isClosedDay);
                     const word = isPast
                       ? null
-                      : isSunday
+                      : isClosedDay
                       ? 'Closed'
                       : isFull
                       ? 'Full'
@@ -1562,8 +1595,8 @@ export default function BookServiceTab({
                         type="button"
                         disabled={isDisabled}
                         aria-pressed={isSelected}
-                        aria-label={word ? `${dateLabel}, ${word}` : dateLabel}
-                        title={isTodayClosed ? 'Booking for today has ended' : undefined}
+                        aria-label={[dateLabel, word, !isPast && closedReason].filter(Boolean).join(', ')}
+                        title={closedReason ? `Closed: ${closedReason}` : isTodayClosed ? 'Booking for today has ended' : undefined}
                         onClick={() => {
                           if (isDisabled || !dateKey) return;
                           setDropoffDate(dateKey);
@@ -1606,8 +1639,21 @@ export default function BookServiceTab({
                   })}
                 </div>
 
+                {/* Closed days this month and why (phones have no hover) */}
+                {calendarData.cells.some((c) => c.closedReason && !c.isPast) && (
+                  <ul className="mt-3 pt-3 border-t border-slate-100 space-y-0.5 text-xs text-slate-600">
+                    {calendarData.cells
+                      .filter((c) => c.closedReason && !c.isPast)
+                      .map((c) => (
+                        <li key={c.key}>
+                          <span className="font-semibold text-slate-800">Closed {formatDayDate(c.dateKey)}</span>: {c.closedReason}
+                        </li>
+                      ))}
+                  </ul>
+                )}
+
                 <p className="mt-3 pt-3 border-t border-slate-100 text-xs text-slate-500 leading-relaxed">
-                  Grey days can&apos;t be booked: Sundays, past days, and days already full for what you picked.{' '}
+                  Grey days can&apos;t be booked: Sundays, closed days, past days, and days already full for what you picked.{' '}
                   <span className="font-semibold text-orange-600">Busy</span> means almost full.
                 </p>
               </div>

@@ -12,6 +12,7 @@ import {
   Settings,
   SignOutIcon,
   X,
+  Calendar,
   PanelLeft,
   LucideIcon,
 } from '../../components/icons';
@@ -180,6 +181,7 @@ export default function InternalSidebar({
           badge: queueCount > 0 ? queueCount : undefined,
           badgeTone: 'alert',
         },
+        { id: 'calendar', label: 'Calendar', icon: Calendar },
         {
           id: 'messages',
           label: 'Messages',

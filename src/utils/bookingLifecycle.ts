@@ -1,5 +1,6 @@
 import { db } from '../lib/supabase';
 import { broadcastTicketSync } from '../lib/realtimeSync';
+import { getShopClosures, needsNewDate } from './shopClosures';
 
 export interface TimeSlotConfig {
   id: string;
@@ -95,6 +96,9 @@ export function isBookingExpiredOrMissed(ticket: {
   if (ticket.notes && (ticket.notes.includes('[CHECKED_IN') || ticket.notes.includes('[LATE_CHECKIN_OVERRIDE'))) {
     return false;
   }
+
+  // The shop closed that day (Calendar): not the rider's fault, they pick a new date instead
+  if (needsNewDate(ticket)) return false;
 
   const now = new Date();
 
@@ -257,6 +261,8 @@ export async function checkAndSendBookingReminders(userId: string): Promise<void
     // Local calendar date (toISOString is UTC, which is still "yesterday" before 8 AM in PH)
     const now = new Date();
     const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    // The shop is closed today: no one should come in
+    if (getShopClosures().has(todayStr)) return;
     const { data: todayBookings } = await db()
       .from('service_tickets')
       .select('id, ticket_code, user_id, dropoff_date, notes, stage, status, service_type, motorcycles(model, plate_number)')

@@ -43,6 +43,8 @@ import InternalDashboardTab from './tabs/InternalDashboardTab';
 import InternalQueueTab from './tabs/InternalQueueTab';
 import InternalStaffTab from './tabs/InternalStaffTab';
 import InternalAuditTab from './tabs/InternalAuditTab';
+import { needsNewDate, useShopClosures } from '../utils/shopClosures';
+import InternalCalendarTab from './tabs/InternalCalendarTab';
 import InternalReportsTab from './tabs/InternalReportsTab';
 import InternalMessagesTab from './tabs/InternalMessagesTab';
 import InternalFleetTab from './tabs/InternalFleetTab';
@@ -498,14 +500,15 @@ export default function InternalConsole() {
   }, [loadTickets, loadStaff, loadHardcopies]);
 
   // Derived counts for sidebar badges
-  // Sidebar Queue badge: new online booking requests waiting to be accepted or declined
+  // Sidebar Queue badge: online booking requests to accept or decline, and bookings on a closed day
+  const closures = useShopClosures();
   const queueCount = useMemo(() => {
     return tickets.filter(
       (t) =>
-        isPendingOnlineBooking(t) &&
+        (isPendingOnlineBooking(t) || needsNewDate(t, closures)) &&
         !['COMPLETED', 'CANCELLED', 'CANCELLED_BY_ADMIN', 'MISSED', 'NO_SHOW'].includes(t.status)
     ).length;
-  }, [tickets]);
+  }, [tickets, closures]);
 
 
 
@@ -670,6 +673,15 @@ export default function InternalConsole() {
           )}
 
 
+
+          {!showPageSkeleton && activeTab === 'calendar' && (
+            <InternalCalendarTab
+              tickets={tickets}
+              currentRole={currentRole}
+              currentUserName={currentUserName}
+              onOpenNeedsNewDate={() => navigateToTab('queue')}
+            />
+          )}
 
           {activeTab === 'staff' && canAccessTab(currentRole, 'staff') && (
             <InternalStaffTab

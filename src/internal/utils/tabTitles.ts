@@ -4,6 +4,11 @@ import { InternalTab } from '../types/internal';
 export const INTERNAL_TAB_INFO: Record<InternalTab, { title: string; subtitle: string; staffSubtitle?: string }> = {
   queue: { title: 'Queue', subtitle: 'Every booking and motorcycle in one place: to do, in the shop, ready for pickup, and upcoming.' },
   bays: { title: 'Queue', subtitle: 'Every booking and motorcycle in one place: to do, in the shop, ready for pickup, and upcoming.' },
+  calendar: {
+    title: 'Calendar',
+    subtitle: 'Bookings per day. Tap a day to see its bookings, or to close the shop that day.',
+    staffSubtitle: 'Bookings per day and the days the shop is closed. Only the owner can close a day.',
+  },
   messages: { title: 'Customer Messages', subtitle: 'Chat with customers about their bookings and repairs.' },
   reviews: { title: 'Customer Reviews', subtitle: 'Choose which reviews show on the website, and reply as MotoCare.' },
   history: { title: 'History', subtitle: 'Released motorcycles and closed bookings.' },
@@ -29,6 +34,7 @@ export const INTERNAL_TAB_SLUGS: Record<InternalTab, string> = {
   dashboard: 'dashboard',
   queue: 'queue',
   bays: 'bays',
+  calendar: 'calendar',
   messages: 'messages',
   reviews: 'reviews',
   history: 'history',

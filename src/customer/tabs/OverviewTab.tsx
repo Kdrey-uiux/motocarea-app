@@ -16,7 +16,7 @@ import {
   Phone,
   ChevronRight,
 } from '../../components/icons';
-import { BTN_SECONDARY } from '../../components/ui/buttonStyles';
+import { BTN_PRIMARY, BTN_SECONDARY } from '../../components/ui/buttonStyles';
 import { useShopInfo } from '../../utils/shopInfo';
 import MechanicAvatar from '../../components/MechanicAvatar';
 import CopyTicketCode from '../../components/CopyTicketCode';
@@ -37,6 +37,7 @@ import { CARD } from '../ui';
 import StatusStrip from '../../components/ui/StatusStrip';
 import { formatDayDate, formatArrivalWindow } from '../../utils/dates';
 import { riderStageName, riderStagesFor, riderStepOf } from '../../utils/serviceStages';
+import { needsNewDate, useShopClosures } from '../../utils/shopClosures';
 import { isQuickJobTicket, riderWorkstationText } from '../../utils/workshopBays';
 
 /** A missed drop-off stays on the dashboard this many days */
@@ -79,6 +80,11 @@ export default function OverviewTab({
   onRefreshData,
 }: OverviewTabProps) {
   const shop = useShopInfo();
+  // Bookings on a day the owner closed the shop need a new date
+  const closures = useShopClosures();
+  const closedBookings = activeTickets.filter((t) => needsNewDate(t, closures));
+  const closedText = (t: ServiceTicket) =>
+    `The shop is closed on ${formatDayDate(t.dropoff_date)} (${closures.get(t.dropoff_date || '')}).`;
   // Support switching between multiple active booked motorcycles
   const [selectedTicketId, setSelectedTicketId] = useState<string>(
     activeTickets.length > 0 ? activeTickets[0].id : ''
@@ -237,6 +243,14 @@ export default function OverviewTab({
   // "What's next": the status, a short title, and one short line (details are in the cards below)
   // Shown only when there is something to tell (no card for "no booking": the menu has Book Service)
   const whatsNext: { status: string; tone: 'action' | 'info'; title: string; detail: string } | null = (() => {
+    if (activeTicket && needsNewDate(activeTicket, closures)) {
+      return {
+        status: 'Needs a new date',
+        tone: 'action',
+        title: 'Pick a new date',
+        detail: `${closedText(activeTicket)} Your booking is saved.`,
+      };
+    }
     if (activeTicket) {
       const day = formatDropoffDay(activeTicket.dropoff_date);
       const arrival = parseTicketNotes(activeTicket.notes).arrivalWindow;
@@ -308,12 +322,19 @@ export default function OverviewTab({
           title={whatsNext.title}
           detail={whatsNext.detail}
           actions={
-            // Cancel sits with the booking it cancels; only before work starts
-            activeTicket && onRequestCancelTicket && (activeTicket.stage === 1 || isPending) ? (
-              <button type="button" onClick={() => onRequestCancelTicket(activeTicket)} className={BTN_SECONDARY}>
-                Cancel booking
-              </button>
-            ) : undefined
+            <>
+              {activeTicket && onRescheduleClick && needsNewDate(activeTicket, closures) && (
+                <button type="button" onClick={() => onRescheduleClick(activeTicket)} className={BTN_PRIMARY}>
+                  Pick a new date
+                </button>
+              )}
+              {/* Cancel sits with the booking it cancels; only before work starts */}
+              {activeTicket && onRequestCancelTicket && (activeTicket.stage === 1 || isPending) && (
+                <button type="button" onClick={() => onRequestCancelTicket(activeTicket)} className={BTN_SECONDARY}>
+                  Cancel booking
+                </button>
+              )}
+            </>
           }
         />
       )}
@@ -367,8 +388,24 @@ export default function OverviewTab({
       )}
 
       {/* 1.8 Updates: missed drop-off and booking pause ("waiting for the shop" is already in What's next) */}
-      {(missedNotice || missedSummary?.pausedUntil) && (
+      {(missedNotice || missedSummary?.pausedUntil || closedBookings.some((t) => t.id !== activeTicket?.id)) && (
         <ul className={`${CARD} divide-y divide-slate-100 overflow-hidden`}>
+          {/* Other bookings on a closed day (the one on screen is already in What's next) */}
+          {closedBookings
+            .filter((t) => t.id !== activeTicket?.id)
+            .map((t) => (
+              <li key={t.id} className="px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[15px] font-bold text-slate-900">{t.motorcycles?.model || 'Your booking'} needs a new date</p>
+                  <p className="text-sm text-slate-600">{closedText(t)}</p>
+                </div>
+                {onRescheduleClick && (
+                  <button type="button" onClick={() => onRescheduleClick(t)} className={BTN_PRIMARY}>
+                    Pick a new date
+                  </button>
+                )}
+              </li>
+            ))}
           {missedSummary?.pausedUntil && (
             <li className="px-4 py-4 sm:px-5">
               <p className="text-sm font-bold text-rose-600">

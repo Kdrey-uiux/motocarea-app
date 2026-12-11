@@ -19,6 +19,7 @@ import { ScrollLock } from '../../hooks/useLockBodyScroll';
 import { db } from '../../lib/supabase';
 import { useShopInfo } from '../../utils/shopInfo';
 import { parseOpenHours, isShopOpenAt } from '../../utils/shopHours';
+import { useShopClosures } from '../../utils/shopClosures';
 import { stageTimes, formatStageTime, SLOW_STAGE_MINUTES, type StageEvent } from '../utils/stageTimer';
 
 // Shared looks (same as the staff Dashboard and Queue)
@@ -97,7 +98,8 @@ export default function InternalBaysTab({
   // Stage timer: when each job on a bay started each stage (written by the database, migration 38).
   // Only open hours count, so the timer stops by itself at closing time and on Sundays.
   const shop = useShopInfo();
-  const openHours = useMemo(() => parseOpenHours(shop.openHours), [shop.openHours]);
+  const closures = useShopClosures();
+  const openHours = useMemo(() => parseOpenHours(shop.openHours, closures), [shop.openHours, closures]);
   const isShopOpen = isShopOpenAt(now, openHours);
   const [stageEvents, setStageEvents] = useState<Record<string, StageEvent[]>>({});
   // Reload when a job enters or leaves a bay, or changes stage

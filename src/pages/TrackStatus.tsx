@@ -12,6 +12,8 @@ import {
 import MotoCareLogo from '../components/brand/MotoCareLogo';
 import { BTN_PRIMARY } from '../components/ui/buttonStyles';
 import { normalizeTicketCode } from '../utils/ticketCode';
+import { formatDayDate } from '../utils/dates';
+import { useShopClosures } from '../utils/shopClosures';
 import { riderStagesFor, riderStepOf } from '../utils/serviceStages';
 import { isQuickJobTicket, riderWorkstationText } from '../utils/workshopBays';
 
@@ -292,6 +294,9 @@ export default function TrackStatus() {
   // An online booking still at Stage 1 without a bay hasn't started intake yet
   const isWaitingForIntake =
     !isCompleted && !isCancelled && !isMissed && !isWalkIn && ticket?.stage === 1 && !ticket?.assigned_bay;
+  // The owner closed the shop on the drop-off day
+  const closures = useShopClosures();
+  const closedReason = closures.get(ticket?.dropoff_date || '');
   const isClosedEarly = isCancelled || isMissed;
   const effectiveStage = isCompleted ? 5 : (ticket?.stage || 1);
   const stepNow = riderStepOf(effectiveStage, isQuickJob);
@@ -318,6 +323,8 @@ export default function TrackStatus() {
     ? 'This booking was cancelled.'
     : isMissed
     ? 'The drop-off time passed without a check-in.'
+    : isWaitingForIntake && closedReason
+    ? `The shop is closed on ${formatDayDate(ticket?.dropoff_date)} (${closedReason}). If the motorcycle is not at the shop yet, sign in to pick a new date.`
     : isWaitingForIntake
     ? "Bring the motorcycle during your arrival time. The repair starts once it's checked in."
     : currentStage?.guidance;

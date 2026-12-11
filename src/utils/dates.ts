@@ -14,6 +14,11 @@ export function toDate(input: DateInput): Date | null {
   return isNaN(date.getTime()) ? null : date;
 }
 
+/** A local calendar day as "2026-12-08" */
+export function localDateString(d: Date = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 /** "Dec 8, 2026" */
 export function formatShortDate(input: DateInput): string {
   const date = toDate(input);

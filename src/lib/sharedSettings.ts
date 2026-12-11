@@ -50,6 +50,12 @@ export const SHARED_SETTINGS = {
     storageKey: 'motocare_booking_capacity',
     event: 'motocare_booking_capacity_updated',
   },
+  /** { days: [{ date, reason }] } days the owner closed the shop (owner only, migration 43) */
+  shopClosures: {
+    key: 'shop_closures',
+    storageKey: 'motocare_shop_closures',
+    event: 'motocare_shop_closures_updated',
+  },
   /** Website text the owner can edit (owner only, migration 22) */
   siteContent: {
     key: 'site_content',

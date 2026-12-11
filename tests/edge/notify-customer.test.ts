@@ -113,6 +113,13 @@ describe('Booking emails', () => {
     expect(sent[1].subject).toMatch(/^Today: drop-off at 3:00 PM – 5:00 PM/);
   });
 
+  it('sends no drop-off reminder for a day the owner closed (Calendar)', async () => {
+    db.app_settings.push({ key: 'shop_closures', value: { days: [{ date: manila(1), reason: 'Holiday' }] } });
+    ticket({ dropoff_date: manila(1), notes: '[BOOKING:PENDING_DROPOFF] | Arrival Window: 01:00 PM - 03:00 PM' });
+    expect((await call({ kind: 'reminders' })).body.skipped).toBe('shop is closed');
+    expect(sent).toHaveLength(0);
+  });
+
   it('sends the missed email, but not for an excused miss', async () => {
     const missed = ticket({ status: 'MISSED', dropoff_date: manila(-1) });
     const excused = ticket({ status: 'MISSED', dropoff_date: manila(-1), notes: '[MISSED_EXCUSED: rider called]' });

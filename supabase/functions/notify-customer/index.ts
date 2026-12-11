@@ -183,6 +183,13 @@ async function loadShopInfo(): Promise<ShopInfo> {
   };
 }
 
+/** Did the owner close this day in the Calendar? (app_settings 'shop_closures', migration 43) */
+async function isShopClosedOn(dateKey: string): Promise<boolean> {
+  const { data } = await supabase.from('app_settings').select('value').eq('key', 'shop_closures').maybeSingle();
+  const days = (data?.value as { days?: unknown } | null | undefined)?.days;
+  return Array.isArray(days) && days.some((d) => (d as { date?: unknown } | null)?.date === dateKey);
+}
+
 /** The rider's sign-in email (verified by Supabase Auth); the profile copy is only a fallback */
 async function riderEmail(userId: string, profileEmail: string | null | undefined): Promise<string | null> {
   const { data } = await supabase.auth.admin.getUserById(userId);
@@ -448,6 +455,8 @@ Deno.serve(async (req) => {
       if (error) throw error;
 
       const results: Record<string, string> = {};
+      // Closed that day (Calendar, migration 43): nobody should come in
+      if (await isShopClosedOn(dateKey)) return json({ date: dateKey, results, skipped: 'shop is closed' });
       const shop = await loadShopInfo();
       for (const t of (tickets || []) as unknown as TicketRow[]) {
         try {

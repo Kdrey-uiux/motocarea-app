@@ -12,6 +12,7 @@ import {
 } from '../../components/icons';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
 import { AUTO_REPLY_LABEL, autoReplyText, isSystemMessage } from '../../utils/systemMessages';
+import { formatDayDate } from '../../utils/dates';
 import { Skeleton, SkeletonGroup } from '../../components/ui/Skeleton';
 
 interface MessagesModalProps {
@@ -302,6 +303,29 @@ export default function MessagesModal({
           [data.newDropoffDate, data.newTimeWindow].filter(Boolean).join(' · '),
           data.ticketCode && `Ticket ${data.ticketCode}`,
         ]);
+      case 'SHOP_CLOSED':
+        return notice(
+          'Shop closed on your day',
+          'text-orange-700',
+          [
+            `We are closed on ${formatDayDate(data.date)}${data.reason ? ` (${data.reason})` : ''}. Your booking for ${bike || 'your motorcycle'} is saved.`,
+            data.ticketCode && `Ticket ${data.ticketCode}`,
+          ],
+          onRescheduleTicket && data.ticketCode ? (
+            <button
+              type="button"
+              onClick={() => {
+                onClose?.();
+                onRescheduleTicket(data.ticketCode!);
+              }}
+              className="mt-2 h-9 px-4 bg-orange-500 hover:bg-orange-600 text-white rounded-full text-xs font-semibold transition cursor-pointer active:scale-95"
+            >
+              Pick a new date
+            </button>
+          ) : undefined
+        );
+      case 'SHOP_OPEN_AGAIN':
+        return notice('Shop is open again', 'text-slate-900', [data.message, data.ticketCode && `Ticket ${data.ticketCode}`]);
       case 'MISSED_BOOKING_NOTICE':
         return notice(
           'Missed drop-off',

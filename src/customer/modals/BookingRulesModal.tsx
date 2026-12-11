@@ -23,7 +23,7 @@ const rulesFor = (autoAccept: boolean): { title: string; items: string[] }[] => 
         ? 'Most bookings are accepted right away. Overhauls and requests not on the list wait for the shop to check them first. We email you when your booking is accepted.'
         : 'The shop looks at your booking and accepts it. We email you when it is accepted.',
       'Each motorcycle can have one booking at a time. Finish or cancel it before booking that motorcycle again.',
-      'We are closed on Sundays. A day fills up by the work booked, so quick services fit even on busy days.',
+      'We are closed on Sundays and on days marked Closed on the calendar. A day fills up by the work booked, so quick services fit even on busy days.',
       'Prices are estimates. You pay in cash at the shop.',
     ],
   },

@@ -16,7 +16,8 @@ import {
   Users,
   Star
 } from '../../components/icons';
-import { bookedWorkOn, dayLimits, isSundayDate, useBookingCapacity } from '../../utils/workshopCapacity';
+import { bookedWorkOn, dayLimits, useBookingCapacity } from '../../utils/workshopCapacity';
+import { isShopClosedOn, useShopClosures } from '../../utils/shopClosures';
 import { getSharedServiceCatalog } from '../../utils/serviceCatalog';
 import NewWalkInTicketModal from '../modals/NewWalkInTicketModal';
 import CancelTicketModal from '../modals/CancelTicketModal';
@@ -129,13 +130,13 @@ export function WorkshopDashboard({
   const [updatingTicketId, setUpdatingTicketId] = useState<string | null>(null);
   const [declineTarget, setDeclineTarget] = useState<InternalTicket | null>(null);
 
-  // Today's work time: how much of what the day can take online is booked (closed Sundays)
+  // Today's work time: how much of what the day can take online is booked (or closed today)
   const bookingCapacity = useBookingCapacity();
   const todayDateStr = useMemo(() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }, []);
-  const isClosedToday = isSundayDate(todayDateStr);
+  const isClosedToday = isShopClosedOn(todayDateStr, useShopClosures());
   const todayWorkPct = useMemo(() => {
     const limit = dayLimits(bookingCapacity, bayCount).work;
     const booked = bookedWorkOn(tickets, todayDateStr, getSharedServiceCatalog()).work;

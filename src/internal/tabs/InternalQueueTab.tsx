@@ -11,6 +11,7 @@ import { useTicketTools } from '../hooks/useTicketTools';
 import {
   adminAssistedReschedule,
   isArrivalWindowOver,
+  parseTimeSlotFromNotes,
   TIME_SLOTS
 } from '../../utils/bookingLifecycle';
 import { bookedWorkOn, dayLimits, fitsInDay, isSundayDate, useBookingCapacity } from '../../utils/workshopCapacity';
@@ -20,6 +21,8 @@ import { normalizeBayNumber } from '../utils/bays';
 import { bayDisplay, isQuickJobTicket, QUICK_JOB_BAY, useBayCount } from '../../utils/workshopBays';
 import { placeOnFloor, FloorPlacement } from '../utils/floorPlacement';
 import { parseOpenHours } from '../../utils/shopHours';
+import { needsNewDate, useShopClosures } from '../../utils/shopClosures';
+import { formatDayDate } from '../../utils/dates';
 import { useShopInfo } from '../../utils/shopInfo';
 import { readSharedSetting, SHARED_SETTINGS } from '../../lib/sharedSettings';
 import { QUICK_JOB_STAGES, SERVICE_STAGES, stageName } from '../../utils/serviceStages';
@@ -74,7 +77,7 @@ export interface InternalQueueTabProps {
 /** The four lists of the Queue, in the order a motorcycle goes through them */
 export type QueueTab = 'todo' | 'inshop' | 'ready' | 'upcoming';
 const QUEUE_TABS: QueueTab[] = ['todo', 'inshop', 'ready', 'upcoming'];
-type TodoFilter = 'all' | 'pending' | 'arriving' | 'missed';
+type TodoFilter = 'all' | 'newdate' | 'pending' | 'arriving' | 'missed';
 type UpcomingFilter = 'all' | 'tomorrow' | 'week' | 'later';
 
 // Shared button looks (same as the staff Dashboard)
@@ -149,6 +152,8 @@ export function InternalQueueTab({
   const bayCount = useBayCount();
   const bookingCapacity = useBookingCapacity();
   const shop = useShopInfo();
+  // Days the owner closed in the Calendar: their bookings need a new date
+  const closures = useShopClosures();
 
   /** Where the system puts a motorcycle that was just checked in (null: every workstation is taken) */
   const floorPlacementFor = (ticket: InternalTicket): FloorPlacement | null =>
@@ -157,8 +162,8 @@ export function InternalQueueTab({
       tickets,
       bayCount,
       readSharedSetting<Record<string, boolean>>(SHARED_SETTINGS.bayMaintenance, {}),
-      Date.now(),
-      parseOpenHours(shop.openHours)
+      new Date().getTime(),
+      parseOpenHours(shop.openHours, closures)
     );
 
   /** Tells staff where the motorcycle went, and logs the workstation like the popup does */
@@ -317,24 +322,35 @@ export function InternalQueueTab({
       (a.dropoff_date || '9999-99-99').localeCompare(b.dropoff_date || '9999-99-99') ||
       new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
 
-    const pending = tickets.filter((t) => isPendingOnlineBooking(t) && !isClosed(t) && matchesSearch(t));
-    const arrivingToday = todaysArrivals.filter(matchesSearch);
+    // Booked on a day the owner closed: waiting for a new date, whatever the list it was on
+    const newDate = tickets.filter((t) => needsNewDate(t, closures) && matchesSearch(t)).sort(byDate);
+    const onOpenDay = (t: InternalTicket) => !needsNewDate(t, closures);
+    const pending = tickets.filter((t) => isPendingOnlineBooking(t) && !isClosed(t) && onOpenDay(t) && matchesSearch(t));
+    const arrivingToday = todaysArrivals.filter((t) => onOpenDay(t) && matchesSearch(t));
     // Waiting for a bay first (they need something), then in bay order, so lines don't jump around
     const bayOrder = (t: InternalTicket) =>
       normalizeBayNumber(t.assigned_bay === 'Bay Assignment Pending' ? null : t.assigned_bay) ?? 0;
     const inShop = tickets
-      .filter((t) => isActiveFloorTicket(t) && matchesSearch(t))
+      .filter((t) => isActiveFloorTicket(t) && onOpenDay(t) && matchesSearch(t))
       .sort((a, b) => bayOrder(a) - bayOrder(b));
     const upcoming = tickets
-      .filter((t) => isScheduledBooking(t) && t.dropoff_date !== todayDateStr && matchesSearch(t))
+      .filter((t) => isScheduledBooking(t) && t.dropoff_date !== todayDateStr && onOpenDay(t) && matchesSearch(t))
       .sort(byDate);
     // Riders who missed today's slot can still show up. Older ones are in History.
     const missedToday = tickets.filter(
       (t) => (t.status === 'MISSED' || t.status === 'NO_SHOW') && t.dropoff_date === todayDateStr && matchesSearch(t)
     );
 
-    return { pending, arrivingToday, missedToday, needsAction: [...pending, ...arrivingToday, ...missedToday], inShop, upcoming };
-  }, [tickets, todaysArrivals, matchesSearch, isActiveFloorTicket, isScheduledBooking, todayDateStr]);
+    return {
+      newDate,
+      pending,
+      arrivingToday,
+      missedToday,
+      needsAction: [...newDate, ...pending, ...arrivingToday, ...missedToday],
+      inShop,
+      upcoming,
+    };
+  }, [tickets, todaysArrivals, matchesSearch, isActiveFloorTicket, isScheduledBooking, todayDateStr, closures]);
 
   const totalShown =
     sections.needsAction.length +
@@ -553,6 +569,11 @@ export function InternalQueueTab({
       toast.error('The shop is closed on Sundays. Please pick Monday to Saturday.');
       return;
     }
+    const closedReason = closures.get(rescheduleDate);
+    if (closedReason) {
+      toast.error(`The shop is closed on ${formatDayDate(rescheduleDate)} (${closedReason}). Please pick another date.`);
+      return;
+    }
     if (isArrivalWindowOver(rescheduleDate, rescheduleSlot)) {
       toast.error('That time slot has already ended today. Please pick a later slot or date.');
       return;
@@ -609,10 +630,19 @@ export function InternalQueueTab({
     };
   };
 
+  const openReschedule = (ticket: InternalTicket, date: string) => {
+    setRescheduleTarget(ticket);
+    setRescheduleDate(date);
+    // Keep the time they picked, when it can still be booked
+    const saved = ticket.dropoff_window || parseTimeSlotFromNotes(ticket.notes)?.id;
+    setRescheduleSlot(TIME_SLOTS.find((slot) => slot.id === saved)?.id || TIME_SLOTS[0]?.id || 'slot-1');
+  };
+
   // Less-used tools for a ticket, the same on the board and the cards
   const getMenuItems = (ticket: InternalTicket): MoreMenuItem[] => {
     const isClosed = ['COMPLETED', 'CANCELLED', 'CANCELLED_BY_ADMIN', 'MISSED', 'NO_SHOW'].includes(ticket.status);
-    const isActive = !isPendingOnlineBooking(ticket) && !isScheduledBooking(ticket) && !isClosed;
+    const isNewDate = needsNewDate(ticket, closures);
+    const isActive = !isPendingOnlineBooking(ticket) && !isScheduledBooking(ticket) && !isClosed && !isNewDate;
     const isMissed = ticket.status === 'MISSED' || ticket.status === 'NO_SHOW';
     return [
       ...(isScheduledBooking(ticket) || isMissed
@@ -620,13 +650,13 @@ export function InternalQueueTab({
             {
               label: 'Reschedule',
               icon: CalendarClock,
-              onClick: () => {
-                setRescheduleTarget(ticket);
-                setRescheduleDate(isMissed ? '' : ticket.dropoff_date || '');
-                setRescheduleSlot(ticket.dropoff_window || TIME_SLOTS[0]?.id || 'slot-1');
-              },
+              onClick: () => openReschedule(ticket, isMissed || isNewDate ? '' : ticket.dropoff_date || ''),
             },
           ]
+        : []),
+      // The rider came in before the closed day anyway
+      ...(isNewDate && isScheduledBooking(ticket) && !closures.has(todayDateStr)
+        ? [{ label: 'Check in early', icon: CheckCircle2, onClick: () => handleCheckInMotorcycle(ticket) }]
         : []),
       ...(isMissed && ticket.user_id && !(ticket.notes || '').includes(MISSED_EXCUSED_TAG)
         ? [{ label: 'Excuse missed booking', icon: CheckCircle2, onClick: () => setExcusingTicket(ticket) }]
@@ -639,7 +669,9 @@ export function InternalQueueTab({
   const renderTicketRow = (ticket: InternalTicket) => {
     const isPending = isPendingOnlineBooking(ticket);
     const isMissed = ticket.status === 'MISSED' || ticket.status === 'NO_SHOW';
-    const isScheduled = !isPending && !isMissed && isScheduledBooking(ticket);
+    // The shop is closed on its day
+    const isNewDate = needsNewDate(ticket, closures);
+    const isScheduled = !isPending && !isMissed && (isNewDate || isScheduledBooking(ticket));
     const isInShop = !isPending && !isMissed && !isScheduled;
     const isUpdating = updatingId === ticket.id;
 
@@ -659,7 +691,7 @@ export function InternalQueueTab({
             ? 'Tomorrow'
             : `In ${appt.diffDays} days`
         : appt?.label;
-    const isToDoRow = isPending || isMissed || (isScheduled && !!appt?.isToday);
+    const isToDoRow = isNewDate || isPending || isMissed || (isScheduled && !!appt?.isToday);
     const riderRecord = isToDoRow && ticket.user_id ? riderRecords.get(ticket.user_id) : undefined;
     const scheduleText = [whenText, arrivalWindow && formatArrivalWindow(arrivalWindow)].filter(Boolean).join(' · ');
 
@@ -677,6 +709,8 @@ export function InternalQueueTab({
       ) : (
         <span className={`${tileBase} bg-amber-50 text-amber-800 text-[11px] font-semibold leading-tight`}>No station</span>
       )
+    ) : isNewDate ? (
+      <span className={`${tileBase} bg-rose-50 text-rose-700 text-[11px] font-semibold`}>Closed</span>
     ) : isPending ? (
       <span className={`${tileBase} bg-amber-50 text-amber-800 text-xs font-semibold`}>New</span>
     ) : isMissed ? (
@@ -754,8 +788,10 @@ export function InternalQueueTab({
         ) : (
           <div className="min-w-0 text-sm">
             {/* What staff should do with this ticket, in a few words */}
-            <p className={`text-xs font-semibold ${isPending ? 'text-orange-600' : isMissed ? 'text-rose-600' : appt?.isToday ? 'text-emerald-600' : 'text-slate-500'}`}>
-              {isPending
+            <p className={`text-xs font-semibold ${isNewDate ? 'text-rose-600' : isPending ? 'text-orange-600' : isMissed ? 'text-rose-600' : appt?.isToday ? 'text-emerald-600' : 'text-slate-500'}`}>
+              {isNewDate
+                ? `Needs new date: shop closed on ${formatDayDate(ticket.dropoff_date)} (${closures.get(ticket.dropoff_date || '')})`
+                : isPending
                 ? 'New request: accept, or decline with a reason'
                 : isMissed
                 ? 'Did not arrive: late check-in if they came, or excuse it in the menu'
@@ -765,7 +801,12 @@ export function InternalQueueTab({
                 ? 'Accepted: check in on the day'
                 : null}
             </p>
-            {scheduleText && <p className="font-medium text-slate-800">{scheduleText}</p>}
+            {isNewDate && ticket.customer_phone && (
+              <p className="font-medium text-slate-800">
+                Call the rider: <span className="select-all">{ticket.customer_phone}</span>
+              </p>
+            )}
+            {scheduleText && !isNewDate && <p className="font-medium text-slate-800">{scheduleText}</p>}
             {notes.symptoms && (
               <p className="mt-0.5 text-slate-600 truncate" title={notes.symptoms}>
                 {notes.symptoms}
@@ -821,7 +862,12 @@ export function InternalQueueTab({
                 Decline
               </button>
             )}
-            {isPending ? (
+            {isNewDate ? (
+              <button type="button" disabled={isUpdating} onClick={() => openReschedule(ticket, '')} className={`${ROW_BTN} xl:min-w-[10rem]`}>
+                <CalendarClock className="w-4 h-4" />
+                <span>Pick new date</span>
+              </button>
+            ) : isPending ? (
               <button type="button" disabled={isUpdating} onClick={() => handleConfirmBooking(ticket)} className={ROW_BTN}>
                 <CheckCircle2 className="w-4 h-4" />
                 <span>Accept</span>
@@ -876,6 +922,7 @@ export function InternalQueueTab({
   // Needs action filter: all, or one kind of work
   const todoOptions: { id: TodoFilter; label: string; list: InternalTicket[] }[] = [
     { id: 'all', label: 'All', list: sections.needsAction },
+    { id: 'newdate', label: 'Needs new date', list: sections.newDate },
     { id: 'pending', label: 'New requests', list: sections.pending },
     { id: 'arriving', label: 'Arriving today', list: sections.arrivingToday },
     { id: 'missed', label: 'Missed today', list: sections.missedToday },
@@ -935,6 +982,7 @@ export function InternalQueueTab({
           title: 'Needs action',
           hint:
             [
+              sections.newDate.length > 0 && `${sections.newDate.length} ${sections.newDate.length === 1 ? 'needs' : 'need'} a new date (shop closed)`,
               sections.pending.length > 0 && `${sections.pending.length} to accept or decline`,
               sections.arrivingToday.length > 0 && `${sections.arrivingToday.length} arriving today`,
               sections.missedToday.length > 0 && `${sections.missedToday.length} missed today`,

@@ -18,7 +18,7 @@ export interface StageTimes {
 
 /**
  * How long a job has been in each stage, counting only the shop's open hours
- * (so the timer stops at closing time and on Sundays without anyone pressing anything).
+ * (so the timer stops at closing time, on Sundays and on closed days without anyone pressing anything).
  */
 export function stageTimes(events: StageEvent[], currentStage: number, now: number, hours: OpenHours): StageTimes {
   const sorted = [...events].sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));

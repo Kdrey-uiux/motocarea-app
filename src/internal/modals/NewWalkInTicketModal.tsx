@@ -20,6 +20,7 @@ import { ScrollLock } from '../../hooks/useLockBodyScroll';
 import { readSharedSetting, SHARED_SETTINGS } from '../../lib/sharedSettings';
 import { useShopInfo } from '../../utils/shopInfo';
 import { parseOpenHours } from '../../utils/shopHours';
+import { getShopClosures } from '../../utils/shopClosures';
 import { bayDisplay, getBayCount, QUICK_JOB_BAY } from '../../utils/workshopBays';
 import { placeOnFloor } from '../utils/floorPlacement';
 
@@ -193,11 +194,17 @@ export default function NewWalkInTicketModal({
 
     setLoading(true);
     try {
-      // 0. Closed on Sundays (local date, not UTC). Walk-ins are not limited by the online
+      // 0. Closed on Sundays and on days closed in the Calendar (local date, not UTC). Walk-ins are not limited by the online
       //    booking capacity: the shop takes them when a mechanic can do the job.
       const todayStr = localDateString();
       if (isSundayDate(todayStr)) {
         setErrorMessage('The workshop is closed on Sundays. Walk-in tickets cannot be created today.');
+        return;
+      }
+
+      const closedReason = getShopClosures().get(todayStr);
+      if (closedReason) {
+        setErrorMessage(`The shop is closed today (${closedReason}). The owner can reopen it in the Calendar.`);
         return;
       }
 
@@ -255,7 +262,7 @@ export default function NewWalkInTicketModal({
         getBayCount(),
         readSharedSetting<Record<string, boolean>>(SHARED_SETTINGS.bayMaintenance, {}),
         new Date().getTime(),
-        parseOpenHours(shop.openHours)
+        parseOpenHours(shop.openHours, getShopClosures())
       );
 
       // 4. Create the ticket, retrying with a new code if one is already taken
