@@ -9,9 +9,13 @@ export const INTERNAL_TAB_INFO: Record<InternalTab, { title: string; subtitle: s
     subtitle: 'Bookings per day. Tap a day to see its bookings, or to set it as open, half day or closed.',
     staffSubtitle: 'Bookings per day and the days the shop is closed. Only the owner can change a day.',
   },
-  messages: { title: 'Customer Messages', subtitle: 'Chat with customers about their bookings and repairs.' },
-  reviews: { title: 'Customer Reviews', subtitle: 'Choose which reviews show on the website, and reply as MotoCare.' },
+  messages: { title: 'Messages', subtitle: 'Chat with riders about their bookings and repairs.' },
+  reviews: { title: 'Reviews', subtitle: 'Choose which reviews show on the website, and reply as MotoCare.' },
   history: { title: 'History', subtitle: 'Released motorcycles and closed bookings.' },
+  records: {
+    title: 'Maintenance records',
+    subtitle: 'Riders ask for these from their Service history. Print it, sign and stamp it, then mark it claimed when the rider picks it up.',
+  },
   fleet: { title: 'Vehicles', subtitle: 'Customer motorcycles and the motorcycle model catalog.' },
   services: {
     title: 'Services',
@@ -38,6 +42,7 @@ export const INTERNAL_TAB_SLUGS: Record<InternalTab, string> = {
   messages: 'messages',
   reviews: 'reviews',
   history: 'history',
+  records: 'maintenance-records',
   fleet: 'vehicles',
   services: 'services',
   settings: 'settings',

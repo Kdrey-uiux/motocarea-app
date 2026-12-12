@@ -10,6 +10,17 @@ export function isSystemMessage(text?: string | null): boolean {
   return SYSTEM_MESSAGE.test(text || '');
 }
 
+/**
+ * Before Dec 2026 a maintenance record update also sent a plain text copy
+ * ("Your maintenance record for … is ready …" / "You got your maintenance record for …").
+ * The update card already says it, so chats hide these copies.
+ */
+export function isRecordUpdateEcho(msg: { sender_role: string; message?: string | null }): boolean {
+  if (msg.sender_role === 'customer') return false;
+  const text = msg.message || '';
+  return /^Your maintenance record for .+ is ready\./.test(text) || /^You got your maintenance record for .+\. Thank you!$/.test(text);
+}
+
 const AUTO_ANSWERED = '[AUTO_REPLY]';
 const AUTO_RECEIVED = '[AUTO_RECEIVED]';
 
@@ -73,7 +84,7 @@ export function findWaitingMessage<T extends { sender_role: string; message: str
 }
 
 /** What every automatic message from the shop is called on screen (chat bubbles and the conversation list) */
-export const AUTO_REPLY_LABEL = 'Auto reply';
+export const AUTO_REPLY_LABEL = 'Automatic';
 
 /** An automatic message sent by the shop (not one the rider sent, like a hardcopy request) */
 export function isAutoReply(msg: { sender_role: string; message: string }): boolean {

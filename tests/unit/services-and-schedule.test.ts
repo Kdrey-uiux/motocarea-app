@@ -16,7 +16,7 @@ import {
   SERVICE_CATEGORIES,
   OTHER_SERVICE_ID,
 } from '../../src/utils/serviceCatalog';
-import { CARE_TIP_LAST_MONTH, PMS_INTERVAL_MONTHS, describeDaysLeft, getNextService, suggestBikeToBook } from '../../src/utils/serviceSchedule';
+import { CARE_TIP_LAST_MONTH, PMS_INTERVAL_MONTHS, addMonthsKey, describeDaysLeft, getNextService, phDateKey, suggestBikeToBook } from '../../src/utils/serviceSchedule';
 import type { Motorcycle, ServiceTicket } from '../../src/types/dashboard';
 
 describe('Service list', () => {
@@ -177,6 +177,9 @@ describe('Preventive maintenance schedule', () => {
     expect(describeDaysLeft(0)).toBe('today');
     expect(describeDaysLeft(1)).toBe('in 1 day');
     expect(describeDaysLeft(-3)).toBe('3 days overdue');
+    expect(describeDaysLeft(20)).toBe('in 3 weeks');
+    expect(describeDaysLeft(182)).toBe('in about 6 months');
+    expect(describeDaysLeft(-45)).toBe('6 weeks overdue');
   });
 
   it('uses the same interval as the reminder emails', () => {
@@ -208,5 +211,25 @@ describe('Suggested motorcycle after login', () => {
     const history = [released('a', '2026-05-01T03:00:00Z'), released('b', '2026-11-20T03:00:00Z')];
     expect(suggestBikeToBook(bikes, history, new Set(['a']), now)?.id).toBe('b');
     expect(suggestBikeToBook(bikes, history, new Set(['a', 'b']), now)?.id).toBe('a');
+  });
+});
+
+describe('Maintenance due date (same in the app and the emails)', () => {
+  it('stays inside the month: Aug 31 + 6 months is Feb 28, not Mar 3', () => {
+    expect(addMonthsKey('2026-08-31', 6)).toBe('2027-02-28');
+    expect(addMonthsKey('2027-08-31', 6)).toBe('2028-02-29');
+    expect(addMonthsKey('2026-12-12', 6)).toBe('2027-06-12');
+    expect(addMonthsKey('2026-03-31', 1)).toBe('2026-04-30');
+  });
+
+  it('uses the Philippine date of the release (a release at 11 PM PH is still that day)', () => {
+    expect(phDateKey(Date.parse('2026-12-12T15:30:00Z'))).toBe('2026-12-12');
+    expect(phDateKey(Date.parse('2026-12-12T16:30:00Z'))).toBe('2026-12-13');
+  });
+
+  it('the email function adds months the same way', () => {
+    const edge = readFileSync(path.resolve(__dirname, '../../supabase/functions/notify-customer/index.ts'), 'utf8');
+    expect(edge).toContain('const lastDay = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate();');
+    expect(edge).toContain('return new Date(Date.UTC(y, m - 1 + months, Math.min(d, lastDay))).toISOString().slice(0, 10);');
   });
 });

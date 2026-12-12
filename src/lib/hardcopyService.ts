@@ -209,10 +209,6 @@ export async function updateHardcopyStatus(params: {
       claimedAt: params.status === 'CLAIMED' ? new Date().toISOString() : undefined,
     };
 
-    const friendlyMsg =
-      params.status === 'READY_FOR_PICKUP'
-        ? `Your maintenance record for ${params.bikeModel} is ready. Bring your motorcycle and its OR/CR to the shop so we can check them, then we print, sign and stamp it.`
-        : `You got your maintenance record for ${params.bikeModel}. Thank you!`;
 
     // 1. Insert update message
     const { error } = await db().from('messages').insert({
@@ -226,12 +222,8 @@ export async function updateHardcopyStatus(params: {
       return false;
     }
 
-    // Also send friendly text chat so customer sees the update in their regular chat feed
-    await db().from('messages').insert({
-      user_id: params.userId,
-      sender_role: 'admin',
-      message: friendlyMsg,
-    });
+    // The rider's chat shows this update as a card, so no extra text message is sent
+    // (older updates also sent one; isRecordUpdateEcho hides those)
 
     // 2. Broadcast realtime update
     try {

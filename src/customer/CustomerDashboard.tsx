@@ -39,6 +39,8 @@ import LoadingScreen from '../components/brand/LoadingScreen';
 import { suggestBikeToBook } from '../utils/serviceSchedule';
 import { CARD } from './ui';
 import { riderStageName } from '../utils/serviceStages';
+import { playChatSound } from '../lib/chatSound';
+import { isRecordUpdateEcho } from '../utils/systemMessages';
 
 /** localStorage key: '1' when the rider closed the desktop sidebar */
 const SIDEBAR_COLLAPSED_KEY = 'motocare_rider_sidebar_collapsed';
@@ -300,8 +302,13 @@ export default function CustomerDashboard() {
           table: 'messages',
           filter: `user_id=eq.${userId}`,
         },
-        () => {
+        (payload) => {
           fetchHardcopyRequests(userId).then(setHardcopyRequests);
+          // A new message from the shop: a short ding (Settings › Sound for new messages)
+          const msg = payload.new as { sender_role?: string; message?: string } | undefined;
+          if (payload.eventType === 'INSERT' && msg?.sender_role && msg.sender_role !== 'customer' && !isRecordUpdateEcho({ sender_role: msg.sender_role, message: msg.message })) {
+            playChatSound();
+          }
         }
       )
       .on(

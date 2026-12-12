@@ -12,6 +12,7 @@ export type InternalTab =
   | 'messages'
   | 'fleet'
   | 'history'
+  | 'records'
   | 'services'
   | 'settings';
 

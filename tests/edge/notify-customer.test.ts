@@ -232,3 +232,49 @@ describe('Preventive maintenance reminders', () => {
     expect(sent).toHaveLength(2);
   });
 });
+
+describe('Maintenance record ready', () => {
+  let m = 0;
+  function chat(fields: Record<string, unknown>, tag: string, data: Record<string, unknown>) {
+    const row = {
+      id: `m${++m}`, user_id: 'u1', sender_role: 'admin', created_at: new Date(Date.now() + m * 1000).toISOString(),
+      ...fields, message: `${tag} ${JSON.stringify(data)}`,
+    };
+    db.messages.push(row);
+    return row;
+  }
+  const request = () => chat({ sender_role: 'customer' }, '[HARDCOPY_REQUEST]', { id: 'r1', bikeModel: 'Yamaha NMAX', plateNumber: 'ABC 123' });
+  const ready = (fields: Record<string, unknown> = {}) =>
+    chat(fields, '[HARDCOPY_STATUS_UPDATE]', { requestId: 'r1', bikeModel: 'Yamaha NMAX', status: 'READY_FOR_PICKUP' });
+
+  beforeEach(() => rider('u1', 'rider1@example.com'));
+
+  it('emails the rider once when the shop marks the record ready', async () => {
+    request();
+    const first = ready();
+    expect((await call({ kind: 'record_ready', message_id: first.id })).body.result).toBe('sent');
+    expect(sent).toHaveLength(1);
+    expect(sent[0].to).toBe('rider1@example.com');
+    expect(sent[0].subject).toBe('Your maintenance record is ready: Yamaha NMAX');
+    expect(sent[0].html).toContain('Yamaha NMAX (ABC 123)');
+    expect(sent[0].html).toContain('/dashboard/service-records');
+
+    const second = ready();
+    expect((await call({ kind: 'record_ready', message_id: second.id })).body.result).toBe('skipped: already sent');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('skips a blocked rider, a rider message and other statuses', async () => {
+    request();
+    const fake = ready({ sender_role: 'customer' });
+    expect((await call({ kind: 'record_ready', message_id: fake.id })).body.result).toBe('skipped: not a shop update');
+    const claimed = chat({}, '[HARDCOPY_STATUS_UPDATE]', { requestId: 'r1', status: 'CLAIMED' });
+    expect((await call({ kind: 'record_ready', message_id: claimed.id })).body.result).toBe('skipped: not ready');
+
+    db.profiles.find((p: { id: string }) => p.id === 'u1').is_active = false;
+    const blocked = ready();
+    expect((await call({ kind: 'record_ready', message_id: blocked.id })).body.result).toBe('skipped: rider is blocked');
+    expect((await call({ kind: 'record_ready' })).status).toBe(400);
+    expect(sent).toHaveLength(0);
+  });
+});

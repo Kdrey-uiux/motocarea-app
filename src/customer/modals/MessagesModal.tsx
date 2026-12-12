@@ -5,13 +5,15 @@ import { ChatMessage, ServiceTicket, UserProfile } from '../../types/dashboard';
 import { riderChatState, RiderChatState } from '../../utils/riderBookingState';
 import {
   Send,
-  MessageSquare,
   Loader2,
   X,
   ChevronDown,
 } from '../../components/icons';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
-import { AUTO_REPLY_LABEL, autoReplyText, isSystemMessage } from '../../utils/systemMessages';
+import { autoReplyText, isRecordUpdateEcho } from '../../utils/systemMessages';
+import { SHOP_DISPLAY_NAME, useShopInfo } from '../../utils/shopInfo';
+import { parseOpenHours, shopOpenStatus } from '../../utils/shopHours';
+import { useShopClosures } from '../../utils/shopClosures';
 import { formatDayDate } from '../../utils/dates';
 import { Skeleton, SkeletonGroup } from '../../components/ui/Skeleton';
 
@@ -83,11 +85,40 @@ function formatMessageTime(dateStr: string): string {
   return new Date(dateStr).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-/** Who wrote a message, as shown above it */
-function senderLabel(msg: ChatMessage): string {
-  if (msg.sender_role === 'customer') return 'You';
-  if (autoReplyText(msg.message) !== null) return AUTO_REPLY_LABEL;
-  return isSystemMessage(msg.message) ? 'MotoCare' : 'Shop';
+/** Messages from the same side within 10 minutes sit together (one avatar, one time) */
+const sameSide = (a: ChatMessage, b: ChatMessage) =>
+  (a.sender_role === 'customer') === (b.sender_role === 'customer') &&
+  new Date(a.created_at).toDateString() === new Date(b.created_at).toDateString() &&
+  Math.abs(new Date(b.created_at).getTime() - new Date(a.created_at).getTime()) < 10 * 60 * 1000;
+
+/** "Open now" or "Closed now · Opens tomorrow 8:00 AM" (Philippine time) */
+function openStatusText(status: { open: boolean; opensAt: number | null }): string {
+  if (status.open || status.opensAt === null) return 'Open now · We reply here during shop hours';
+  const ph = (ms: number, opts: Intl.DateTimeFormatOptions) => new Date(ms).toLocaleString('en-US', { timeZone: 'Asia/Manila', ...opts });
+  const day = (ms: number) => ph(ms, { year: 'numeric', month: '2-digit', day: '2-digit' });
+  const now = Date.now();
+  const time = ph(status.opensAt, { hour: 'numeric', minute: '2-digit' });
+  const when =
+    day(status.opensAt) === day(now)
+      ? time
+      : day(status.opensAt) === day(now + 86_400_000)
+      ? `tomorrow ${time}`
+      : `${ph(status.opensAt, { weekday: 'short' })} ${time}`;
+  return `Closed now · Opens ${when}`;
+}
+
+/** The shop's picture in the chat */
+function ShopAvatar({ size = 'sm' }: { size?: 'sm' | 'lg' }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`shrink-0 rounded-full bg-gradient-to-br from-orange-500 to-amber-500 text-white font-bold flex items-center justify-center ${
+        size === 'lg' ? 'w-14 h-14 text-base' : 'w-7 h-7 text-[10px]'
+      }`}
+    >
+      GM
+    </span>
+  );
 }
 
 function getDateDividerLabel(dateStr: string): string {
@@ -143,6 +174,16 @@ export default function MessagesModal({
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const shop = useShopInfo();
+  const closures = useShopClosures();
+  // Checked again every minute, so "Open now" turns into "Closed now" at closing time
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    if (!isOpen) return;
+    const timer = window.setInterval(() => setClock(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, [isOpen]);
+  const statusText = openStatusText(shopOpenStatus(clock, parseOpenHours(shop.openHours, closures)));
   const feedRef = useRef<HTMLDivElement>(null);
 
   // The part of the screen the rider can see. On phones the keyboard covers the bottom,
@@ -186,7 +227,7 @@ export default function MessagesModal({
         .order('created_at', { ascending: true });
 
       if (!error && data) {
-        setMessages(data as ChatMessage[]);
+        setMessages((data as ChatMessage[]).filter((m) => !isRecordUpdateEcho(m)));
       }
       setLoading(false);
     };
@@ -205,10 +246,20 @@ export default function MessagesModal({
         },
         (payload) => {
           const newMsg = payload.new as ChatMessage;
+          if (isRecordUpdateEcho(newMsg)) return;
           setMessages((prev) => {
             if (prev.some((m) => m.id === newMsg.id)) return prev;
             return [...prev, newMsg];
           });
+        }
+      )
+      // The shop opened the chat: the rider's messages turn "Seen"
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'messages', filter: `user_id=eq.${userId}` },
+        (payload) => {
+          const changed = payload.new as ChatMessage;
+          setMessages((prev) => prev.map((m) => (m.id === changed.id ? { ...m, is_read: changed.is_read } : m)));
         }
       )
       .subscribe();
@@ -288,11 +339,11 @@ export default function MessagesModal({
 
     switch (tag) {
       case 'HARDCOPY_REQUEST':
-        return notice('Maintenance record requested', 'text-white', [bike, data.purpose && `For: ${data.purpose}`]);
+        return notice('Maintenance record requested', 'text-white', [bike, data.purpose && `For: ${String(data.purpose).replace(/^for\s+/i, '')}`]);
       case 'HARDCOPY_STATUS_UPDATE':
         return data.status === 'READY_FOR_PICKUP'
-          ? notice('Maintenance record ready', 'text-orange-700', [data.message || 'Bring your motorcycle and OR/CR to the shop.'])
-          : notice('Maintenance record claimed', 'text-slate-900', [data.message || bike]);
+          ? notice('Maintenance record ready', 'text-orange-700', [bike, 'Pick it up at the shop.'])
+          : notice('Maintenance record claimed', 'text-slate-900', [bike, 'Thank you!']);
       case 'BOOKING_REMINDER':
         return notice('Drop-off today', 'text-orange-700', [
           `Bring your ${bike || 'motorcycle'} in the ${data.timeWindow || 'time you picked'}.`,
@@ -369,9 +420,14 @@ export default function MessagesModal({
           // Tablets/computers only: phones just close it (no folding down)
           onClick={isDock ? () => window.matchMedia('(min-width: 640px)').matches && setMinimized((m) => !m) : undefined}
         >
-          <div className="min-w-0">
-            <h2 className="text-sm font-bold text-slate-900">Chat with the shop</h2>
-            <p className="text-xs text-slate-500">We reply during shop hours</p>
+          <div className="min-w-0 flex items-center gap-3">
+            <span className="hidden min-[360px]:block"><ShopAvatar /></span>
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-slate-900 truncate">
+                {SHOP_DISPLAY_NAME} <span className="font-medium text-slate-400">(MotoCare)</span>
+              </h2>
+              <p className={`text-xs truncate ${statusText.startsWith('Open') ? 'text-emerald-700' : 'text-slate-500'}`}>{statusText}</p>
+            </div>
           </div>
 
           <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
@@ -423,60 +479,61 @@ export default function MessagesModal({
             </SkeletonGroup>
           ) : messages.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center p-6 space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-orange-50 text-orange-600 flex items-center justify-center">
-                <MessageSquare className="w-6 h-6" />
-              </div>
+              <ShopAvatar size="lg" />
               <div className="space-y-1">
-                <p className="text-sm font-bold text-slate-800">Hi, {userProfile?.full_name?.split(' ')[0] || 'Rider'}!</p>
-                <p className="text-xs text-slate-500 max-w-xs leading-relaxed">
-                  No messages yet. Ask about your booking or repair: tap a question below or type your own.
+                <p className="text-sm font-bold text-slate-900">
+                  {SHOP_DISPLAY_NAME} <span className="font-medium text-slate-400">(MotoCare)</span>
+                </p>
+                <p className="text-xs text-slate-500">{shop.hours}</p>
+                <p className="pt-2 text-sm text-slate-600 max-w-xs leading-relaxed">
+                  Hi, {userProfile?.full_name?.split(' ')[0] || 'Rider'}! Ask about your booking or repair. Tap a question below or type your own.
                 </p>
               </div>
             </div>
           ) : (
             messages.map((msg, idx) => {
               const isMe = msg.sender_role === 'customer';
-              const timeFormatted = formatMessageTime(msg.created_at);
-
               const prevMsg = idx > 0 ? messages[idx - 1] : null;
+              const nextMsg = idx < messages.length - 1 ? messages[idx + 1] : null;
               const isNewDay =
-                !prevMsg ||
-                new Date(msg.created_at).toDateString() !== new Date(prevMsg.created_at).toDateString();
-              const dividerLabel = getDateDividerLabel(msg.created_at);
-              const sender = senderLabel(msg);
-              // Same sender again within 10 minutes: no second name/time line, bubbles sit close
-              const sameRun =
-                !!prevMsg &&
-                !isNewDay &&
-                senderLabel(prevMsg) === sender &&
-                new Date(msg.created_at).getTime() - new Date(prevMsg.created_at).getTime() < 10 * 60 * 1000;
+                !prevMsg || new Date(msg.created_at).toDateString() !== new Date(prevMsg.created_at).toDateString();
+              // Like Messenger: one avatar and one time per group of messages from the same side
+              const firstOfRun = !prevMsg || isNewDay || !sameSide(prevMsg, msg);
+              const lastOfRun = !nextMsg || !sameSide(msg, nextMsg);
+              const isAuto = !isMe && autoReplyText(msg.message) !== null;
+              const isLastMine = isMe && !messages.slice(idx + 1).some((m) => m.sender_role === 'customer');
+              const caption = [
+                isAuto && 'Automatic reply',
+                (lastOfRun || isAuto) && formatMessageTime(msg.created_at),
+              ]
+                .filter(Boolean)
+                .join(' · ');
 
               return (
-                <div key={msg.id} className={sameRun ? 'pt-0.5' : 'pt-2.5 first:pt-0'}>
+                <div key={msg.id} className={firstOfRun ? 'pt-3 first:pt-0' : 'pt-0.5'}>
                   {isNewDay && (
-                    <div className="flex items-center justify-center mb-2">
-                      <span className="text-[11px] font-semibold text-slate-400">
-                        {dividerLabel}
-                      </span>
+                    <div className="flex items-center justify-center mb-3">
+                      <span className="text-[11px] font-semibold text-slate-400">{getDateDividerLabel(msg.created_at)}</span>
                     </div>
                   )}
 
-                  <div className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
-                    {!sameRun && (
-                      <div className="text-[11px] text-slate-400 mb-1 px-1 font-medium">
-                        {isMe ? timeFormatted : `${sender} · ${timeFormatted}`}
-                      </div>
-                    )}
+                  <div className={`flex items-end gap-2 ${isMe ? 'justify-end' : 'justify-start'}`}>
+                    {!isMe && (lastOfRun ? <ShopAvatar /> : <span className="w-7 shrink-0" aria-hidden="true" />)}
                     <div
-                      className={`max-w-[85%] ${isPage ? 'sm:max-w-[70%]' : ''} px-3.5 py-2.5 rounded-2xl text-sm leading-relaxed break-words ${
+                      className={`min-w-0 max-w-[80%] ${isPage ? 'sm:max-w-[65%]' : ''} px-3.5 py-2.5 text-sm leading-relaxed break-words rounded-2xl ${
                         isMe
-                          ? 'bg-orange-500 text-white rounded-br-md'
-                          : 'bg-white border border-slate-200/80 text-slate-800 rounded-bl-md shadow-2xs'
+                          ? `bg-orange-500 text-white ${lastOfRun ? 'rounded-br-md' : ''}`
+                          : `bg-white border border-slate-200/80 text-slate-800 shadow-2xs ${lastOfRun ? 'rounded-bl-md' : ''}`
                       }`}
                     >
                       {renderMessageContent(msg.message)}
                     </div>
                   </div>
+                  {(caption || (isLastMine && msg.is_read)) && (
+                    <p className={`text-[11px] text-slate-400 mt-1 px-1 ${isMe ? 'text-right' : 'pl-10'}`}>
+                      {[caption, isLastMine && msg.is_read && 'Seen'].filter(Boolean).join(' · ')}
+                    </p>
+                  )}
                 </div>
               );
             })

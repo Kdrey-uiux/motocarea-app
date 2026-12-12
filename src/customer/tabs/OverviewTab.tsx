@@ -28,7 +28,6 @@ import { formatPauseDate, MISSED_POLICY, MissedSummary } from '../../lib/missedP
 import {
   getNextService,
   formatServiceDate,
-  describeDaysLeft,
   nextServiceShort,
   PMS_INTERVAL_MONTHS,
   suggestBikeToBook,
@@ -762,18 +761,18 @@ export default function OverviewTab({
         viewport={{ once: true, margin: '0px 0px -10% 0px' }}
         transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
       >
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
           <div className="min-w-0">
-            <h3 className="text-base font-bold text-slate-900">Maintenance schedule</h3>
+            <h3 className="text-base font-bold text-slate-900">Maintenance reminder</h3>
             <p className="text-sm text-slate-500">
-              Every {PMS_INTERVAL_MONTHS} months. We email you before it&apos;s due, plus a short care tip each month.
+              A friendly reminder {PMS_INTERVAL_MONTHS} months after the last service, by email. Come in sooner if something feels wrong.
             </p>
           </div>
           {onViewHistoryClick && serviceHistory.length > 0 && (
             <button
               type="button"
               onClick={onViewHistoryClick}
-              className={BTN_SECONDARY}
+              className={`${BTN_SECONDARY} self-start`}
             >
               View history <ChevronRight className="w-4 h-4" />
             </button>
@@ -781,32 +780,76 @@ export default function OverviewTab({
         </div>
 
         {motorcycles.length === 0 ? (
-          <p className="text-sm text-slate-500">Add your motorcycle to see its schedule here.</p>
+          // No motorcycle yet: say what this card will do, and the one step to get there
+          <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 px-5 py-7 text-center">
+            <span className="mx-auto w-11 h-11 rounded-full bg-white border border-slate-200 text-orange-500 flex items-center justify-center">
+              <Bike className="w-5 h-5" />
+            </span>
+            <p className="mt-3 text-sm font-semibold text-slate-900">No motorcycle yet</p>
+            <p className="mt-1 text-sm text-slate-500 max-w-sm mx-auto">
+              Add your motorcycle and we&apos;ll remind you when it&apos;s time for a check-up.
+            </p>
+            {onAddMotorcycle && (
+              <button type="button" onClick={onAddMotorcycle} className={`${BTN_PRIMARY} mt-4`}>
+                Add motorcycle
+              </button>
+            )}
+          </div>
         ) : (
-          <ul className="divide-y divide-slate-100 border-t border-slate-100">
+          <ul className={`grid gap-2.5 ${motorcycles.length > 1 ? 'sm:grid-cols-2' : ''}`}>
             {motorcycles.map((bike) => {
               const info = getNextService(bike, serviceHistory);
-              const tone =
-                info.status === 'OVERDUE' ? 'text-orange-700' : info.status === 'DUE_SOON' ? 'text-orange-600' : 'text-slate-600';
+              const open = activeTickets.find((t) => t.motorcycle_id === bike.id) ?? null;
+              const openState = open ? bikeStateOf(open) : null;
+              const due = info.daysLeft !== null && info.daysLeft <= 0;
+              const soon = info.status === 'DUE_SOON';
               return (
-                <li key={bike.id} className="py-3 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-4">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-slate-900 break-words">{bike.model}</p>
-                    <p className="text-[13px] text-slate-500">{bike.plate_number}</p>
-                  </div>
-                  {info.status === 'NO_RECORD' ? (
-                    <p className="text-sm text-slate-500 sm:text-right">Starts after its first service with us</p>
-                  ) : (
-                    <div className="text-sm sm:text-right">
-                      <p className="text-slate-900">
-                        <span className="text-slate-500">Next</span>{' '}
-                        <span className="font-semibold">{nextServiceShort(info)}</span>
-                        {info.daysLeft !== null && <span className={`font-semibold ${tone}`}> · {describeDaysLeft(info.daysLeft)}</span>}
-                      </p>
-                      <p className="text-[13px] text-slate-500">
-                        Last service {info.lastServiceDate ? formatServiceDate(info.lastServiceDate) : '—'}
-                      </p>
+                <li
+                  key={bike.id}
+                  className={`rounded-2xl border p-4 flex flex-col gap-3 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-12px_rgba(15,23,42,0.25)] ${
+                    due && !open ? 'border-orange-200 bg-orange-50/50' : 'border-slate-200/80 bg-white'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex items-center gap-3">
+                      <span className="shrink-0 w-11 h-11 rounded-xl bg-orange-50 text-orange-500 flex items-center justify-center" aria-hidden="true">
+                        <Bike className="w-6 h-6" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-900 break-words">{bike.model}</p>
+                        <p className="text-[13px] text-slate-500">{bike.plate_number}</p>
+                      </div>
                     </div>
+                    {open && (
+                      <span className="shrink-0 text-xs font-semibold text-slate-500">
+                        {openState === 'ready' ? 'Ready for pickup' : openState === 'in_shop' ? 'At the shop' : 'Booked'}
+                      </span>
+                    )}
+                  </div>
+
+                  {info.status === 'NO_RECORD' ? (
+                    <p className="text-sm text-slate-500 pt-3 border-t border-slate-100">Reminders start after its first service with us.</p>
+                  ) : (
+                    <>
+                      <div className="pt-3 border-t border-slate-100">
+                        {due ? (
+                          <p className="text-sm font-semibold text-orange-700">Time for a check-up</p>
+                        ) : (
+                          <p className="text-sm text-slate-600">
+                            We&apos;ll remind you on{' '}
+                            <span className={`font-semibold ${soon ? 'text-orange-600' : 'text-slate-900'}`}>{nextServiceShort(info)}</span>
+                          </p>
+                        )}
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          Last service {info.lastServiceDate ? formatServiceDate(info.lastServiceDate) : '—'}
+                        </p>
+                      </div>
+                      {(due || soon) && !open && (
+                        <button type="button" onClick={() => onBookClick(bike.id)} className={`${BTN_PRIMARY} self-start`}>
+                          Book a check-up
+                        </button>
+                      )}
+                    </>
                   )}
                 </li>
               );

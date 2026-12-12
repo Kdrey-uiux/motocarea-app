@@ -13,6 +13,7 @@ import {
   SignOutIcon,
   X,
   Calendar,
+  Stamp,
   PanelLeft,
   LucideIcon,
 } from '../../components/icons';
@@ -29,6 +30,8 @@ interface InternalSidebarProps {
   messagesCount: number;
   /** Reviews waiting for approval */
   pendingReviewsCount?: number;
+  /** Maintenance record requests not printed yet */
+  recordsCount?: number;
   currentRole: UserRole;
   onLogout?: () => void;
   isMobileOpen: boolean;
@@ -158,6 +161,7 @@ export default function InternalSidebar({
   queueCount,
   messagesCount,
   pendingReviewsCount = 0,
+  recordsCount = 0,
   currentRole,
   onLogout,
   isMobileOpen,
@@ -194,6 +198,14 @@ export default function InternalSidebar({
           label: 'Reviews',
           icon: Star,
           badge: pendingReviewsCount > 0 ? pendingReviewsCount : undefined,
+          badgeTone: 'alert',
+        },
+        // Same name as the Records button in the header
+        {
+          id: 'records',
+          label: 'Records',
+          icon: Stamp,
+          badge: recordsCount > 0 ? recordsCount : undefined,
           badgeTone: 'alert',
         },
       ],

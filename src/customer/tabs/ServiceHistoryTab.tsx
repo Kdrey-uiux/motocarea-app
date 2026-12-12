@@ -269,17 +269,13 @@ export default function ServiceHistoryTab({
             </p>
           </div>
 
-          {recordBikes.length > 0 && (
+          {/* Hidden once every motorcycle has an open request: the notice below shows where it is */}
+          {requestableBikes.length > 0 && (
             <button
               type="button"
               onClick={() => setIsRequestModalOpen(true)}
-              disabled={requestableBikes.length === 0}
               className={`${BTN_SECONDARY} w-full sm:w-auto`}
-              title={
-                requestableBikes.length === 0
-                  ? 'You already requested this. See the notice below.'
-                  : 'Ask the shop for a verified maintenance record'
-              }
+              title="Ask the shop for a verified maintenance record"
             >
               <Stamp className="w-4 h-4 text-orange-500 shrink-0" />
               Request maintenance record
@@ -296,10 +292,12 @@ export default function ServiceHistoryTab({
               </p>
               <p className="text-xs text-slate-500 mt-0.5 break-words">
                 {[latestActiveHardcopy.bikeModel, latestActiveHardcopy.plateNumber].filter(Boolean).join(' · ')}
-                {latestActiveHardcopy.purpose ? ` · For ${latestActiveHardcopy.purpose}` : ''}
+                {latestActiveHardcopy.purpose
+                  ? ` · For ${latestActiveHardcopy.purpose.charAt(0).toLowerCase()}${latestActiveHardcopy.purpose.slice(1)}`
+                  : ''}
                 {' · '}
                 {latestActiveHardcopy.status === 'READY_FOR_PICKUP'
-                  ? 'Bring your motorcycle and OR/CR to the shop to get it.'
+                  ? 'Pick it up at the shop.'
                   : "We'll let you know when it's ready."}
               </p>
             </div>
@@ -315,7 +313,8 @@ export default function ServiceHistoryTab({
         {serviceHistory.length > 0 && (
           <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
             {(
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Status">
+              // Phones: one row that scrolls sideways (edge to edge) instead of squeezing four chips
+              <div className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-3 px-3 sm:mx-0 sm:px-0 sm:flex-wrap sm:overflow-visible" role="group" aria-label="Status">
                 {statusChips.map((chip) => {
                   const isOn = statusFilter === chip.key;
                   return (
@@ -327,7 +326,7 @@ export default function ServiceHistoryTab({
                         setPage(1);
                       }}
                       aria-pressed={isOn}
-                      className={`flex-auto sm:flex-none h-9 px-2.5 sm:px-4 rounded-full text-xs min-[400px]:text-[13px] sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
+                      className={`shrink-0 h-9 px-3.5 sm:px-4 rounded-full text-[13px] sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
                         isOn
                           ? 'bg-orange-500 text-white'
                           : chip.count === 0
@@ -514,22 +513,12 @@ export default function ServiceHistoryTab({
                         <span>{formatHistoryDate(item)}</span>
                         <span aria-hidden="true" className="text-slate-300">·</span>
                         <CopyTicketCode code={item.ticket_code} />
-                        {item.assigned_mechanic && (
-                          <>
-                            <span aria-hidden="true" className="text-slate-300">·</span>
-                            <span>{item.assigned_mechanic}</span>
-                          </>
-                        )}
-                        {(() => {
-                          const review = status.key === 'released' ? parseTicketReview(item.notes) : null;
-                          return review ? (
-                            <>
-                              <span aria-hidden="true" className="text-slate-300">·</span>
-                              <span>Rated {review.rating}/5</span>
-                            </>
-                          ) : null;
-                        })()}
                       </p>
+                      {(() => {
+                        const review = status.key === 'released' ? parseTicketReview(item.notes) : null;
+                        const extra = [item.assigned_mechanic, review ? `Rated ${review.rating}/5` : ''].filter(Boolean);
+                        return extra.length > 0 ? <p className="text-xs text-slate-500 break-words">{extra.join(' · ')}</p> : null;
+                      })()}
                     </div>
                     {/* Buttons fill the row (one = full width, two = half each) */}
                     <div className="mt-auto flex items-center gap-2 [&>button]:h-10">{renderActions(item, true)}</div>

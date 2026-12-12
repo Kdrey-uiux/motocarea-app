@@ -2,6 +2,9 @@ import { useMemo } from 'react';
 import { DEFAULT_SITE_CONTENT, useSiteContent } from './siteContent';
 
 const SHOP_NAME = 'MotoCare Motorcycle Workshop';
+
+/** The shop riders talk to in the chat (MotoCare is the app; this is the shop itself) */
+export const SHOP_DISPLAY_NAME = 'Garahe Motoworks';
 // The exact pin of the shop building; used until the owner changes the address
 const DEFAULT_MAPS_QUERY = '14.8152686,120.9882518';
 

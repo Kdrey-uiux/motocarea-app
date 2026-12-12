@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { hasOpenRecordRequest, recordEligibleBikes } from '../../src/lib/hardcopyService';
-import { normalizeRecordNo, parseOdometer, recordDate, recordSummary } from '../../src/lib/maintenanceRecord';
+import { normalizeRecordNo, recordDate, recordSummary } from '../../src/lib/maintenanceRecord';
 import { isRealPlate } from '../../src/lib/riderMotorcycles';
 
 const sql = readFileSync('supabase/migrations/42_verified_maintenance_record.sql', 'utf8');
@@ -15,12 +15,6 @@ describe('maintenance record', () => {
     expect(normalizeRecordNo('--')).toBe('');
   });
 
-  it('accepts only a usable odometer reading', () => {
-    expect(parseOdometer('12,345 km')).toBe(12345);
-    expect(parseOdometer('0')).toBeNull();
-    expect(parseOdometer('')).toBeNull();
-    expect(parseOdometer('1234567')).toBeNull();
-  });
 
   it('sums up the services, whatever their order', () => {
     const s = recordSummary({
@@ -63,6 +57,14 @@ describe('maintenance record', () => {
     );
     expect(publicFn.length).toBeGreaterThan(100);
     expect(publicFn).not.toMatch(/owner_id|issued_by|request_id|full_name|phone|email|mechanic|ticket_code|estimate/);
+  });
+
+  it('migration 48: the shop just prints the requested motorcycle (no odometer, no editing)', () => {
+    const simple = readFileSync('supabase/migrations/48_simple_maintenance_record.sql', 'utf8');
+    expect(simple).toMatch(/issue_maintenance_record\(\s*p_owner_id UUID,\s*p_request_id TEXT,\s*p_motorcycle_id UUID\s*\)/);
+    expect(simple).toMatch(/IF NOT public\.is_workshop_user\(\)/);
+    expect(simple).toMatch(/WHERE id = p_motorcycle_id AND user_id = p_owner_id/);
+    expect(simple).not.toMatch(/UPDATE public\.motorcycles/);
   });
 
   it('only the shop can make a record', () => {

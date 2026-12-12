@@ -167,7 +167,7 @@ export default function RequestHardcopyModal({
             />
           </label>
 
-          <p className="mt-3 text-sm text-slate-500 leading-relaxed">We'll message you when it's ready. Bring your motorcycle and its OR/CR to the shop.</p>
+          <p className="mt-3 text-sm text-slate-500 leading-relaxed">We'll email and message you when it's ready. Then just pick it up at the shop.</p>
         </div>
 
         <div className="px-5 sm:px-7 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-7 grid grid-cols-2 gap-2.5">

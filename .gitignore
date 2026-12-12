@@ -46,3 +46,6 @@ supabase/scripts/local-test/output/
 # Data backups (personal data): never commit
 motocare-backup-*.json
 motocare-backup-*.csv
+
+# Supabase CLI (local login and linked project)
+supabase/.temp/

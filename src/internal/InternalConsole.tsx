@@ -34,7 +34,7 @@ import DispatchTicketModal from './modals/DispatchTicketModal';
 import Stage5BillingModal from './modals/Stage5BillingModal';
 import OfficialReceiptPrintModal from './modals/OfficialReceiptPrintModal';
 import JobOrderPrintModal from './modals/JobOrderPrintModal';
-import HardcopyRequestsModal from './modals/HardcopyRequestsModal';
+import InternalRecordsTab from './tabs/InternalRecordsTab';
 import InternalReviewsTab from './tabs/InternalReviewsTab';
 import { HardcopyRequest, fetchHardcopyRequests, HARDCOPY_BROADCAST_CHANNEL } from '../lib/hardcopyService';
 
@@ -54,6 +54,7 @@ import InternalSettingsTab from './tabs/InternalSettingsTab';
 import InternalServicesTab from './tabs/InternalServicesTab';
 import { startWorkshopSettingsSync } from '../lib/sharedSettings';
 import ConsolePageSkeleton from './components/ConsolePageSkeleton';
+import { playChatSound } from '../lib/chatSound';
 
 /**
  * Every ticket with its motorcycle and the customer's name/phone.
@@ -291,7 +292,6 @@ export default function InternalConsole() {
   const [isJobOrderOpen, setIsJobOrderOpen] = useState(false);
 
   const [hardcopyRequests, setHardcopyRequests] = useState<HardcopyRequest[]>([]);
-  const [isHardcopyOpen, setIsHardcopyOpen] = useState(false);
 
   // BFCache Interceptor: Disallows viewing console via browser Back button after logout
   useEffect(() => {
@@ -429,6 +429,8 @@ export default function InternalConsole() {
       .channel('internal_messages_notif')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload) => {
         if (payload.new?.sender_role === 'customer') {
+          // A new message from a rider: a short ding (Settings › Sound for new messages)
+          playChatSound();
           setNotifications((prev) => [
             {
               id: `notif-${Date.now()}`,
@@ -587,6 +589,7 @@ export default function InternalConsole() {
         queueCount={queueCount}
         messagesCount={actionData.chatsToAnswer.length}
         pendingReviewsCount={actionData.pendingReviews.length}
+        recordsCount={pendingHardcopyCount}
         currentRole={currentRole}
         onLogout={() => setIsLogoutConfirmOpen(true)}
         isMobileOpen={isMobileSidebarOpen}
@@ -605,7 +608,7 @@ export default function InternalConsole() {
           onMarkNotificationRead={handleMarkNotifRead}
           onClearNotifications={handleClearNotifs}
           pendingHardcopyCount={pendingHardcopyCount}
-          onOpenHardcopyModal={openHardcopyCount > 0 ? () => setIsHardcopyOpen(true) : undefined}
+          onOpenHardcopyModal={openHardcopyCount > 0 ? () => navigateToTab('records') : undefined}
           isDarkTheme={isDarkTheme}
           onChangeTheme={setThemePreference}
           isSidebarCollapsed={isSidebarCollapsed}
@@ -681,6 +684,14 @@ export default function InternalConsole() {
           )}
 
 
+
+          {activeTab === 'records' && (
+            <InternalRecordsTab
+              requests={hardcopyRequests}
+              onRefresh={loadHardcopies}
+              currentStaffName={currentUserName}
+            />
+          )}
 
           {!showPageSkeleton && activeTab === 'calendar' && (
             <InternalCalendarTab
@@ -784,14 +795,6 @@ export default function InternalConsole() {
         ticket={jobOrderTicket}
         isOpen={isJobOrderOpen}
         onClose={() => setIsJobOrderOpen(false)}
-      />
-
-      <HardcopyRequestsModal
-        isOpen={isHardcopyOpen}
-        onClose={() => setIsHardcopyOpen(false)}
-        requests={hardcopyRequests}
-        onRefresh={loadHardcopies}
-        currentStaffName={currentUserName}
       />
 
       <ConfirmLogoutModal isOpen={isLogoutConfirmOpen} onClose={closeLogoutConfirm} onConfirm={handleLogout} />

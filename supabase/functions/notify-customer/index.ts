@@ -12,6 +12,7 @@
 //   The 9:00 AM run also sends the monthly care tip (migration 46): 1 to 12 months after the last
 //   released service, except month 6 (the maintenance reminder). Riders can turn tips off in Settings.
 //   { "kind": "care_tip_test", "ticket_id": "...", "month": 1 }  sample care tip now, for testing (can repeat)
+//   { "kind": "record_ready", "message_id": "..." }  maintenance record ready for pickup (migration 47; once per request)
 //
 // Each email is sent at most once (public.notification_log), and only when the ticket
 // really is in that state, so calling this endpoint by hand cannot spam a customer.
@@ -146,9 +147,11 @@ function manilaKey(ts: string): string {
 }
 
 /** YYYY-MM-DD plus whole months, rolling over like the dashboard does (Aug 31 + 6 months = Mar 3) */
+/** Some months later, kept inside the month: Aug 31 + 6 = Feb 28. Same as addMonthsKey in src/utils/serviceSchedule.ts */
 function addMonthsKey(key: string, months: number): string {
   const [y, m, d] = key.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1 + months, d)).toISOString().slice(0, 10);
+  const lastDay = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + months, Math.min(d, lastDay))).toISOString().slice(0, 10);
 }
 
 /** When a released ticket was released: paid_at is set at release, else the last update */
@@ -250,6 +253,41 @@ function windowEnd(notes: string | null): string | null {
 async function riderEmail(userId: string, profileEmail: string | null | undefined): Promise<string | null> {
   const { data } = await supabase.auth.admin.getUserById(userId);
   return data?.user?.email || profileEmail || null;
+}
+
+function button(href: string, label: string, primary: boolean): string {
+  return `<a href="${href}" style="display:inline-block;margin:8px 8px 0 0;${
+    primary ? 'background:#f97316;color:#ffffff;' : 'background:#ffffff;color:#0f172a;border:1px solid #e2e8f0;'
+  }text-decoration:none;font-weight:700;padding:12px 20px;border-radius:999px">${label}</a>`;
+}
+
+/** The look every email shares: logo, white card, greeting, lines, buttons, shop details */
+function emailLayout(e: {
+  label: string;
+  heading: string;
+  name: string;
+  lines: string[];
+  buttons: string[];
+  shop: ShopInfo;
+  footerNote?: string;
+}): string {
+  return `<!doctype html>
+<html><body style="margin:0;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif;color:#0f172a">
+  <div style="max-width:520px;margin:0 auto;padding:24px 16px">
+    <div style="font-size:20px;font-weight:800;margin-bottom:16px">Moto<span style="color:#f97316">Care</span></div>
+    <div style="background:#ffffff;border-radius:16px;padding:24px">
+      <p style="margin:0 0 4px;color:#64748b;font-size:13px">${e.label}</p>
+      <h1 style="margin:0 0 16px;font-size:22px">${e.heading}</h1>
+      <p style="margin:0 0 12px;font-size:15px">Hi ${escapeHtml(e.name)},</p>
+      ${e.lines.map((line) => `<p style="margin:0 0 12px;font-size:15px;line-height:1.5">${line}</p>`).join('')}
+      ${e.buttons.filter(Boolean).join('\n      ')}
+    </div>
+    <p style="margin:16px 0 0;font-size:12px;color:#64748b;line-height:1.6">
+      MotoCare Motorcycle Workshop<br>${escapeHtml(e.shop.address)}<br>${escapeHtml(e.shop.phone)} · ${escapeHtml(e.shop.hours)}
+    </p>${e.footerNote ? `
+    <p style="margin:8px 0 0;font-size:12px;color:#64748b">${e.footerNote}</p>` : ''}
+  </div>
+</body></html>`;
 }
 
 function buildEmail(
@@ -378,35 +416,26 @@ function buildEmail(
   };
   const c = copy[kind];
 
-  const button = (href: string, label: string, primary: boolean) =>
-    `<a href="${href}" style="display:inline-block;margin:8px 8px 0 0;${
-      primary ? 'background:#f97316;color:#ffffff;' : 'background:#ffffff;color:#0f172a;border:1px solid #e2e8f0;'
-    }text-decoration:none;font-weight:700;padding:12px 20px;border-radius:999px">${label}</a>`;
-
-  const html = `<!doctype html>
-<html><body style="margin:0;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif;color:#0f172a">
-  <div style="max-width:520px;margin:0 auto;padding:24px 16px">
-    <div style="font-size:20px;font-weight:800;margin-bottom:16px">Moto<span style="color:#f97316">Care</span></div>
-    <div style="background:#ffffff;border-radius:16px;padding:24px">
-      <p style="margin:0 0 4px;color:#64748b;font-size:13px">${kind === 'maintenance' ? 'Preventive maintenance' : kind === 'care_tip' ? 'Monthly care tip' : `Ticket ${escapeHtml(t.ticket_code)}`}</p>
-      <h1 style="margin:0 0 16px;font-size:22px">${c.heading}</h1>
-      <p style="margin:0 0 12px;font-size:15px">Hi ${escapeHtml(name)},</p>
-      ${c.lines.map((line) => `<p style="margin:0 0 12px;font-size:15px;line-height:1.5">${line}</p>`).join('')}
-      ${kind === 'maintenance' && siteUrl ? button(`${siteUrl}/dashboard/book`, 'Book a service', true) : ''}
-      ${kind === 'care_tip' && siteUrl ? button(`${siteUrl}/dashboard/book`, 'Book a check-up', false) : ''}
-      ${trackUrl && kind !== 'missed' && kind !== 'maintenance' && kind !== 'care_tip' ? button(trackUrl, c.showReschedule ? 'View your booking' : 'Track your repair', true) : ''}
-      ${c.showReschedule && dashboardUrl ? button(dashboardUrl, kind === 'missed' ? 'Pick a new date' : "Can't make it? Pick a new date", false) : ''}
-    </div>
-    <p style="margin:16px 0 0;font-size:12px;color:#64748b;line-height:1.6">
-      MotoCare Motorcycle Workshop<br>${escapeHtml(shop.address)}<br>${escapeHtml(shop.phone)} · ${escapeHtml(shop.hours)}
-    </p>${
+  const buttons = [
+    kind === 'maintenance' && siteUrl ? button(`${siteUrl}/dashboard/book`, 'Book a service', true) : '',
+    kind === 'care_tip' && siteUrl ? button(`${siteUrl}/dashboard/book`, 'Book a check-up', false) : '',
+    trackUrl && kind !== 'missed' && kind !== 'maintenance' && kind !== 'care_tip'
+      ? button(trackUrl, c.showReschedule ? 'View your booking' : 'Track your repair', true)
+      : '',
+    c.showReschedule && dashboardUrl ? button(dashboardUrl, kind === 'missed' ? 'Pick a new date' : "Can't make it? Pick a new date", false) : '',
+  ];
+  const html = emailLayout({
+    label: kind === 'maintenance' ? 'Preventive maintenance' : kind === 'care_tip' ? 'Monthly care tip' : `Ticket ${escapeHtml(t.ticket_code)}`,
+    heading: c.heading,
+    name,
+    lines: c.lines,
+    buttons,
+    shop,
+    footerNote:
       kind === 'care_tip' && siteUrl
-        ? `
-    <p style="margin:8px 0 0;font-size:12px;color:#64748b">Don't want these tips? <a href="${siteUrl}/dashboard/settings#emails" style="color:#ea580c">Turn them off in Settings</a>.</p>`
-        : ''
-    }
-  </div>
-</body></html>`;
+        ? `Don't want these tips? <a href="${siteUrl}/dashboard/settings#emails" style="color:#ea580c">Turn them off in Settings</a>.`
+        : '',
+  });
 
   return { subject: c.subject, html };
 }
@@ -489,6 +518,98 @@ async function notify(
   }
 }
 
+interface MessageRow {
+  id: string;
+  user_id: string;
+  sender_role: string;
+  message: string | null;
+  created_at: string;
+}
+
+const STATUS_TAG = '[HARDCOPY_STATUS_UPDATE]';
+const REQUEST_TAG = '[HARDCOPY_REQUEST]';
+
+/** The JSON after a tag like [HARDCOPY_STATUS_UPDATE], or null */
+function tagJson(text: string | null, tag: string): Record<string, unknown> | null {
+  if (!text?.startsWith(tag)) return null;
+  try {
+    const value = JSON.parse(text.slice(tag.length).trim());
+    return value && typeof value === 'object' ? (value as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Maintenance record ready (migration 47): the shop marked a rider's request "Ready for pickup".
+ * The request lives in the rider's chat (src/lib/hardcopyService.ts), so the chat is the source.
+ * Sent once per request: an earlier "ready" message for the same request means it was already sent.
+ */
+async function notifyRecordReady(messageId: string): Promise<string> {
+  const { data: msg, error } = await supabase
+    .from('messages')
+    .select('id, user_id, sender_role, message, created_at')
+    .eq('id', messageId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!msg) return 'skipped: message not found';
+  const m = msg as MessageRow;
+  const update = tagJson(m.message, STATUS_TAG);
+  if (!update || (m.sender_role !== 'admin' && m.sender_role !== 'staff')) return 'skipped: not a shop update';
+  if (update.status !== 'READY_FOR_PICKUP') return 'skipped: not ready';
+  const requestId = typeof update.requestId === 'string' ? update.requestId : '';
+  if (!requestId) return 'skipped: no request id';
+
+  const { data: chat, error: chatError } = await supabase
+    .from('messages')
+    .select('id, user_id, sender_role, message, created_at')
+    .eq('user_id', m.user_id);
+  if (chatError) throw chatError;
+  const rows = (chat || []) as MessageRow[];
+  const sameRequest = (row: MessageRow, tag: string) => {
+    const value = tagJson(row.message, tag);
+    return value && (tag === REQUEST_TAG ? value.id : value.requestId) === requestId ? value : null;
+  };
+  const earlierReady = rows.some(
+    (row) =>
+      row.id !== m.id &&
+      (row.sender_role === 'admin' || row.sender_role === 'staff') &&
+      (row.created_at < m.created_at || (row.created_at === m.created_at && row.id < m.id)) &&
+      sameRequest(row, STATUS_TAG)?.status === 'READY_FOR_PICKUP'
+  );
+  if (earlierReady) return 'skipped: already sent';
+  const request = rows.map((row) => (row.sender_role === 'customer' ? sameRequest(row, REQUEST_TAG) : null)).find(Boolean);
+
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('full_name, email, is_active')
+    .eq('id', m.user_id)
+    .maybeSingle();
+  if (profile?.is_active === false) return 'skipped: rider is blocked';
+  const email = await riderEmail(m.user_id, profile?.email);
+  if (!email) return 'skipped: no email on file';
+
+  const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+  const model = text(request?.bikeModel) || text(update.bikeModel) || 'your motorcycle';
+  const plate = text(request?.plateNumber);
+  const bike = plate ? `${model} (${plate})` : model;
+  const shop = await loadShopInfo();
+  const html = emailLayout({
+    label: 'Maintenance record',
+    heading: 'Your maintenance record is ready',
+    name: profile?.full_name || 'Rider',
+    lines: [
+      `Your verified maintenance record for ${escapeHtml(bike)} is ready.`,
+      'It is printed, signed and stamped. Just pick it up at the shop, no need to bring your motorcycle.',
+      `Shop hours: ${escapeHtml(shop.hours)}.`,
+    ],
+    buttons: siteUrl ? [button(`${siteUrl}/dashboard/service-records`, 'View in Service history', true)] : [],
+    shop,
+  });
+  await sendEmail(email, `Your maintenance record is ready: ${model}`, html);
+  return 'sent';
+}
+
 /** The motorcycle was serviced again after this ticket, or is booked or in the shop now */
 async function hasNewerVisit(t: TicketRow, last: string): Promise<boolean> {
   if (!t.motorcycle_id) return false;
@@ -528,7 +649,7 @@ Deno.serve(async (req) => {
     return json({ error: 'Unauthorized' }, 401);
   }
 
-  let body: { kind?: string; ticket_id?: string; month?: number };
+  let body: { kind?: string; ticket_id?: string; month?: number; message_id?: string };
   try {
     body = await req.json();
   } catch {
@@ -621,6 +742,11 @@ Deno.serve(async (req) => {
         }
       }
       return json({ dates: Object.fromEntries(targets), today: todayKey, results });
+    }
+
+    if (body.kind === 'record_ready') {
+      if (!body.message_id) return json({ error: 'message_id is required' }, 400);
+      return json({ result: await notifyRecordReady(body.message_id) });
     }
 
     if (body.kind === 'care_tip_test') {

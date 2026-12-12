@@ -26,6 +26,30 @@ export interface NextServiceInfo {
   daysLeft: number | null;
 }
 
+const PH_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+/** Philippine calendar date (YYYY-MM-DD) of a moment, the same day the emails use */
+export function phDateKey(ms: number): string {
+  return new Date(ms + PH_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * A date some months later, kept inside the month: Aug 31 + 6 months = Feb 28 (not Mar 3).
+ * Same as addMonthsKey in supabase/functions/notify-customer.
+ */
+export function addMonthsKey(key: string, months: number): string {
+  const [y, m, d] = key.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + months, Math.min(d, lastDay))).toISOString().slice(0, 10);
+}
+
+const keyToDate = (key: string) => {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+const daysBetweenKeys = (from: string, to: string) =>
+  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
+
 const cleanPlate = (plate?: string | null) => (plate || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
 
 /** Tickets for this motorcycle (by id, or by plate for older tickets without one) */
@@ -46,10 +70,12 @@ export function getNextService(bike: Motorcycle, history: ServiceTicket[], now: 
     return { status: 'NO_RECORD', lastServiceDate: null, dueDate: null, daysLeft: null };
   }
 
-  const lastServiceDate = new Date(lastServiceTime);
-  const dueDate = new Date(lastServiceDate.getFullYear(), lastServiceDate.getMonth() + PMS_INTERVAL_MONTHS, lastServiceDate.getDate());
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const daysLeft = Math.round((dueDate.getTime() - today.getTime()) / DAY_MS);
+  // Philippine dates, so the screen and the reminder emails always agree
+  const lastKey = phDateKey(lastServiceTime);
+  const dueKey = addMonthsKey(lastKey, PMS_INTERVAL_MONTHS);
+  const lastServiceDate = keyToDate(lastKey);
+  const dueDate = keyToDate(dueKey);
+  const daysLeft = daysBetweenKeys(phDateKey(now.getTime()), dueKey);
 
   const status: NextServiceStatus = daysLeft < 0 ? 'OVERDUE' : daysLeft <= DUE_SOON_DAYS ? 'DUE_SOON' : 'ON_SCHEDULE';
   return { status, lastServiceDate, dueDate, daysLeft };
@@ -89,9 +115,15 @@ export function formatServiceDate(date: Date): string {
 /** e.g. "in 45 days", "today", "12 days overdue" */
 export function describeDaysLeft(daysLeft: number): string {
   if (daysLeft === 0) return 'today';
-  if (daysLeft > 0) return `in ${daysLeft} day${daysLeft === 1 ? '' : 's'}`;
-  const late = Math.abs(daysLeft);
-  return `${late} day${late === 1 ? '' : 's'} overdue`;
+  const n = Math.abs(daysLeft);
+  // Easy to read: days up to 2 weeks, then weeks, then months ("in about 6 months", not "in 182 days")
+  const span =
+    n < 14
+      ? `${n} day${n === 1 ? '' : 's'}`
+      : n < 60
+      ? `${Math.round(n / 7)} weeks`
+      : `about ${Math.round(n / 30.4)} months`;
+  return daysLeft > 0 ? `in ${span}` : `${span} overdue`;
 }
 
 /** Short value for compact places such as the garage card */

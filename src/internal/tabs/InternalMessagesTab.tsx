@@ -7,7 +7,7 @@ import { MessageSquare, Send, Loader2, Search, ArrowLeft } from '../../component
 import { BTN_PRIMARY, BTN_SECONDARY } from '../../components/ui/buttonStyles';
 import { toast } from '../utils/toast';
 import { SkeletonGroup, SkeletonRow } from '../../components/ui/Skeleton';
-import { AUTO_REPLY_LABEL, findWaitingMessage, isAutoReply, isSystemMessage, summarizeMessage } from '../../utils/systemMessages';
+import { AUTO_REPLY_LABEL, findWaitingMessage, isRecordUpdateEcho, isAutoReply, isSystemMessage, summarizeMessage } from '../../utils/systemMessages';
 import { fetchMissedSummary, formatPauseDate, MISSED_POLICY, MissedSummary } from '../../lib/missedPolicy';
 import { staffQuickReplies } from '../utils/staffQuickReplies';
 import { useShopInfo } from '../../utils/shopInfo';
@@ -29,6 +29,8 @@ interface ChatMessage {
   sender_name?: string;
   message: string;
   created_at: string;
+  /** Read by the shop (the rider sees "Seen") */
+  is_read?: boolean;
 }
 
 interface CustomerConversation {
@@ -69,7 +71,7 @@ interface ChatData {
 async function queryChatData(): Promise<ChatData> {
   const { data, error } = await db().from('messages').select('*').order('created_at', { ascending: true });
   if (error) throw error;
-  const messages: ChatMessage[] = data || [];
+  const messages: ChatMessage[] = ((data || []) as ChatMessage[]).filter((m) => !isRecordUpdateEcho(m));
 
   const userIds = Array.from(new Set(messages.map((m) => m.user_id).filter(Boolean)));
   const profiles = new Map<string, ChatProfile>();
@@ -350,6 +352,22 @@ export default function InternalMessagesTab({
   const currentConvo = useMemo(() => {
     return conversations.find((c) => c.userId === selectedUserId);
   }, [conversations, selectedUserId]);
+
+  // Opening a chat marks the rider's messages as read, so the rider sees "Seen"
+  useEffect(() => {
+    if (!selectedUserId || !chatData || document.visibilityState !== 'visible') return;
+    const unread = chatData.messages.some((m) => m.user_id === selectedUserId && m.sender_role === 'customer' && m.is_read === false);
+    if (!unread) return;
+    db()
+      .from('messages')
+      .update({ is_read: true })
+      .eq('user_id', selectedUserId)
+      .eq('sender_role', 'customer')
+      .eq('is_read', false)
+      .then(({ error }) => {
+        if (error) console.warn('Could not mark the chat as read:', error.message);
+      });
+  }, [selectedUserId, chatData]);
 
   const handleSendMessage = async (customText?: string) => {
     const textToSend = customText || inputText;
@@ -677,16 +695,21 @@ export default function InternalMessagesTab({
                     <span className="h-px flex-1 bg-slate-200/80" />
                   </div>
 
-                  {group.messages.map((msg) => {
+                  {group.messages.map((msg, i) => {
                     const time = new Date(msg.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+                    // Same person again within 10 minutes: one name/time line under the last bubble
+                    const who = (m: typeof msg) => (isAutoReply(m) ? 'auto' : m.sender_role === 'customer' ? 'rider' : `staff:${m.sender_name || ''}`);
+                    const next = group.messages[i + 1];
+                    const lastOfRun =
+                      !next || who(next) !== who(msg) || new Date(next.created_at).getTime() - new Date(msg.created_at).getTime() >= 10 * 60 * 1000;
 
                     // Every automatic message from the shop (chat auto-replies, reminders, missed booking,
-                    // reschedules) is a shop bubble labelled "Auto reply"; staff messages are solid orange
+                    // reschedules, record updates) is a shop bubble labelled "Automatic"; staff messages are solid orange
                     const auto = isAutoReply(msg);
                     const isShop = msg.sender_role === 'staff' || msg.sender_role === 'admin';
                     const text = isSystemMessage(msg.message) ? summarizeMessage(msg.message) : msg.message;
                     return (
-                      <div key={msg.id} className={`flex flex-col ${isShop ? 'items-end' : 'items-start'}`}>
+                      <div key={msg.id} className={`flex flex-col ${isShop ? 'items-end' : 'items-start'} ${lastOfRun ? '' : '-mb-2'}`}>
                         <div
                           className={`max-w-[80%] px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words rounded-2xl ${
                             auto
@@ -698,9 +721,11 @@ export default function InternalMessagesTab({
                         >
                           {text}
                         </div>
-                        <span className="text-[11px] text-slate-400 mt-1 px-1">
-                          {auto ? AUTO_REPLY_LABEL : isShop ? msg.sender_name || 'Workshop staff' : currentConvo.customerName} · {time}
-                        </span>
+                        {lastOfRun && (
+                          <span className="text-[11px] text-slate-400 mt-1 px-1">
+                            {auto ? AUTO_REPLY_LABEL : isShop ? msg.sender_name || 'Workshop staff' : currentConvo.customerName} · {time}
+                          </span>
+                        )}
                       </div>
                     );
                   })}
@@ -712,7 +737,7 @@ export default function InternalMessagesTab({
             {/* Quick replies + composer */}
             <div className="border-t border-slate-100 bg-white px-3 sm:px-4 pt-3 pb-3 space-y-2.5">
               <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                <span className="text-xs text-slate-400 shrink-0 pr-1">Quick replies</span>
+                {(quick?.replies.length ?? 0) > 0 && <span className="text-xs text-slate-400 shrink-0 pr-1">Quick replies</span>}
                 {(quick?.replies ?? []).map((reply) => {
                   const suggested = reply.key === quick?.suggestedKey;
                   return (

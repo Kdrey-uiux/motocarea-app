@@ -8,12 +8,13 @@ import PasswordHint from '../../components/auth/PasswordHint';
 import { usePasswordOwner } from '../../hooks/usePasswordOwner';
 import type { ThemePreference } from '../../utils/theme';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
+import { isChatSoundOn, setChatSoundOn } from '../../lib/chatSound';
 import { recordAuditLog } from '../utils/databaseAuditLogger';
 import { toast } from '../utils/toast';
 import { UserRole } from '../types/internal';
 import WebsiteContentModal from '../modals/WebsiteContentModal';
 import TwoStepModal from '../modals/TwoStepModal';
-import { ArrowUpRight, CheckCircle, Clock, Edit, Eye, EyeOff, Globe, KeyRound, Loader2, Monitor, Moon, ShieldCheck, Sun, Users } from '../../components/icons';
+import { ArrowUpRight, Bell, CheckCircle, Clock, Edit, Eye, EyeOff, Globe, KeyRound, Loader2, Monitor, Moon, ShieldCheck, Sun, Users } from '../../components/icons';
 import {
   BookingCapacity,
   dayLimits,
@@ -284,6 +285,7 @@ export default function InternalSettingsTab({
   const isOwner = currentRole === 'admin';
   const [isPasswordOpen, setIsPasswordOpen] = useState(false);
   const [isTwoStepOpen, setIsTwoStepOpen] = useState(false);
+  const [soundOn, setSoundOn] = useState(isChatSoundOn);
   const [isWebsiteOpen, setIsWebsiteOpen] = useState(false);
 
   // Online bookings: how much work a day can take (owner only)
@@ -368,6 +370,22 @@ export default function InternalSettingsTab({
               );
             })}
           </div>
+        </SettingRow>
+
+        <SettingRow icon={Bell} title="Sound for new messages" hint="A short ding when a rider messages the shop. Only on this computer or phone.">
+          <button
+              type="button"
+              role="switch"
+              aria-checked={soundOn}
+              aria-label="Sound for new messages"
+              onClick={() => {
+                setChatSoundOn(!soundOn);
+                setSoundOn(!soundOn);
+              }}
+              className={`relative w-12 h-7 rounded-full transition cursor-pointer ${soundOn ? 'bg-orange-500' : 'bg-slate-300'}`}
+            >
+              <span className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-[#fff] shadow transition-transform ${soundOn ? 'translate-x-5' : ''}`} />
+            </button>
         </SettingRow>
 
       </ul>

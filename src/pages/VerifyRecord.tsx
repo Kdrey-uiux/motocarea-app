@@ -122,7 +122,10 @@ function RecordView({ record }: { record: MaintenanceRecord }) {
   const facts = [
     { label: 'Plate', value: record.plate_number },
     { label: 'Year', value: record.year_model || '—' },
-    { label: `Odometer on ${recordDate(record.issued_at)}`, value: `${record.odometer_km.toLocaleString('en-US')} km` },
+    // Records printed before migration 48 have an odometer; newer ones don't
+    ...(record.odometer_km != null
+      ? [{ label: `Odometer on ${recordDate(record.issued_at)}`, value: `${record.odometer_km.toLocaleString('en-US')} km` }]
+      : []),
     { label: 'Visits', value: String(summary.visits) },
     { label: 'First service', value: summary.first },
     { label: 'Last service', value: summary.last },

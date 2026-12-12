@@ -1,14 +1,16 @@
 import { db, supabase } from './supabase';
+import { SHOP_DISPLAY_NAME } from '../utils/shopInfo';
 
 /**
  * Verified maintenance record (migration 42): the paper a rider can show when selling a motorcycle.
- * The rider only requests it; the shop checks the motorcycle and its OR/CR, then prints and stamps it.
+ * The rider requests it for one motorcycle; the shop prints it (migration 48: no odometer, no OR/CR check),
+ * signs and stamps it, and the rider picks it up at the shop.
  * The QR code on the paper opens /verify/<record number>, so a buyer can check it is not edited.
  * It never holds the owner's name, number or email, the mechanic, ticket codes or prices.
  */
 
 /** Printed as "Verified by …" (the shop agreed to the use of its name on Dec 2026) */
-export const VERIFIED_SHOP_NAME = 'Garahe Motoworks';
+export const VERIFIED_SHOP_NAME = SHOP_DISPLAY_NAME;
 
 export const RECORD_DISCLAIMER =
   'This covers only the services done at this shop. It does not certify the overall condition of the motorcycle.';
@@ -19,7 +21,8 @@ export interface MaintenanceRecord {
   model: string;
   plate_number: string;
   year_model: string | null;
-  odometer_km: number;
+  /** Only on records printed before migration 48 */
+  odometer_km: number | null;
   /** Released services, oldest first */
   services: { date: string; service: string }[];
   issued_at: string;
@@ -39,13 +42,6 @@ const FUNCTION_NOT_FOUND = 'PGRST202';
 export function normalizeRecordNo(input: string): string {
   const clean = input.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^MR/, '');
   return clean ? `MR-${clean}` : '';
-}
-
-/** "12,345 km" -> 12345; null when it is not a usable reading */
-export function parseOdometer(input: string): number | null {
-  const digits = input.replace(/[^0-9]/g, '');
-  const km = Number(digits);
-  return digits && km >= 1 && km <= 999999 ? km : null;
 }
 
 /** "2026-12-08" or a timestamp -> "Dec 8, 2026" (Philippine time) */
@@ -90,6 +86,17 @@ export async function fetchRecordForRequest(ownerId: string, requestId: string):
   return (data as MaintenanceRecord | null) || null;
 }
 
+/** Shop: which of these requests already have a printed record (keys are "ownerId:requestId") */
+export async function fetchPrintedRequestKeys(requests: { userId: string; id: string }[]): Promise<Set<string>> {
+  if (requests.length === 0) return new Set();
+  const { data, error } = await db()
+    .from('maintenance_records')
+    .select('owner_id, request_id')
+    .in('request_id', [...new Set(requests.map((r) => r.id))]);
+  if (error) throw error;
+  return new Set(((data || []) as { owner_id: string; request_id: string }[]).map((r) => `${r.owner_id}:${r.request_id}`));
+}
+
 /** Shop: the rider's motorcycles */
 export async function fetchRecordMotorcycles(ownerId: string): Promise<RecordMotorcycle[]> {
   const { data, error } = await db()
@@ -101,30 +108,40 @@ export async function fetchRecordMotorcycles(ownerId: string): Promise<RecordMot
   return (data || []) as RecordMotorcycle[];
 }
 
-/** Shop: make (or correct) the record of a request. The database picks the services itself. */
+/** Shop: the rider's motorcycle a request is for (older requests have no id, so the plate decides) */
+export async function findRequestMotorcycle(request: {
+  userId: string;
+  motorcycleId?: string;
+  plateNumber: string;
+}): Promise<RecordMotorcycle | null> {
+  const bikes = await fetchRecordMotorcycles(request.userId);
+  const plate = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return (
+    bikes.find((b) => b.id === request.motorcycleId) ??
+    bikes.find((b) => plate(b.plate_number) === plate(request.plateNumber)) ??
+    null
+  );
+}
+
+/**
+ * Shop: make the record of a request (printing again keeps the same record number).
+ * The database takes the model, plate, year and services from the rider's motorcycle itself.
+ */
 export async function issueMaintenanceRecord(params: {
   ownerId: string;
   requestId: string;
   motorcycleId: string;
-  model: string;
-  plate: string;
-  year: string;
-  odometerKm: number;
 }): Promise<{ record?: MaintenanceRecord; error?: string }> {
   const { data, error } = await db().rpc('issue_maintenance_record', {
     p_owner_id: params.ownerId,
     p_request_id: params.requestId,
     p_motorcycle_id: params.motorcycleId,
-    p_model: params.model.trim(),
-    p_plate: params.plate.trim().toUpperCase(),
-    p_year: params.year.trim(),
-    p_odometer_km: params.odometerKm,
   });
   if (error) {
     return {
       error:
         error.code === FUNCTION_NOT_FOUND
-          ? 'The database is not updated yet. Run migration 42 in Supabase first.'
+          ? 'The database is not updated yet. Run migration 48 in Supabase first.'
           : error.message || 'Could not make the record. Please try again.',
     };
   }

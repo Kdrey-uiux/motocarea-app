@@ -9,6 +9,7 @@ import LegalTermsModal from '../../components/legal/LegalTermsModal';
 import type { ThemePreference } from '../../utils/theme';
 import { supabase } from '../../lib/supabase';
 import { CARE_TIP_LAST_MONTH, PMS_INTERVAL_MONTHS } from '../../utils/serviceSchedule';
+import { isChatSoundOn, setChatSoundOn } from '../../lib/chatSound';
 
 interface SettingsTabProps {
   onOpenPasswordModal: () => void;
@@ -31,7 +32,7 @@ type SettingsSection = 'warranty' | 'booking' | 'emails' | 'privacy' | 'account'
 const SECTIONS = [
   { id: 'warranty' as SettingsSection, label: 'Warranty & payment', hint: '7-day workmanship warranty' },
   { id: 'booking' as SettingsSection, label: 'Booking rules', hint: 'Windows, grace period, cancelling' },
-  { id: 'emails' as SettingsSection, label: 'Emails & reminders', hint: 'Monthly care tips' },
+  { id: 'emails' as SettingsSection, label: 'Notifications', hint: 'Emails and message sound' },
   { id: 'privacy' as SettingsSection, label: 'Privacy & your data', hint: 'What we keep and who sees it' },
   { id: 'account' as SettingsSection, label: 'Account & security', hint: 'Password and sign-in' },
 ];
@@ -366,6 +367,7 @@ function EmailSettings() {
   const [tipsOn, setTipsOn] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [soundOn, setSoundOn] = useState(isChatSoundOn);
 
   useEffect(() => {
     let active = true;
@@ -401,7 +403,25 @@ function EmailSettings() {
   };
 
   return (
-    <SectionCard title="Emails & reminders" subtitle="What we email you, and what you can turn off.">
+    <SectionCard title="Notifications" subtitle="Emails and sounds, and what you can turn off.">
+      <Rule title="Sound for new messages">
+        <span className="flex items-start justify-between gap-4">
+          <span>A short ding when the shop messages you. Only on this phone or computer.</span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={soundOn}
+            aria-label="Sound for new messages"
+            onClick={() => {
+              setChatSoundOn(!soundOn);
+              setSoundOn(!soundOn);
+            }}
+            className={`relative shrink-0 w-12 h-7 rounded-full transition cursor-pointer ${soundOn ? 'bg-orange-500' : 'bg-slate-300'}`}
+          >
+            <span className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-[#fff] shadow transition-transform ${soundOn ? 'translate-x-5' : ''}`} />
+          </button>
+        </span>
+      </Rule>
       <Rule title="Monthly care tips">
         <span className="flex items-start justify-between gap-4">
           <span>

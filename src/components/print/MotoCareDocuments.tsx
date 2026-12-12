@@ -202,7 +202,10 @@ export function MaintenanceRecordDocument({ record }: { record: MaintenanceRecor
             { label: 'Model', value: record.model },
             { label: 'Plate / MV file no.', value: record.plate_number, mono: true },
             { label: 'Year', value: record.year_model },
-            { label: 'Odometer on date issued', value: `${record.odometer_km.toLocaleString('en-US')} km` },
+            // Records printed before migration 48 have an odometer; newer ones don't
+            ...(record.odometer_km != null
+              ? [{ label: 'Odometer on date issued', value: `${record.odometer_km.toLocaleString('en-US')} km` }]
+              : []),
             { label: 'First service', value: summary.first },
             { label: 'Last service', value: summary.last },
           ]}

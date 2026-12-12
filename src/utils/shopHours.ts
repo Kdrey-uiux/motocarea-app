@@ -120,6 +120,12 @@ export function addOpenMinutes(startMs: number, minutes: number, hours: OpenHour
   return cursor;
 }
 
+/** Open right now, or the next moment the shop opens (for "Closed now · Opens Mon 8:00 AM") */
+export function shopOpenStatus(ms: number, hours: OpenHours = DEFAULT_OPEN_HOURS): { open: boolean; opensAt: number | null } {
+  if (isShopOpenAt(ms, hours)) return { open: true, opensAt: null };
+  return { open: false, opensAt: addOpenMinutes(ms, 0, hours) };
+}
+
 /** Rounds a moment up to the next quarter hour (2:07 PM → 2:15 PM) */
 export function roundUpToQuarter(ms: number): number {
   const quarter = 15 * 60000;

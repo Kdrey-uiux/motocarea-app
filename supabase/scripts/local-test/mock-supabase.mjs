@@ -2,7 +2,7 @@
 // Supports only what notify-customer uses (select/eq/neq/not/or/maybeSingle, upsert, delete,
 // auth.admin.getUserById, rpc).
 
-export const db = { service_tickets: [], profiles: [], motorcycles: [], app_settings: [], notification_log: [], sms_send_log: [] };
+export const db = { service_tickets: [], profiles: [], motorcycles: [], app_settings: [], notification_log: [], sms_send_log: [], messages: [] };
 export const authUsers = {};
 
 class Query {

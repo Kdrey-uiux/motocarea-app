@@ -78,7 +78,7 @@ export function buildRiderNotifications(
         id: `hardcopy-${hr.id}-${hr.status}`,
         kind: 'hardcopy_ready',
         title: 'Maintenance record ready',
-        desc: `${hr.bikeModel} · bring the motorcycle and OR/CR to the shop.`,
+        desc: `${hr.bikeModel} · pick it up at the shop.`,
         meta: `Request ${hr.id}`,
         targetTab: 'history',
       });
