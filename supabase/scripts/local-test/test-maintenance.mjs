@@ -1,4 +1,4 @@
-// LOCAL TEST of the maintenance reminders in supabase/functions/notify-customer/index.ts
+// LOCAL TEST of the maintenance reminders and monthly care tips in supabase/functions/notify-customer/index.ts
 // Runs the real function code on this computer with a pretend database.
 // Nothing is deployed, no email is sent, and Supabase is not touched.
 //
@@ -91,7 +91,7 @@ ticket('MC-NEWER', 'u3', 'b3', 'COMPLETED', manila(-10));
 ticket('MC-BOOKED', 'u4', 'b4', 'COMPLETED', today); //           expect: skipped (already booked)
 ticket('MC-NEXT', 'u4', 'b4', 'IN_PROGRESS', null, { dropoff_date: manila(3) });
 ticket('MC-BLOCK', 'u5', 'b5', 'COMPLETED', today); //            expect: skipped (rider is blocked)
-ticket('MC-EARLY', 'u6', 'b6', 'COMPLETED', monthsBack(manila(0), 5)); // expect: not due, not listed
+ticket('MC-EARLY', 'u6', 'b6', 'COMPLETED', monthsBack(manila(0), 5)); // expect: sent (care tip, month 5)
 ticket('MC-W-WALKIN', null, 'b7', 'COMPLETED', today); //         expect: not listed (walk-in)
 
 // 5. Load the real function and call it
@@ -108,6 +108,7 @@ const call = async (body) => {
 const expect = {
   'MC-DUE7': 'sent', 'MC-DUE0': 'sent', 'MC-OLD': 'skipped: serviced again or already booked',
   'MC-BOOKED': 'skipped: serviced again or already booked', 'MC-BLOCK': 'skipped: rider is blocked',
+  'MC-EARLY': 'sent',
 };
 let ok = true;
 const check = (label, got, want) => {
@@ -131,6 +132,12 @@ check('MC-DUE0', r2.results?.['MC-DUE0'], 'skipped: already sent');
 console.log('\nRun 3: test email for one ticket (maintenance_test)');
 const r3 = await call({ kind: 'maintenance_test', ticket_id: 't1' });
 check('maintenance_test', r3.result, 'sent');
+
+console.log('\nRun 3b: sample care tips, months 1 to 5 and 8 (care_tip_test)');
+for (const month of [1, 2, 3, 4, 5, 8]) {
+  const r = await call({ kind: 'care_tip_test', ticket_id: 't1', month });
+  check(`care tip, month ${month}`, r.result, 'sent');
+}
 
 console.log('\nRun 4: the other emails still work (ready for pickup)');
 db.service_tickets.push({ id: 'tr', ticket_code: 'MC-READY', user_id: 'u1', motorcycle_id: 'b1', status: 'READY_FOR_PICKUP', stage: 5, notes: '', dropoff_date: null, service_type: 'CVT Cleaning', paid_at: null, updated_at: null });

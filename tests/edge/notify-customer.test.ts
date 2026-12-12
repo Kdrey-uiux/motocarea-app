@@ -169,15 +169,60 @@ describe('Preventive maintenance reminders', () => {
       OLD: 'skipped: serviced again or already booked',
       BOOKED: 'skipped: serviced again or already booked',
       BLOCKED: 'skipped: rider is blocked',
+      EARLY: 'sent', // 5 months after: the monthly care tip
     });
     expect(sent.map((s) => s.subject)).toEqual([
       'Your Honda Click 125i is due for maintenance next week',
       'Maintenance due today: Honda Click 125i',
+      'Care tip for your Honda Click 125i: look at the chain or belt',
     ]);
     expect(sent[0].html).toContain('https://www.motocare.live/dashboard/book');
 
     const again = await call({ kind: 'maintenance_reminders' });
     expect(again.body.results).toMatchObject({ DUE7: 'skipped: already sent', DUE0: 'skipped: already sent' });
+  });
+
+  it('sends a monthly care tip, skips month 6 and stops after month 12', async () => {
+    ticket({ ticket_code: 'M1', user_id: 'u1', motorcycle_id: 'b1', status: 'COMPLETED', stage: 5, paid_at: releasedOn(monthsBack(manila(0), 1)) });
+    ticket({ ticket_code: 'M3', user_id: 'u2', motorcycle_id: 'b2', status: 'COMPLETED', stage: 5, paid_at: releasedOn(monthsBack(manila(0), 3)) });
+    ticket({ ticket_code: 'M8', user_id: 'u3', motorcycle_id: 'b3', status: 'COMPLETED', stage: 5, paid_at: releasedOn(monthsBack(manila(0), 8)) });
+    ticket({ ticket_code: 'M13', user_id: 'u4', motorcycle_id: 'b4', status: 'COMPLETED', stage: 5, paid_at: releasedOn(monthsBack(manila(0), 13)) });
+    ticket({ ticket_code: 'M2B', user_id: 'u5', motorcycle_id: 'b5', status: 'COMPLETED', stage: 5, paid_at: releasedOn(monthsBack(manila(0), 2)) });
+    ticket({ ticket_code: 'MID', user_id: 'u6', motorcycle_id: 'b6', status: 'COMPLETED', stage: 5, paid_at: releasedOn(manila(-40)) });
+
+    const { body } = await call({ kind: 'maintenance_reminders' });
+    expect(body.results).toEqual({ M1: 'sent', M3: 'sent', M8: 'sent', M2B: 'skipped: rider is blocked' });
+    expect(sent.map((s) => s.subject)).toEqual([
+      'Care tip for your Honda Click 125i: check your tire pressure',
+      'Care tip for your Honda Click 125i: test your brakes',
+      'Care tip for your Honda Click 125i: test your brakes',
+    ]);
+    expect(sent[0].html).toContain('there is no need to come in');
+    expect(sent[0].html).toContain('https://www.motocare.live/dashboard/settings#emails');
+    expect(sent[2].html).toContain('past its 6-month maintenance');
+
+    const again = await call({ kind: 'maintenance_reminders' });
+    expect(again.body.results).toMatchObject({ M1: 'skipped: already sent' });
+  });
+
+  it('respects a rider who turned care tips off, and skips a motorcycle that is booked', async () => {
+    db.profiles.find((p: { id: string }) => p.id === 'u1').care_tips_off = true;
+    ticket({ ticket_code: 'OFF', user_id: 'u1', motorcycle_id: 'b1', status: 'COMPLETED', stage: 5, paid_at: releasedOn(monthsBack(manila(0), 2)) });
+    ticket({ ticket_code: 'BUSY', user_id: 'u2', motorcycle_id: 'b2', status: 'COMPLETED', stage: 5, paid_at: releasedOn(monthsBack(manila(0), 2)) });
+    ticket({ ticket_code: 'NEXT', user_id: 'u2', motorcycle_id: 'b2', status: 'IN_PROGRESS', dropoff_date: manila(2) });
+
+    const { body } = await call({ kind: 'maintenance_reminders' });
+    expect(body.results).toEqual({
+      OFF: 'skipped: rider turned off care tips',
+      BUSY: 'skipped: serviced again or already booked',
+    });
+    expect(sent).toHaveLength(0);
+  });
+
+  it('sends a test care tip for any month', async () => {
+    const t = ticket({ user_id: 'u1', motorcycle_id: 'b1', status: 'COMPLETED', stage: 5, paid_at: releasedOn(manila(-2)) });
+    expect((await call({ kind: 'care_tip_test', ticket_id: t.id, month: 4 })).body.result).toBe('sent');
+    expect(sent[0].subject).toBe('Care tip for your Honda Click 125i: check your lights and horn');
   });
 
   it('sends a test reminder for one ticket, as many times as needed', async () => {

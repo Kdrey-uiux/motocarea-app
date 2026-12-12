@@ -27,6 +27,7 @@ import { Skeleton } from '../../components/ui/Skeleton';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
 import ConfirmDialog from '../modals/ConfirmDialog';
 import MechanicsCard from '../components/MechanicsCard';
+import { EMAIL_MAX_LENGTH, validateEmail } from '../../utils/validators';
 
 // Random 12-character starting password (no look-alike characters), shown once to the admin
 function generateStaffPassword(): string {
@@ -147,11 +148,16 @@ function StaffManagement({ currentStaffName, tickets }: { currentStaffName: stri
       setFormError('Please fill in both full name and work email.');
       return;
     }
+    const emailCheck = validateEmail(email);
+    if (!emailCheck.isValid) {
+      setFormError(`Work email: ${emailCheck.error}`);
+      return;
+    }
 
     setIsProcessing(true);
     const result = await createDatabaseStaffMember({
       fullName: fullName.trim(),
-      email: email.trim(),
+      email: email.trim().toLowerCase(),
       phone: phone.trim() || 'N/A',
       position: 'Staff',
       password: password.trim(),
@@ -529,6 +535,7 @@ function StaffManagement({ currentStaffName, tickets }: { currentStaffName: stri
                 <input
                   type="email"
                   required
+                  maxLength={EMAIL_MAX_LENGTH}
                   placeholder="e.g. arnel.tech@motocare.ph"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}

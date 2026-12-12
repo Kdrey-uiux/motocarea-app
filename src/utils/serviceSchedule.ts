@@ -8,6 +8,11 @@ import { getTicketDisplayDate } from './ticketDates';
  * date the motorcycle's last service was completed (released at the counter).
  */
 export const PMS_INTERVAL_MONTHS = 6;
+/**
+ * Monthly care tip emails (migration 46): 1 to this many months after the last service, except the
+ * maintenance month. Same as CARE_TIP_LAST_MONTH in supabase/functions/notify-customer.
+ */
+export const CARE_TIP_LAST_MONTH = 12;
 const DUE_SOON_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 

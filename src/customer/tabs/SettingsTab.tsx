@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BTN_PRIMARY, BTN_SECONDARY } from '../../components/ui/buttonStyles';
 import { createPortal } from 'react-dom';
 import { MessageSquare, ChevronRight } from '../../components/icons';
@@ -7,6 +7,8 @@ import { TIME_SLOTS } from '../../utils/bookingLifecycle';
 import { useShopInfo } from '../../utils/shopInfo';
 import LegalTermsModal from '../../components/legal/LegalTermsModal';
 import type { ThemePreference } from '../../utils/theme';
+import { supabase } from '../../lib/supabase';
+import { CARE_TIP_LAST_MONTH, PMS_INTERVAL_MONTHS } from '../../utils/serviceSchedule';
 
 interface SettingsTabProps {
   onOpenPasswordModal: () => void;
@@ -24,11 +26,12 @@ const APPEARANCE_OPTIONS: { id: ThemePreference; label: string }[] = [
   { id: 'system', label: 'System' },
 ];
 
-type SettingsSection = 'warranty' | 'booking' | 'privacy' | 'account';
+type SettingsSection = 'warranty' | 'booking' | 'emails' | 'privacy' | 'account';
 
 const SECTIONS = [
   { id: 'warranty' as SettingsSection, label: 'Warranty & payment', hint: '7-day workmanship warranty' },
   { id: 'booking' as SettingsSection, label: 'Booking rules', hint: 'Windows, grace period, cancelling' },
+  { id: 'emails' as SettingsSection, label: 'Emails & reminders', hint: 'Monthly care tips' },
   { id: 'privacy' as SettingsSection, label: 'Privacy & your data', hint: 'What we keep and who sees it' },
   { id: 'account' as SettingsSection, label: 'Account & security', hint: 'Password and sign-in' },
 ];
@@ -76,7 +79,10 @@ export default function SettingsTab({
   onChangeTheme,
 }: SettingsTabProps) {
   const shop = useShopInfo();
-  const [activeSection, setActiveSection] = useState<SettingsSection>('warranty');
+  // The care tip email links to /dashboard/settings#emails
+  const [activeSection, setActiveSection] = useState<SettingsSection>(() =>
+    window.location.hash === '#emails' ? 'emails' : 'warranty'
+  );
   const [legalTab, setLegalTab] = useState<'terms' | 'privacy' | null>(null);
 
   // Change password and Ask the shop are already the buttons at the top
@@ -120,7 +126,7 @@ export default function SettingsTab({
       </div>
 
       {/* Phones and tablets: all four sections visible, two per row on phones */}
-      <div className="lg:hidden grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+      <div className="lg:hidden grid grid-cols-2 sm:grid-cols-5 gap-1.5">
         {SECTIONS.map((section) => {
           const isActive = activeSection === section.id;
           return (
@@ -253,6 +259,8 @@ export default function SettingsTab({
             </SectionCard>
           )}
 
+          {activeSection === 'emails' && <EmailSettings />}
+
           {activeSection === 'privacy' && (
             <SectionCard title="Privacy & your data" subtitle="Following the Data Privacy Act (RA 10173).">
               <Rule title="What we keep">
@@ -267,8 +275,9 @@ export default function SettingsTab({
                 number. Keep your ticket number to yourself.
               </Rule>
               <Rule title="Emails we send">
-                A confirmation when your booking is accepted, a reminder the day before drop-off, and a notice when
-                your motorcycle is ready. They&apos;re sent through our email provider (Resend).
+                Booking updates (accepted, drop-off reminders, ready for pickup), maintenance reminders, and monthly
+                care tips you can turn off in Emails &amp; reminders. They&apos;re sent through our email provider
+                (Resend).
               </Rule>
               <Rule title="We never sell your data">Your details are used only to run your service, never for ads.</Rule>
               <Rule title="Fix or delete your data">
@@ -349,6 +358,82 @@ export default function SettingsTab({
           document.body
         )}
     </div>
+  );
+}
+
+/** Booking and maintenance emails always come; the monthly care tip can be turned off (profiles.care_tips_off) */
+function EmailSettings() {
+  const [tipsOn, setTipsOn] = useState<boolean | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const { data: auth } = await supabase.auth.getUser();
+      const userId = auth.user?.id;
+      if (!userId) return;
+      const { data, error } = await supabase.from('profiles').select('care_tips_off').eq('id', userId).maybeSingle();
+      if (!active) return;
+      if (error) setProblem("Couldn't load this setting. Please try again later.");
+      else setTipsOn(!data?.care_tips_off);
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const toggle = async () => {
+    if (tipsOn === null || saving) return;
+    const next = !tipsOn;
+    setSaving(true);
+    setProblem(null);
+    setTipsOn(next);
+    const { data: auth } = await supabase.auth.getUser();
+    const { error } = auth.user
+      ? await supabase.from('profiles').update({ care_tips_off: !next }).eq('id', auth.user.id)
+      : { error: new Error('Signed out') };
+    if (error) {
+      setTipsOn(!next);
+      setProblem("Couldn't save. Check your connection and try again.");
+    }
+    setSaving(false);
+  };
+
+  return (
+    <SectionCard title="Emails & reminders" subtitle="What we email you, and what you can turn off.">
+      <Rule title="Monthly care tips">
+        <span className="flex items-start justify-between gap-4">
+          <span>
+            A short tip once a month after a service, like checking your tires or brakes, for up to{' '}
+            {CARE_TIP_LAST_MONTH} months. Just a reminder to look after your motorcycle; you never have to come in.
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={tipsOn === true}
+            aria-label="Monthly care tips"
+            disabled={tipsOn === null || saving}
+            onClick={toggle}
+            className={`relative shrink-0 w-12 h-7 rounded-full transition cursor-pointer disabled:cursor-default disabled:opacity-60 ${
+              tipsOn ? 'bg-orange-500' : 'bg-slate-300'
+            }`}
+          >
+            <span
+              className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-[#fff] shadow transition-transform ${tipsOn ? 'translate-x-5' : ''}`}
+            />
+          </button>
+        </span>
+        {problem && <span className="mt-1.5 block text-xs text-rose-600">{problem}</span>}
+      </Rule>
+      <Rule title={`Maintenance reminder every ${PMS_INTERVAL_MONTHS} months`}>
+        A week before and on the day your motorcycle is due for maintenance. This one always comes.
+      </Rule>
+      <Rule title="Booking updates">
+        When your booking is accepted, the day before and the morning of your drop-off, and when your motorcycle is
+        ready, or if a booking is missed. These always come.
+      </Rule>
+    </SectionCard>
   );
 }
 

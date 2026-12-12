@@ -25,6 +25,7 @@ import { MfaCodeForm, MfaSetupSteps } from '../../components/auth/MfaForms';
 import { confirmMfaSetup, startMfaSetup, verifyMfaCode, type MfaSetup } from '../../lib/mfa';
 import { workshopSupabase } from '../../lib/supabase';
 import { recordAuditLog } from '../utils/databaseAuditLogger';
+import { validateEmail } from '../../utils/validators';
 
 export default function InternalLogin() {
   const navigate = useNavigate();
@@ -74,8 +75,9 @@ export default function InternalLogin() {
       setErrorMessage('Enter your work email.');
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setErrorMessage('Enter a valid email address.');
+    const emailCheck = validateEmail(cleanEmail);
+    if (!emailCheck.isValid) {
+      setErrorMessage(emailCheck.error);
       return;
     }
     if (!password) {

@@ -235,7 +235,7 @@ export default function InternalConsole() {
   const requestedTab: InternalTab = urlTab ?? homeTab;
   const setRequestedTab = useCallback((tab: InternalTab) => navigate(internalTabPath(tab)), [navigate]);
   // Tab Guard: staff asking for an admin-only tab see the queue instead
-  // The old Workshop page (/internal/bays) is now Queue › In the shop
+  // The old Workshop page (/internal/bays) is now Queue › In service
   const activeTab: InternalTab =
     requestedTab === 'bays' ? 'queue' : canAccessTab(currentRole, requestedTab) ? requestedTab : 'queue';
 

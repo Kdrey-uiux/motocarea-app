@@ -141,7 +141,7 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
     if (isHalf) {
       const until = clockText(hour * 60);
       toast.success(
-        `${formatDayDate(from)}: open until ${until}.${moved > 0 ? ` ${bookingsText(moved)} moved to Queue, Needs action for a new date.` : ''}`
+        `${formatDayDate(from)}: open until ${until}.${moved > 0 ? ` ${bookingsText(moved)} moved to Queue › Needs action for a new date.` : ''}`
       );
       broadcastTicketSync({ action: 'SHOP_CLOSED' });
       await recordAuditLog({
@@ -156,7 +156,7 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
     }
     const when = days.length > 1 ? `${formatDayDate(days[0])} to ${formatDayDate(days[days.length - 1])}` : formatDayDate(days[0]);
     toast.success(
-      `Shop closed: ${when}.${moved > 0 ? ` ${bookingsText(moved)} moved to Queue, Needs action for a new date.` : ''}`
+      `Shop closed: ${when}.${moved > 0 ? ` ${bookingsText(moved)} moved to Queue › Needs action for a new date.` : ''}`
     );
     broadcastTicketSync({ action: 'SHOP_CLOSED' });
     await recordAuditLog({

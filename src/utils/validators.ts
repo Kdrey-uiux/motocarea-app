@@ -333,3 +333,133 @@ export function passwordChecks(password: string, owner?: PasswordOwner): { id: s
     { id: 'common', label: 'Not a common password', valid: password.length > 0 && !isCommonPassword(password) },
   ];
 }
+
+/* Email addresses (rider sign-up and sign-in, staff accounts, shop email) */
+
+/** Longest email the system accepts (the email standard's limit) */
+export const EMAIL_MAX_LENGTH = 254;
+
+/**
+ * Common misspellings of the big email providers riders use. Only exact matches, so real domains
+ * like yahoo.com.ph or a business domain are never flagged.
+ */
+const EMAIL_DOMAIN_TYPOS: Record<string, string> = {
+  'gmial.com': 'gmail.com', 'gamil.com': 'gmail.com', 'gmai.com': 'gmail.com', 'gmal.com': 'gmail.com',
+  'gmil.com': 'gmail.com', 'gnail.com': 'gmail.com', 'gmaill.com': 'gmail.com', 'gmali.com': 'gmail.com',
+  'gmail.co': 'gmail.com', 'gmail.con': 'gmail.com', 'gmail.cm': 'gmail.com', 'gmail.om': 'gmail.com',
+  'gmail.comm': 'gmail.com', 'gmail.cmo': 'gmail.com', 'gmail.ocm': 'gmail.com', 'gmail.ph': 'gmail.com',
+  'yaho.com': 'yahoo.com', 'yahooo.com': 'yahoo.com', 'yhoo.com': 'yahoo.com', 'yahoo.co': 'yahoo.com',
+  'yahoo.con': 'yahoo.com', 'yahoo.cm': 'yahoo.com', 'yahoo.com.p': 'yahoo.com.ph',
+  'hotmial.com': 'hotmail.com', 'hotmai.com': 'hotmail.com', 'hotmal.com': 'hotmail.com',
+  'hotmail.co': 'hotmail.com', 'hotmail.con': 'hotmail.com',
+  'outlok.com': 'outlook.com', 'outloo.com': 'outlook.com', 'outlook.co': 'outlook.com', 'outlook.con': 'outlook.com',
+  'iclod.com': 'icloud.com', 'icoud.com': 'icloud.com', 'icloud.co': 'icloud.com', 'icloud.con': 'icloud.com',
+};
+
+/** Throwaway inboxes: a rider account needs an inbox they keep, for booking and reminder emails */
+const DISPOSABLE_EMAIL_DOMAINS = new Set([
+  'mailinator.com', 'yopmail.com', '10minutemail.com', 'guerrillamail.com', 'guerrillamail.net',
+  'sharklasers.com', 'grr.la', 'tempmail.com', 'temp-mail.org', 'tempmail.net', 'tempmailo.com',
+  'tempail.com', 'trashmail.com', 'getnada.com', 'dispostable.com', 'maildrop.cc', 'throwawaymail.com',
+  'fakeinbox.com', 'mailnesia.com', 'mintemail.com', 'emailondeck.com', 'moakt.com', 'mohmal.com',
+  'burnermail.io', 'spamgourmet.com', 'mytemp.email', 'minuteinbox.com', 'mail.tm', 'tmpmail.org',
+]);
+
+/** The providers most riders use: an address one or two letters away from these is probably a typo */
+const POPULAR_EMAIL_DOMAINS = ['gmail.com', 'yahoo.com', 'yahoo.com.ph', 'hotmail.com', 'outlook.com', 'icloud.com'];
+
+/** Real providers that happen to look like a popular one (never "corrected") */
+const REAL_LOOKALIKE_DOMAINS = new Set([
+  ...POPULAR_EMAIL_DOMAINS, 'mail.com', 'email.com', 'gmx.com', 'ymail.com', 'rocketmail.com', 'googlemail.com',
+  'live.com', 'msn.com', 'aol.com', 'me.com', 'mac.com', 'cloud.com', 'outlook.ph', 'proton.me', 'protonmail.com',
+  'zoho.com', 'yahoo.co.uk', 'yahoo.co.jp', 'yahoo.com.sg', 'yahoo.com.au', 'hotmail.co.uk',
+]);
+
+/** Letters to add, remove, change or swap to turn one word into the other */
+function editDistance(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+
+/** The popular provider this domain is probably a misspelling of, if any */
+function likelyProvider(domain: string): string | null {
+  if (REAL_LOOKALIKE_DOMAINS.has(domain) || domain.length < 6) return null;
+  let best: string | null = null;
+  let bestDistance = 3;
+  for (const provider of POPULAR_EMAIL_DOMAINS) {
+    const distance = editDistance(domain, provider);
+    if (distance < bestDistance) {
+      best = provider;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+/**
+ * isValid false: the email can't be used (error says why; suggestion is the fix when it's a clear typo).
+ * isValid true with a warning: it works, but looks like a typo of a big provider (warning + suggestion).
+ * Business and school domains are real, so a near-miss is only a warning, never a block.
+ */
+export type EmailCheck = { isValid: boolean; error: string | null; suggestion?: string; warning?: string };
+
+/**
+ * Checks an email before it is sent to Supabase. The format must be real and have no common
+ * misspelling of gmail/yahoo/outlook/hotmail/icloud. With `newAccount` (rider sign-up), throwaway
+ * inboxes and keyboard mashing are not allowed either. Whether the inbox exists is checked by the
+ * confirmation email Supabase sends, not here.
+ */
+export function validateEmail(raw: string, { newAccount = false }: { newAccount?: boolean } = {}): EmailCheck {
+  const email = raw.trim().toLowerCase();
+  const fail = (error: string, suggestion?: string): EmailCheck => ({ isValid: false, error, suggestion });
+
+  if (!email) return fail('Enter your email address.');
+  if (/\s/.test(email)) return fail("An email can't have spaces.");
+  const at = email.split('@');
+  if (at.length < 2) return fail('An email needs an @, like juan@gmail.com.');
+  if (at.length > 2) return fail('An email can only have one @.');
+  const [local, domain] = at;
+  if (!local || !domain) return fail('Enter the full email, like juan@gmail.com.');
+  if (email.length > EMAIL_MAX_LENGTH || local.length > 64) return fail('This email is too long.');
+
+  if (!/^[a-z0-9._%+-]+$/.test(local)) return fail('Use only letters, numbers and . _ - + before the @.');
+  if (local.startsWith('.') || local.endsWith('.') || local.includes('..')) {
+    return fail("The part before the @ can't start or end with a dot, or have two dots in a row.");
+  }
+
+  // A misspelled big provider first, so the fix can be offered
+  const fixedDomain = EMAIL_DOMAIN_TYPOS[domain];
+  if (fixedDomain) {
+    const suggestion = `${local}@${fixedDomain}`;
+    return fail(`Did you mean ${suggestion}?`, suggestion);
+  }
+
+  if (!domain.includes('.')) return fail('Add the ending after the @, like gmail.com.');
+  const labels = domain.split('.');
+  const okLabel = (label: string) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label);
+  const tld = labels[labels.length - 1];
+  if (!labels.every(okLabel) || !/^[a-z]{2,}$/.test(tld)) return fail('Check the part after the @, like gmail.com.');
+
+  if (newAccount) {
+    if (DISPOSABLE_EMAIL_DOMAINS.has(domain)) {
+      return fail('Use your own email, not a temporary one. We send your booking updates there.');
+    }
+    if (/(?:asdf|wasd|qwer|zxcv|hjkl|dfgh){2,}/.test(local)) return fail('Please use your real email address.');
+  }
+
+  const provider = likelyProvider(domain);
+  if (provider) {
+    const suggestion = `${local}@${provider}`;
+    return { isValid: true, error: null, suggestion, warning: `Did you mean ${suggestion}? Check it so you get our emails.` };
+  }
+
+  return { isValid: true, error: null };
+}

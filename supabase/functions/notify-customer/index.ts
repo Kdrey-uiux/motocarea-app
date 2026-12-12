@@ -9,6 +9,9 @@
 //   { "kind": "reminders_today" }                 daily 6:30 AM: reminder for today's drop-offs (migration 32)
 //   { "kind": "maintenance_reminders" }           daily 9:00 AM: preventive maintenance due in 7 days or today (migration 37)
 //   { "kind": "maintenance_test", "ticket_id": "..." }  sample maintenance reminder now, for testing (can repeat)
+//   The 9:00 AM run also sends the monthly care tip (migration 46): 1 to 12 months after the last
+//   released service, except month 6 (the maintenance reminder). Riders can turn tips off in Settings.
+//   { "kind": "care_tip_test", "ticket_id": "...", "month": 1 }  sample care tip now, for testing (can repeat)
 //
 // Each email is sent at most once (public.notification_log), and only when the ticket
 // really is in that state, so calling this endpoint by hand cannot spam a customer.
@@ -33,12 +36,50 @@ declare const Deno: {
   serve(handler: (req: Request) => Response | Promise<Response>): void;
 };
 
-type Kind = 'confirmed' | 'ready' | 'reminder' | 'reminder_today' | 'missed' | 'maintenance';
+type Kind = 'confirmed' | 'ready' | 'reminder' | 'reminder_today' | 'missed' | 'maintenance' | 'care_tip';
 
 /** Preventive maintenance (PMS): every 6 months after the last released service, same as the dashboard */
 const PMS_INTERVAL_MONTHS = 6;
 /** Days before the due date that riders get a reminder: a week before, and on the day */
 const PMS_REMINDER_DAYS = [7, 0];
+
+/**
+ * Monthly care tip (migration 46): a gentle "look after your motorcycle" email, 1 to 12 months after
+ * the last released service. Month 6 is skipped (the maintenance reminder goes out then), and after
+ * month 12 the tips stop. Same numbers as CARE_TIP_LAST_MONTH in src/utils/serviceSchedule.ts.
+ */
+const CARE_TIP_LAST_MONTH = 12;
+
+/** One quick check per month, in turn; nothing here asks the rider to come in */
+const CARE_TIPS: { title: string; text: string }[] = [
+  {
+    title: 'Check your tire pressure',
+    text: 'Soft tires wear out faster and make braking and cornering less safe. Check them when the tires are cold, at the pressure on the sticker or in your manual.',
+  },
+  {
+    title: 'Look at your engine oil',
+    text: 'With the motorcycle upright on level ground, check the oil level window or dipstick. Dark or low oil means it is time for a change.',
+  },
+  {
+    title: 'Test your brakes',
+    text: 'Squeeze both brakes before a ride. They should feel firm, not spongy, and stop the motorcycle without squealing or pulling to one side.',
+  },
+  {
+    title: 'Check your lights and horn',
+    text: 'Turn on the headlight, brake light and signal lights, and press the horn. A weak horn or dim lights can mean the battery needs a check.',
+  },
+  {
+    title: 'Look at the chain or belt',
+    text: 'A chain should be clean, lightly oiled and not too loose. On a scooter, a new noise or a slow start from a stop can mean the CVT needs cleaning.',
+  },
+];
+
+interface CareTipInfo {
+  /** Months since the last service (1 to 12, never 6) */
+  month: number;
+  /** When the last service was released (YYYY-MM-DD) */
+  last: string;
+}
 
 interface MaintenanceInfo {
   /** Due date (YYYY-MM-DD, Philippine time) */
@@ -165,6 +206,7 @@ function isStillValid(kind: Kind, t: TicketRow): boolean {
     case 'missed':
       return (t.status === 'MISSED' || t.status === 'NO_SHOW') && !notes.includes('[MISSED_EXCUSED');
     case 'maintenance':
+    case 'care_tip':
       return t.status === 'COMPLETED';
   }
 }
@@ -216,7 +258,8 @@ function buildEmail(
   name: string,
   shop: ShopInfo,
   missed: MissedSummary | null = null,
-  maint: MaintenanceInfo | null = null
+  maint: MaintenanceInfo | null = null,
+  care: CareTipInfo | null = null
 ): { subject: string; html: string } {
   const bike = [t.motorcycles?.model, t.motorcycles?.plate_number && `(${t.motorcycles.plate_number})`]
     .filter(Boolean)
@@ -251,7 +294,24 @@ function buildEmail(
   const dueText = maint ? formatDate(maint.due) : '';
   const lastText = maint ? formatDate(maint.last) : '';
 
+  const tip = CARE_TIPS[((care?.month ?? 1) - 1) % CARE_TIPS.length];
+  const months = care?.month ?? 1;
+  const sinceText = `${months} month${months === 1 ? '' : 's'}`;
+  const pastDue = months > PMS_INTERVAL_MONTHS;
+
   const copy: Record<Kind, { subject: string; heading: string; lines: string[]; showReschedule: boolean }> = {
+    care_tip: {
+      subject: `Care tip for your ${model}: ${tip.title.toLowerCase()}`,
+      heading: tip.title,
+      lines: [
+        `It has been ${sinceText} since the last service of ${escapeHtml(bike)}${lastText ? ` on ${escapeHtml(lastText)}` : ''}. Here is a quick check you can do at home:`,
+        escapeHtml(tip.text),
+        pastDue
+          ? `It is also past its ${PMS_INTERVAL_MONTHS}-month maintenance. When you have time, a check-up keeps it safe.`
+          : 'This is just a friendly reminder. If everything feels fine, there is no need to come in.',
+      ],
+      showReschedule: false,
+    },
     maintenance: {
       subject:
         maint?.daysBefore === 0
@@ -328,17 +388,23 @@ function buildEmail(
   <div style="max-width:520px;margin:0 auto;padding:24px 16px">
     <div style="font-size:20px;font-weight:800;margin-bottom:16px">Moto<span style="color:#f97316">Care</span></div>
     <div style="background:#ffffff;border-radius:16px;padding:24px">
-      <p style="margin:0 0 4px;color:#64748b;font-size:13px">${kind === 'maintenance' ? 'Preventive maintenance' : `Ticket ${escapeHtml(t.ticket_code)}`}</p>
+      <p style="margin:0 0 4px;color:#64748b;font-size:13px">${kind === 'maintenance' ? 'Preventive maintenance' : kind === 'care_tip' ? 'Monthly care tip' : `Ticket ${escapeHtml(t.ticket_code)}`}</p>
       <h1 style="margin:0 0 16px;font-size:22px">${c.heading}</h1>
       <p style="margin:0 0 12px;font-size:15px">Hi ${escapeHtml(name)},</p>
       ${c.lines.map((line) => `<p style="margin:0 0 12px;font-size:15px;line-height:1.5">${line}</p>`).join('')}
       ${kind === 'maintenance' && siteUrl ? button(`${siteUrl}/dashboard/book`, 'Book a service', true) : ''}
-      ${trackUrl && kind !== 'missed' && kind !== 'maintenance' ? button(trackUrl, c.showReschedule ? 'View your booking' : 'Track your repair', true) : ''}
+      ${kind === 'care_tip' && siteUrl ? button(`${siteUrl}/dashboard/book`, 'Book a check-up', false) : ''}
+      ${trackUrl && kind !== 'missed' && kind !== 'maintenance' && kind !== 'care_tip' ? button(trackUrl, c.showReschedule ? 'View your booking' : 'Track your repair', true) : ''}
       ${c.showReschedule && dashboardUrl ? button(dashboardUrl, kind === 'missed' ? 'Pick a new date' : "Can't make it? Pick a new date", false) : ''}
     </div>
     <p style="margin:16px 0 0;font-size:12px;color:#64748b;line-height:1.6">
       MotoCare Motorcycle Workshop<br>${escapeHtml(shop.address)}<br>${escapeHtml(shop.phone)} · ${escapeHtml(shop.hours)}
-    </p>
+    </p>${
+      kind === 'care_tip' && siteUrl
+        ? `
+    <p style="margin:8px 0 0;font-size:12px;color:#64748b">Don't want these tips? <a href="${siteUrl}/dashboard/settings#emails" style="color:#ea580c">Turn them off in Settings</a>.</p>`
+        : ''
+    }
   </div>
 </body></html>`;
 
@@ -364,7 +430,8 @@ async function notify(
   t: TicketRow,
   shop: ShopInfo,
   maint: MaintenanceInfo | null = null,
-  refOverride: string | null = null
+  refOverride: string | null = null,
+  care: CareTipInfo | null = null
 ): Promise<string> {
   if (!t.user_id) return 'skipped: walk-in (no account)';
   if (!isStillValid(kind, t)) return 'skipped: ticket is no longer in that state';
@@ -374,7 +441,17 @@ async function notify(
     .select('full_name, email, is_active')
     .eq('id', t.user_id)
     .maybeSingle();
-  if (kind === 'maintenance' && profile?.is_active === false) return 'skipped: rider is blocked';
+  if ((kind === 'maintenance' || kind === 'care_tip') && profile?.is_active === false) return 'skipped: rider is blocked';
+  if (kind === 'care_tip') {
+    // Asked separately, so the other emails still work before migration 46 adds the column
+    const { data: pref, error: prefError } = await supabase
+      .from('profiles')
+      .select('care_tips_off')
+      .eq('id', t.user_id)
+      .maybeSingle();
+    if (prefError) return 'skipped: run migration 46 first';
+    if (pref?.care_tips_off) return 'skipped: rider turned off care tips';
+  }
   const email = await riderEmail(t.user_id, profile?.email);
   if (!email) return 'skipped: no email on file';
 
@@ -385,6 +462,8 @@ async function notify(
       ? t.dropoff_date || ''
       : kind === 'maintenance' && maint
       ? `${maint.due}:${maint.daysBefore}`
+      : kind === 'care_tip' && care
+      ? `${care.last}:${care.month}`
       : '');
   const { data: claimed, error: claimError } = await supabase
     .from('notification_log')
@@ -400,7 +479,7 @@ async function notify(
       const row = Array.isArray(data) ? data[0] : data;
       if (row) missed = { missed_count: Number(row.missed_count) || 1, paused_until: row.paused_until ?? null };
     }
-    const { subject, html } = buildEmail(kind, t, profile?.full_name || 'Rider', shop, missed, maint);
+    const { subject, html } = buildEmail(kind, t, profile?.full_name || 'Rider', shop, missed, maint, care);
     await sendEmail(email, subject, html);
     return 'sent';
   } catch (err) {
@@ -408,6 +487,20 @@ async function notify(
     await supabase.from('notification_log').delete().eq('id', claimed[0].id);
     throw err;
   }
+}
+
+/** The motorcycle was serviced again after this ticket, or is booked or in the shop now */
+async function hasNewerVisit(t: TicketRow, last: string): Promise<boolean> {
+  if (!t.motorcycle_id) return false;
+  const { data: others } = await supabase
+    .from('service_tickets')
+    .select('id, status, paid_at, updated_at')
+    .eq('motorcycle_id', t.motorcycle_id)
+    .neq('id', t.id);
+  return (others || []).some((o: { status: string; paid_at: string | null; updated_at: string | null }) => {
+    if (o.status === 'COMPLETED') return (releasedKey(o) || '') > last;
+    return !CLOSED_STATUSES.includes(o.status);
+  });
 }
 
 /** Readable text for any error (Supabase errors are plain objects, not Error) */
@@ -435,7 +528,7 @@ Deno.serve(async (req) => {
     return json({ error: 'Unauthorized' }, 401);
   }
 
-  let body: { kind?: string; ticket_id?: string };
+  let body: { kind?: string; ticket_id?: string; month?: number };
   try {
     body = await req.json();
   } catch {
@@ -489,9 +582,10 @@ Deno.serve(async (req) => {
     }
 
     if (body.kind === 'maintenance_reminders') {
-      // Daily run: riders whose motorcycle is due for preventive maintenance in 7 days or today
+      // Daily run: maintenance due in 7 days or today, and the monthly care tip (1 to 12 months after)
       const targets = new Map(PMS_REMINDER_DAYS.map((d) => [manilaDate(d), d]));
-      const since = new Date(Date.now() - 200 * 86_400_000).toISOString();
+      const todayKey = manilaDate(0);
+      const since = new Date(Date.now() - 400 * 86_400_000).toISOString();
       const { data: tickets, error } = await supabase
         .from('service_tickets')
         .select(TICKET_COLUMNS)
@@ -505,32 +599,44 @@ Deno.serve(async (req) => {
       for (const t of (tickets || []) as unknown as TicketRow[]) {
         const last = releasedKey(t);
         if (!last) continue;
-        const due = addMonthsKey(last, PMS_INTERVAL_MONTHS);
-        const daysBefore = targets.get(due);
-        if (daysBefore === undefined) continue;
+        const daysBefore = targets.get(addMonthsKey(last, PMS_INTERVAL_MONTHS));
+        let month = 0;
+        for (let m = 1; m <= CARE_TIP_LAST_MONTH; m++) {
+          if (m !== PMS_INTERVAL_MONTHS && addMonthsKey(last, m) === todayKey) month = m;
+        }
+        if (daysBefore === undefined && !month) continue;
         try {
-          // Only the motorcycle's latest service counts, and a motorcycle already booked is skipped
-          if (t.motorcycle_id) {
-            const { data: others } = await supabase
-              .from('service_tickets')
-              .select('id, status, paid_at, updated_at')
-              .eq('motorcycle_id', t.motorcycle_id)
-              .neq('id', t.id);
-            const newer = (others || []).some((o: { status: string; paid_at: string | null; updated_at: string | null }) => {
-              if (o.status === 'COMPLETED') return (releasedKey(o) || '') > last;
-              return !CLOSED_STATUSES.includes(o.status);
-            });
-            if (newer) {
-              results[t.ticket_code] = 'skipped: serviced again or already booked';
-              continue;
-            }
+          if (await hasNewerVisit(t, last)) {
+            results[t.ticket_code] = 'skipped: serviced again or already booked';
+            continue;
           }
-          results[t.ticket_code] = await notify('maintenance', t, shop, { due, last, daysBefore });
+          if (daysBefore !== undefined) {
+            const due = addMonthsKey(last, PMS_INTERVAL_MONTHS);
+            results[t.ticket_code] = await notify('maintenance', t, shop, { due, last, daysBefore });
+          } else {
+            results[t.ticket_code] = await notify('care_tip', t, shop, null, null, { month, last });
+          }
         } catch (err) {
           results[t.ticket_code] = `failed: ${errorText(err)}`;
         }
       }
-      return json({ dates: Object.fromEntries(targets), results });
+      return json({ dates: Object.fromEntries(targets), today: todayKey, results });
+    }
+
+    if (body.kind === 'care_tip_test') {
+      // Sends a sample care tip now for one released ticket (for testing or a demo); can repeat
+      if (!body.ticket_id) return json({ error: 'ticket_id is required' }, 400);
+      const { data: ticket, error } = await supabase
+        .from('service_tickets')
+        .select(TICKET_COLUMNS)
+        .eq('id', body.ticket_id)
+        .maybeSingle();
+      if (error) throw error;
+      if (!ticket) return json({ result: 'skipped: ticket not found' });
+      const t = ticket as unknown as TicketRow;
+      const month = Math.min(CARE_TIP_LAST_MONTH, Math.max(1, Math.round(Number(body.month) || 1)));
+      const care = { month, last: releasedKey(t) || manilaDate(0) };
+      return json({ result: await notify('care_tip', t, await loadShopInfo(), null, `test:${Date.now()}`, care) });
     }
 
     if (body.kind === 'maintenance_test') {

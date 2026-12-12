@@ -170,7 +170,7 @@ export function InternalQueueTab({
   const reportPlacement = async (ticket: InternalTicket, placement: FloorPlacement | null) => {
     const ready = placement?.estimated_pickup ? ` Ready around ${placement.estimated_pickup}.` : '';
     if (!placement) {
-      toast.success(`#${ticket.ticket_code} checked in. All workstations are taken, so it waits for one (In the shop).`);
+      toast.success(`#${ticket.ticket_code} checked in. All workstations are taken, so it waits for one (In service).`);
       setChosenTab('inshop');
       return;
     }
@@ -314,7 +314,7 @@ export function InternalQueueTab({
     [searchQuery]
   );
 
-  // The page, most urgent first: needs action, in the shop, upcoming, history
+  // The page, most urgent first: needs action, in service, upcoming, history
   const sections = useMemo(() => {
     const isClosed = (t: InternalTicket) =>
       ['MISSED', 'NO_SHOW', 'CANCELLED', 'CANCELLED_BY_ADMIN'].includes(t.status);
@@ -964,15 +964,16 @@ export function InternalQueueTab({
   const tabs: {
     id: QueueTab;
     label: string;
-    fullLabel: string;
+    /** What is in the list, in plain words, under the name */
+    hint: string;
     icon: typeof Inbox;
     count: number;
     tone: 'orange' | 'green';
   }[] = [
-    { id: 'todo', label: 'Needs action', fullLabel: 'Needs action', icon: Inbox, count: sections.needsAction.length, tone: 'orange' },
-    { id: 'inshop', label: 'In the shop', fullLabel: 'In the shop', icon: Wrench, count: inShopCount, tone: 'orange' },
-    { id: 'ready', label: 'Ready', fullLabel: 'Ready for pickup', icon: KeyRound, count: readyCount, tone: 'green' },
-    { id: 'upcoming', label: 'Upcoming', fullLabel: 'Upcoming', icon: CalendarClock, count: sections.upcoming.length, tone: 'orange' },
+    { id: 'todo', label: 'Needs action', hint: 'Accept or check in', icon: Inbox, count: sections.needsAction.length, tone: 'orange' },
+    { id: 'inshop', label: 'In service', hint: 'Being worked on', icon: Wrench, count: inShopCount, tone: 'orange' },
+    { id: 'ready', label: 'Ready for pickup', hint: 'Done, waiting for rider', icon: KeyRound, count: readyCount, tone: 'green' },
+    { id: 'upcoming', label: 'Upcoming', hint: 'Booked for another day', icon: CalendarClock, count: sections.upcoming.length, tone: 'orange' },
   ];
 
   // Header and empty text of the two booking lists
@@ -1055,8 +1056,7 @@ export function InternalQueueTab({
                   type="button"
                   role="tab"
                   aria-selected={isActive}
-                  aria-label={`${tab.fullLabel}: ${tab.count}`}
-                  title={tab.fullLabel}
+                  aria-label={`${tab.label}: ${tab.count}. ${tab.hint}`}
                   onClick={() => setChosenTab(tab.id)}
                   className={`relative flex items-center justify-center gap-2 px-2 py-2.5 rounded-xl text-sm font-semibold transition cursor-pointer ${
                     isActive ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-200/80' : 'text-slate-500 hover:text-slate-900 hover:bg-white/60'
@@ -1067,7 +1067,10 @@ export function InternalQueueTab({
                       isActive || hasItems ? (tab.tone === 'green' ? 'text-emerald-500' : 'text-orange-500') : 'text-slate-400'
                     }`}
                   />
-                  <span className="truncate">{tab.label}</span>
+                  <span className="min-w-0 text-left leading-tight">
+                    <span className="block">{tab.label}</span>
+                    <span className="hidden sm:block mt-0.5 text-xs font-normal text-slate-500">{tab.hint}</span>
+                  </span>
                   <span
                     className={`relative min-w-[24px] h-6 px-2 inline-flex items-center justify-center rounded-full text-xs font-bold tabular-nums shrink-0 ${
                       hasItems ? badgeOn : 'bg-slate-200 text-slate-400'
@@ -1090,7 +1093,7 @@ export function InternalQueueTab({
       </div>
 
       {showsFloor ? (
-        /* In the shop and Ready for pickup: the shop floor (workstations, quick jobs, waiting, release) */
+        /* In service and Ready for pickup: the shop floor (workstations, quick jobs, waiting, release) */
         <InternalBaysTab
           tickets={tickets}
           onOpenDispatch={onOpenDispatch}

@@ -11,6 +11,7 @@ import StatementBand from '../components/home/StatementBand';
 import WhyChooseUsSection from '../components/home/WhyChooseUsSection';
 import CustomerReviewsSection from '../components/home/CustomerReviewsSection';
 import TeamSection from '../components/home/TeamSection';
+import FaqSection from '../components/home/FaqSection';
 import Footer from '../components/home/Footer';
 
 // A layer that rises over the section before it, with rounded top corners and a soft shadow
@@ -50,6 +51,9 @@ export default function Home() {
 
             <div className="relative z-[2] bg-slate-50">
               <TeamSection />
+            </div>
+            <div className="relative z-[2] bg-white">
+              <FaqSection />
             </div>
             <div className="relative z-[2] bg-slate-950">
               <Footer />

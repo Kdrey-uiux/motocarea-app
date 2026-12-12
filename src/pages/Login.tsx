@@ -22,7 +22,7 @@ import TurnstileWidget, { type TurnstileHandle } from '../components/auth/Turnst
 import GoogleSignInButton from '../components/auth/GoogleSignInButton';
 import PasswordHint from '../components/auth/PasswordHint';
 import FieldNote from '../components/ui/FieldNote';
-import { passwordChecks, phMobileDigits, validateFirstName, validateLastName, toNameInput, tidyName } from '../utils/validators';
+import { passwordChecks, phMobileDigits, validateEmail, EMAIL_MAX_LENGTH, validateFirstName, validateLastName, toNameInput, tidyName } from '../utils/validators';
 import { TERMS_VERSION } from '../utils/riderProfile';
 import Checkbox from '../components/ui/Checkbox';
 
@@ -190,47 +190,6 @@ export default function Login() {
     return { isValid: true, error: null };
   };
 
-  // 4. Universal Email Validation (Supports Gmail, Yahoo, Outlook, iCloud, PH domains, and custom business domains)
-  const validateEmail = (emailStr: string): { isValid: boolean; error: string | null } => {
-    const trimmed = emailStr.trim().toLowerCase();
-    if (!trimmed) {
-      return { isValid: false, error: 'Email address is required.' };
-    }
-    if (!trimmed.includes('@')) {
-      return { isValid: false, error: 'Email must contain @.' };
-    }
-    const parts = trimmed.split('@');
-    if (parts.length !== 2 || !parts[0] || !parts[1]) {
-      return { isValid: false, error: 'Please enter a complete email address.' };
-    }
-
-    const [username, domain] = parts;
-
-    // Block keyboard mashing in email username (e.g. "dsdasdwasd")
-    if (/(?:asdf|wasd|qwer|zxcv|hjkl|dfgh){2,}/i.test(username)) {
-      return { isValid: false, error: 'Please enter your real active email address.' };
-    }
-
-    if (!domain.includes('.')) {
-      return { isValid: false, error: 'Domain must contain an extension (e.g. .com, .ph).' };
-    }
-
-    // Accepts all valid global, Philippine, and custom business email domains
-    const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
-    if (!emailRegex.test(trimmed)) {
-      return { isValid: false, error: 'Please enter a valid email format.' };
-    }
-
-    // Validate TLD has at least 2 letters
-    const domainParts = domain.split('.');
-    const tld = domainParts[domainParts.length - 1];
-    if (tld.length < 2) {
-      return { isValid: false, error: 'Invalid domain extension.' };
-    }
-
-    return { isValid: true, error: null };
-  };
-
   // 5. Strict Password Criteria (Register Only)
   // The password can't contain the rider's own name or email
   const passwordOwner = useMemo(() => ({ names: [firstName, lastName], email }), [firstName, lastName, email]);
@@ -247,7 +206,7 @@ export default function Login() {
   const firstNameValidation = useMemo(() => validateFirstName(firstName), [firstName]);
   const lastNameValidation = useMemo(() => validateLastName(lastName), [lastName]);
   const phoneValidation = useMemo(() => validatePhone(phone), [phone]);
-  const emailValidation = useMemo(() => validateEmail(email), [email]);
+  const emailValidation = useMemo(() => validateEmail(email, { newAccount: true }), [email]);
   // Sign-up said this email already has an account (shown under the Email field, not as a banner)
   const emailTaken = mode === 'register' && Boolean(errorMessage?.includes('already exists'));
   // Sign in: email or a verified PH mobile number. Password reset: email only.
@@ -954,7 +913,7 @@ export default function Login() {
                     )}
                   </div>
 
-                  {/* Email Address (Register: Supports Gmail, Yahoo, Outlook, iCloud, PH domains, etc.) */}
+                  {/* Email Address (Register): any real inbox; no misspelled gmail/yahoo or throwaway inboxes (validateEmail) */}
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Email Address <span className="text-rose-500">*</span>
@@ -966,6 +925,8 @@ export default function Login() {
                       <input
                         id="register-email"
                         type="email"
+                        autoComplete="email"
+                        maxLength={EMAIL_MAX_LENGTH}
                         value={email}
                         onBlur={() => setTouched((p) => ({ ...p, email: true }))}
                         onChange={(e) => {
@@ -981,7 +942,34 @@ export default function Login() {
                       />
                     </div>
                     {touched.email && !emailValidation.isValid && (
-                      <FieldNote tone="error">{emailValidation.error}</FieldNote>
+                      <FieldNote tone="error">
+                        {emailValidation.suggestion ? (
+                          <span>
+                            {emailValidation.error}{' '}
+                            <button
+                              type="button"
+                              onClick={() => setEmail(emailValidation.suggestion ?? '')}
+                              className="font-semibold text-orange-600 hover:text-orange-700 hover:underline cursor-pointer"
+                            >
+                              Use it
+                            </button>
+                          </span>
+                        ) : (
+                          emailValidation.error
+                        )}
+                      </FieldNote>
+                    )}
+                    {touched.email && emailValidation.isValid && emailValidation.warning && (
+                      <p className="mt-1.5 text-xs text-amber-700">
+                        {emailValidation.warning}{' '}
+                        <button
+                          type="button"
+                          onClick={() => setEmail(emailValidation.suggestion ?? '')}
+                          className="font-semibold text-orange-600 hover:text-orange-700 hover:underline cursor-pointer"
+                        >
+                          Use it
+                        </button>
+                      </p>
                     )}
                     {/* Already signed up: say so right under the field, with a way to sign in */}
                     {emailValidation.isValid && emailTaken && (
@@ -1019,6 +1007,7 @@ export default function Login() {
                       type={mode === 'signin' ? 'text' : 'email'}
                       autoComplete={mode === 'signin' ? 'username' : 'email'}
                       value={loginIdentifier}
+                      maxLength={EMAIL_MAX_LENGTH}
                       aria-invalid={touched.loginIdentifier && !loginIdentifierValidation.isValid}
                       onBlur={() => setTouched((p) => ({ ...p, loginIdentifier: true }))}
                       onChange={(e) => {
@@ -1034,7 +1023,34 @@ export default function Login() {
                     />
                   </div>
                   {touched.loginIdentifier && !loginIdentifierValidation.isValid && (
-                    <FieldNote tone="error">{loginIdentifierValidation.error}</FieldNote>
+                    <FieldNote tone="error">
+                        {loginIdentifierValidation.suggestion ? (
+                          <span>
+                            {loginIdentifierValidation.error}{' '}
+                            <button
+                              type="button"
+                              onClick={() => setLoginIdentifier(loginIdentifierValidation.suggestion ?? '')}
+                              className="font-semibold text-orange-600 hover:text-orange-700 hover:underline cursor-pointer"
+                            >
+                              Use it
+                            </button>
+                          </span>
+                        ) : (
+                          loginIdentifierValidation.error
+                        )}
+                  {touched.loginIdentifier && loginIdentifierValidation.isValid && loginIdentifierValidation.warning && (
+                    <p className="mt-1.5 text-xs text-amber-700">
+                      {loginIdentifierValidation.warning}{' '}
+                      <button
+                        type="button"
+                        onClick={() => setLoginIdentifier(loginIdentifierValidation.suggestion ?? '')}
+                        className="font-semibold text-orange-600 hover:text-orange-700 hover:underline cursor-pointer"
+                      >
+                        Use it
+                      </button>
+                    </p>
+                  )}
+                      </FieldNote>
                   )}
                 </div>
               )}

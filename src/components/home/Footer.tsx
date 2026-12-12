@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { Phone, Mail, MapPin, Navigation } from 'lucide-react';
 import { useShopInfo } from '../../utils/shopInfo';
 import MotoCareLogo from '../brand/MotoCareLogo';
+import FooterWordmark from './FooterWordmark';
 
 const LINKS = [
   { href: '#services', label: 'Services' },
@@ -9,6 +10,7 @@ const LINKS = [
   { href: '#why-us', label: 'Why Us' },
   { href: '#reviews', label: 'Reviews' },
   { href: '#team', label: 'Team' },
+  { href: '#faq', label: 'FAQ' },
 ];
 
 export default function Footer() {
@@ -107,12 +109,7 @@ export default function Footer() {
       </div>
 
       {/* Big wordmark */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none font-display font-extrabold tracking-[-0.05em] leading-[0.8] text-center text-[15.5vw] lg:text-[15rem] text-white/[0.06] select-none mt-6 -mb-[0.12em]"
-      >
-        MOTOCARE
-      </div>
+      <FooterWordmark />
     </footer>
   );
 }

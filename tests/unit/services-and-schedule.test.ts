@@ -16,7 +16,7 @@ import {
   SERVICE_CATEGORIES,
   OTHER_SERVICE_ID,
 } from '../../src/utils/serviceCatalog';
-import { PMS_INTERVAL_MONTHS, describeDaysLeft, getNextService, suggestBikeToBook } from '../../src/utils/serviceSchedule';
+import { CARE_TIP_LAST_MONTH, PMS_INTERVAL_MONTHS, describeDaysLeft, getNextService, suggestBikeToBook } from '../../src/utils/serviceSchedule';
 import type { Motorcycle, ServiceTicket } from '../../src/types/dashboard';
 
 describe('Service list', () => {
@@ -182,6 +182,7 @@ describe('Preventive maintenance schedule', () => {
   it('uses the same interval as the reminder emails', () => {
     const fn = readFileSync(path.resolve(__dirname, '../../supabase/functions/notify-customer/index.ts'), 'utf8');
     expect(fn).toContain(`const PMS_INTERVAL_MONTHS = ${PMS_INTERVAL_MONTHS};`);
+    expect(fn).toContain(`const CARE_TIP_LAST_MONTH = ${CARE_TIP_LAST_MONTH};`);
   });
 });
 

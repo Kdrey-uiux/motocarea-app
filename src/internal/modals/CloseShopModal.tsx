@@ -195,7 +195,7 @@ export default function CloseShopModal({ kind, startDate, todayKey, tickets, bus
             <p className="font-semibold">
               {affected.length} {affected.length === 1 ? 'booking' : 'bookings'} will need a new date
             </p>
-            <p className="mt-0.5">Not cancelled. Riders get a chat message, and you'll see them in Queue, Needs action.</p>
+            <p className="mt-0.5">Not cancelled. Riders get a chat message, and you'll see them in Queue › Needs action.</p>
             <ul className="mt-2 space-y-1 max-h-36 overflow-y-auto">
               {affected.map((t) => (
                 <li key={t.id} className="break-words">

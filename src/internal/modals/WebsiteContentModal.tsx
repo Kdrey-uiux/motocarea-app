@@ -11,6 +11,7 @@ import {
 } from '../../utils/siteContent';
 import { recordAuditLog } from '../utils/databaseAuditLogger';
 import { toast } from '../utils/toast';
+import { validateEmail } from '../../utils/validators';
 
 type Section = 'shop' | 'home' | 'services';
 
@@ -77,8 +78,9 @@ function findProblem(c: SiteContent): { section: Section; message: string } | nu
   if (!/^\+?[0-9][0-9 ()-]{6,18}$/.test(c.phone.trim())) {
     return { section: 'shop', message: 'Please enter a valid phone number.' };
   }
-  if (c.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email.trim())) {
-    return { section: 'shop', message: 'Please enter a valid email address, or leave it empty.' };
+  if (c.email.trim()) {
+    const emailCheck = validateEmail(c.email);
+    if (!emailCheck.isValid) return { section: 'shop', message: `Shop email: ${emailCheck.error} Or leave it empty.` };
   }
 
   const words = c.heroHeadline.trim().split(/\s+/);

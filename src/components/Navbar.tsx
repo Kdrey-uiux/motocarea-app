@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   Star,
   Users,
+  CircleHelp,
   MapPin,
   Navigation,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ const NAV_LINKS = [
   { id: 'why-us', label: 'Why Us', icon: ShieldCheck },
   { id: 'reviews', label: 'Reviews', icon: Star },
   { id: 'team', label: 'Team', icon: Users },
+  { id: 'faq', label: 'FAQ', icon: CircleHelp },
 ];
 
 export default function Navbar() {
