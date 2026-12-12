@@ -3,21 +3,26 @@ import { createPortal } from 'react-dom';
 import { AlertCircle, Loader2, Phone, ShieldCheck, X } from '../../components/icons';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
 import { toPHMobileInput, validatePHMobile } from '../../utils/validators';
-import { formatPhoneForDisplay, requestPhoneChange } from '../../lib/phoneChangeService';
+import { changeMyPhone, formatPhoneForDisplay, requestPhoneChange } from '../../lib/phoneChangeService';
 
 interface ChangePhoneModalProps {
   isOpen: boolean;
   onClose: () => void;
   userId: string;
   currentPhone?: string | null;
-  /** Called after the request was sent */
-  onSent: () => void;
+  /**
+   * True while the SMS code is off: the number changes right away, no reason and no
+   * owner approval (migration 51). False: the rider sends a request (migration 20).
+   */
+  direct?: boolean;
+  /** Called after the request was sent, or with the new number when it changed right away */
+  onSent: (newPhone?: string) => void;
 }
 
 const REASON_MAX = 300;
 
-/** Rider asks the shop to change their mobile number; the owner verifies and changes it. */
-export default function ChangePhoneModal({ isOpen, onClose, userId, currentPhone, onSent }: ChangePhoneModalProps) {
+/** Rider changes their mobile number: right away (direct), or by asking the shop to approve it. */
+export default function ChangePhoneModal({ isOpen, onClose, userId, currentPhone, direct = false, onSent }: ChangePhoneModalProps) {
   const [phone, setPhone] = useState(''); // 10 digits after +63
   const [reason, setReason] = useState('');
   const [triedSubmit, setTriedSubmit] = useState(false);
@@ -36,8 +41,9 @@ export default function ChangePhoneModal({ isOpen, onClose, userId, currentPhone
 
   if (!isOpen) return null;
 
-  const phoneError = validatePHMobile(phone);
-  const reasonError = reason.trim().length < 3 ? 'Tell the shop why you are changing your number.' : null;
+  const sameAsNow = (currentPhone || '').replace(/\D/g, '').endsWith(phone) && phone.length === 10;
+  const phoneError = validatePHMobile(phone) || (sameAsNow ? 'That is already your number.' : null);
+  const reasonError = !direct && reason.trim().length < 3 ? 'Tell the shop why you are changing your number.' : null;
   const showPhoneError = triedSubmit ? phoneError : null;
   const showReasonError = triedSubmit ? reasonError : null;
 
@@ -50,6 +56,17 @@ export default function ChangePhoneModal({ isOpen, onClose, userId, currentPhone
       return;
     }
     setSending(true);
+    if (direct) {
+      const result = await changeMyPhone(userId, phone);
+      setSending(false);
+      if (!result.success) {
+        setServerError(result.error || 'Could not save your number.');
+        return;
+      }
+      onSent(result.phone);
+      onClose();
+      return;
+    }
     const result = await requestPhoneChange(userId, phone, reason);
     setSending(false);
     if (!result.success) {
@@ -85,7 +102,9 @@ export default function ChangePhoneModal({ isOpen, onClose, userId, currentPhone
               <h3 id="cpm-title" className="font-display text-lg font-bold tracking-tight text-slate-900 leading-tight">
                 Change mobile number
               </h3>
-              <p className="text-sm text-slate-500">The shop approves every change.</p>
+              <p className="text-sm text-slate-500">
+                {direct ? 'The shop uses this number to reach you.' : 'The shop approves every change.'}
+              </p>
             </div>
           </div>
           <button
@@ -137,6 +156,7 @@ export default function ChangePhoneModal({ isOpen, onClose, userId, currentPhone
             )}
           </div>
 
+          {!direct && (
           <div>
             <label htmlFor="cpm-reason" className="block text-sm font-semibold text-slate-700 mb-1.5">
               Reason <span className="text-rose-500">*</span>
@@ -170,10 +190,13 @@ export default function ChangePhoneModal({ isOpen, onClose, userId, currentPhone
             </div>
           </div>
 
+          )}
+
           <p className="flex items-start gap-2 text-xs text-slate-500 leading-relaxed">
             <ShieldCheck className="w-4 h-4 text-orange-500 shrink-0" />
-            To keep your account safe, the shop checks it’s really you (for example by calling your current number) before
-            changing it. You can change your number once every 30 days.
+            {direct
+              ? 'Use a number the shop can call or text about your bookings. It changes right away.'
+              : 'To keep your account safe, the shop checks it’s really you (for example by calling your current number) before changing it. You can change your number once every 30 days.'}
           </p>
 
           {serverError && (
@@ -199,7 +222,7 @@ export default function ChangePhoneModal({ isOpen, onClose, userId, currentPhone
             className="h-11 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold shadow-md shadow-orange-500/25 transition cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60"
           >
             {sending && <Loader2 className="w-4 h-4 animate-spin" />}
-            {sending ? 'Sending…' : 'Send request'}
+            {sending ? (direct ? 'Saving…' : 'Sending…') : direct ? 'Save number' : 'Send request'}
           </button>
         </div>
       </form>

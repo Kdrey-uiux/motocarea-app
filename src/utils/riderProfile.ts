@@ -64,7 +64,7 @@ const COLUMN_NOT_FOUND = '42703';
  * Is the SMS code switched on (migration 30)? Before migration 30 there is no switch,
  * so the SMS step stays on as in migration 29.
  */
-async function isPhoneVerificationRequired(): Promise<boolean> {
+export async function isPhoneVerificationRequired(): Promise<boolean> {
   const { data, error } = await supabase.rpc('phone_verification_required');
   if (error) return true;
   return data !== false;

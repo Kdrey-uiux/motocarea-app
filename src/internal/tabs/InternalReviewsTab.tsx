@@ -12,6 +12,7 @@ import {
   saveShopReply,
   setReviewPublished,
 } from '../utils/reviewModeration';
+import { SHOP_DISPLAY_NAME } from '../../utils/shopInfo';
 
 interface InternalReviewsTabProps {
   tickets: InternalTicket[];
@@ -387,7 +388,7 @@ export default function InternalReviewsTab({ tickets, currentStaffName = 'Worksh
                     <div className="rounded-2xl bg-slate-50 px-4 py-3 text-sm text-slate-700">
                       <span className="flex items-center gap-1.5 text-xs font-semibold text-orange-700 mb-0.5">
                         <Reply className="w-3.5 h-3.5" />
-                        MotoCare replied
+                        {SHOP_DISPLAY_NAME} replied
                       </span>
                       {review.shop_reply}
                     </div>

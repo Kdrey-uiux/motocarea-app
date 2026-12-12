@@ -3,7 +3,7 @@ import { ShieldCheck } from 'lucide-react';
 import { useShopInfo } from '../../utils/shopInfo';
 
 /** The wording of the Terms and the Privacy Policy, shown in the sign-up modal and on /terms and /privacy */
-export const LEGAL_UPDATED = 'October 2026';
+export const LEGAL_UPDATED = 'December 2026';
 
 /** One numbered section: same heading and text size everywhere */
 function Section({ n, title, children }: { n: number; title: string; children: ReactNode }) {
@@ -69,6 +69,7 @@ export function TermsContent() {
             "We accept online bookings Monday to Saturday until the day's work time is full. Each service takes its own time, so the calendar shows a day as full only when your service no longer fits. We are closed on Sundays. Walk-ins are served when a mechanic is free.",
             'Choose an arrival window: 8:00 – 10:00 AM, 10:00 AM – 12:00 PM, 1:00 – 3:00 PM, 3:00 – 5:00 PM, or 5:00 – 6:30 PM (no arrivals during the 12 – 1 PM lunch break). Overhauls can only be booked for the morning window because they take most of the day. Most online bookings are accepted right away; overhauls and requests not on the list are checked by the shop first.',
             'There is a 30-minute grace period after your window ends. After that, the booking is marked as missed and the time goes to other riders, unless you told the shop beforehand.',
+            'The shop may close, or close early, on some days (for example a holiday). These show on the booking calendar. If your booking is affected, we message you to pick a new date, and it is never counted as missed.',
             'You can cancel or move a booking online until work on your motorcycle starts. After that, message the shop.',
             'Missed bookings: if you miss 3 bookings within 90 days, online booking is paused for 30 days from the last one. You can still walk in during that time. You get a reminder after the 1st and a warning after the 2nd. If you had a good reason (for example you called the shop, or there was an emergency), the shop can excuse the missed booking so it does not count, or lift the pause early.',
           ]}
@@ -157,8 +158,8 @@ export function PrivacyContent() {
           items={[
             'Account: your name, email address, and mobile number. If you sign in with Google, we receive your name and email from Google.',
             'Motorcycle: plate number, brand, model, year, and the problems you describe when booking.',
-            'Maintenance record: if you ask for one, its QR code opens a public page with the motorcycle model, plate, year, odometer and services done. It never shows your name, number or email.',
-            'Service records: your bookings, repair stages, assigned workstation and mechanic, maintenance record requests, chats with the shop, and reviews.',
+            'Maintenance record: if you ask for one, its QR code opens a public page with the motorcycle model, plate, year, and services done. It never shows your name, number or email.',
+            'Service records: your bookings, repair stages, assigned workstation and mechanic, maintenance record requests, chats with the shop (some questions get an automatic reply; shop staff read every message), and reviews.',
           ]}
         />
         <p>
@@ -172,7 +173,7 @@ export function PrivacyContent() {
           items={[
             'To create your account, sign you in, and keep it secure (contract, and our legitimate interest in preventing misuse).',
             'To book, repair, and release your motorcycle, and show its live repair stage on your dashboard (contract).',
-            'To email you when a booking is confirmed, the day before drop-off, and when your motorcycle is ready (contract).',
+            'To email you about your bookings (accepted, the day before and the morning of drop-off, ready for pickup, missed), your maintenance record, and maintenance reminders (contract). Monthly care tips are optional; turn them off in Settings › Preferences (consent).',
             'To keep service records for warranty claims and the printed copies you request (contract, legal obligation).',
             'To keep the daily booking limit fair and stop duplicate bookings (legitimate interest).',
           ]}
@@ -190,7 +191,7 @@ export function PrivacyContent() {
           items={[
             'Supabase: our database and sign-in service.',
             'Vercel: hosts the website.',
-            'Resend: sends our booking emails.',
+            'Resend: sends our booking, reminder, and account emails.',
             'Cloudflare: the security check on sign-in and sign-up.',
             'Google: “Continue with Google” sign-in and the shop map.',
           ]}

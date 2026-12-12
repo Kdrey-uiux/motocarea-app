@@ -71,6 +71,29 @@ export async function requestPhoneChange(
   return { success: true };
 }
 
+/**
+ * While the SMS code is off, the rider changes the number right away (migration 51).
+ * The database quietly keeps the old number when that isn't allowed, so we check what was saved.
+ */
+export async function changeMyPhone(
+  userId: string,
+  newPhoneDigits: string
+): Promise<{ success: boolean; phone?: string; error?: string }> {
+  const wanted = `+63${newPhoneDigits}`;
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({ phone_number: wanted })
+    .eq('id', userId)
+    .select('phone_number')
+    .maybeSingle();
+  if (error) return { success: false, error: friendlyError(error, 'Could not save your number. Please try again.') };
+  const saved = (data?.phone_number as string | undefined) || '';
+  if (saved.replace(/\D/g, '') !== wanted.replace(/\D/g, '')) {
+    return { success: false, error: 'Could not save your number. Please try again or message the shop.' };
+  }
+  return { success: true, phone: saved };
+}
+
 export async function cancelPhoneRequest(requestId: string): Promise<{ success: boolean; error?: string }> {
   const { error } = await supabase.from('phone_change_requests').update({ status: 'CANCELLED' }).eq('id', requestId);
   if (error) return { success: false, error: friendlyError(error, 'Could not cancel the request.') };

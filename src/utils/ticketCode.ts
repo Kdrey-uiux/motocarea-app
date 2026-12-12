@@ -29,6 +29,20 @@ export const newTicketCode = () => `MC-${randomPart()}`;
 export const newWalkInCode = () => `MC-W-${randomPart()}`;
 export const newHardcopyId = () => `HR-${randomPart()}`;
 
+const NEW_PART = new RegExp(`^[${CODE_ALPHABET}]{${CODE_LENGTH}}$`);
+// Older codes were digits only (MC-1234, MC-W-4821)
+const OLD_PART = /^\d{3,6}$/;
+
+/**
+ * The part after "MC-" as typed in the tracking box: 7KQ4P9 (online) or W-7KQ4P9 (walk-in).
+ * True only when it has the shape of a real ticket number, so we don't look up junk.
+ */
+export function isTicketCodePart(part: string): boolean {
+  const code = part.trim().toUpperCase();
+  const body = code.startsWith('W-') ? code.slice(2) : code;
+  return NEW_PART.test(body) || OLD_PART.test(body);
+}
+
 /**
  * Turns what a person typed ("7kq4p9", "MC-7KQ4P9", "w-7kq4p9", "W4821") into a ticket code.
  */

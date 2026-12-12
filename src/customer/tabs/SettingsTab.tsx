@@ -4,12 +4,13 @@ import { createPortal } from 'react-dom';
 import { MessageSquare, ChevronRight } from '../../components/icons';
 import { TabType } from '../../types/dashboard';
 import { TIME_SLOTS } from '../../utils/bookingLifecycle';
-import { useShopInfo } from '../../utils/shopInfo';
+import { SHOP_DISPLAY_NAME, useShopInfo } from '../../utils/shopInfo';
 import LegalTermsModal from '../../components/legal/LegalTermsModal';
 import type { ThemePreference } from '../../utils/theme';
 import { supabase } from '../../lib/supabase';
 import { CARE_TIP_LAST_MONTH, PMS_INTERVAL_MONTHS } from '../../utils/serviceSchedule';
 import { isChatSoundOn, setChatSoundOn } from '../../lib/chatSound';
+import { MISSED_POLICY } from '../../lib/missedPolicy';
 
 interface SettingsTabProps {
   onOpenPasswordModal: () => void;
@@ -27,14 +28,15 @@ const APPEARANCE_OPTIONS: { id: ThemePreference; label: string }[] = [
   { id: 'system', label: 'System' },
 ];
 
-type SettingsSection = 'warranty' | 'booking' | 'emails' | 'privacy' | 'account';
+// 'emails' stays the id of Preferences: the care tip email links to /dashboard/settings#emails
+type SettingsSection = 'emails' | 'booking' | 'warranty' | 'privacy' | 'account';
 
-const SECTIONS = [
-  { id: 'warranty' as SettingsSection, label: 'Warranty & payment', hint: '7-day workmanship warranty' },
-  { id: 'booking' as SettingsSection, label: 'Booking rules', hint: 'Windows, grace period, cancelling' },
-  { id: 'emails' as SettingsSection, label: 'Notifications', hint: 'Emails and message sound' },
-  { id: 'privacy' as SettingsSection, label: 'Privacy & your data', hint: 'What we keep and who sees it' },
-  { id: 'account' as SettingsSection, label: 'Account & security', hint: 'Password and sign-in' },
+const SECTIONS: { id: SettingsSection; label: string; short: string; hint: string }[] = [
+  { id: 'emails', label: 'Preferences', short: 'Preferences', hint: 'Look, message sound, emails' },
+  { id: 'booking', label: 'Booking rules', short: 'Booking', hint: 'Windows, missed bookings, closed days' },
+  { id: 'warranty', label: 'Warranty & payment', short: 'Warranty', hint: '7-day workmanship warranty' },
+  { id: 'privacy', label: 'Privacy & your data', short: 'Privacy', hint: 'What we keep and who sees it' },
+  { id: 'account', label: 'Account & security', short: 'Account', hint: 'Password, number, sign-in' },
 ];
 
 // "08:00 AM - 10:00 AM" -> "8:00 AM – 10:00 AM"
@@ -81,9 +83,10 @@ export default function SettingsTab({
 }: SettingsTabProps) {
   const shop = useShopInfo();
   // The care tip email links to /dashboard/settings#emails
-  const [activeSection, setActiveSection] = useState<SettingsSection>(() =>
-    window.location.hash === '#emails' ? 'emails' : 'warranty'
-  );
+  const [activeSection, setActiveSection] = useState<SettingsSection>(() => {
+    const fromLink = window.location.hash.slice(1);
+    return SECTIONS.some((section) => section.id === fromLink) ? (fromLink as SettingsSection) : 'emails';
+  });
   const [legalTab, setLegalTab] = useState<'terms' | 'privacy' | null>(null);
 
   // Change password and Ask the shop are already the buttons at the top
@@ -98,10 +101,10 @@ export default function SettingsTab({
       <div className={`${card} p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
         <div>
           <h2 className="text-2xl sm:text-4xl font-extrabold text-slate-900 tracking-[-0.03em] leading-tight">
-            Settings & <span className="text-orange-500">policies</span>
+            Settings
           </h2>
           <p className="mt-1 text-sm text-slate-500 max-w-xl leading-relaxed">
-            How bookings, the warranty, and your data work at MotoCare.
+            Your preferences, and the rules {SHOP_DISPLAY_NAME} follows.
           </p>
         </div>
         <div className={`${canChangePassword ? 'grid grid-cols-2' : 'flex'} sm:flex items-center gap-2 shrink-0`}>
@@ -126,8 +129,8 @@ export default function SettingsTab({
         </div>
       </div>
 
-      {/* Phones and tablets: all four sections visible, two per row on phones */}
-      <div className="lg:hidden grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+      {/* Phones and tablets: one row of sections (scrolls sideways on small phones) */}
+      <div className="lg:hidden -mx-1 px-1 flex gap-1.5 overflow-x-auto no-scrollbar">
         {SECTIONS.map((section) => {
           const isActive = activeSection === section.id;
           return (
@@ -136,13 +139,13 @@ export default function SettingsTab({
               type="button"
               onClick={() => setActiveSection(section.id)}
               aria-pressed={isActive}
-              className={`px-3 py-2.5 rounded-full text-xs font-semibold text-center truncate border transition cursor-pointer ${
+              className={`shrink-0 px-4 py-2.5 rounded-full text-xs font-semibold whitespace-nowrap border transition cursor-pointer ${
                 isActive
                   ? 'bg-orange-50 text-orange-700 border-orange-200'
                   : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
               }`}
             >
-              {section.label}
+              {section.short}
             </button>
           );
         })}
@@ -216,20 +219,22 @@ export default function SettingsTab({
           )}
 
           {activeSection === 'booking' && (
-            <SectionCard
-              title="Booking rules"
-              subtitle="The same rules the booking calendar follows."
-            >
+            <SectionCard title="Booking rules" subtitle="The same rules the booking calendar follows.">
               <Rule title="Monday to Saturday, until the day is full">
                 We&apos;re closed on Sundays. Each service takes its own time, so a day fills up by the work booked, not by
-                a fixed number. Quick jobs like a change oil still fit on busy days.
+                a fixed number of bookings. Quick jobs like a change oil often still fit on busy days.
+              </Rule>
+              <Rule title="Most bookings are accepted right away">
+                You get an email once it&apos;s accepted. Overhauls, and problems not on the service list (&ldquo;Something
+                else&rdquo;), are checked by the shop first.
               </Rule>
               <Rule title="Pick an arrival window">
-                <span className="flex flex-wrap gap-1.5 mt-1.5">
+                <span className="block">No arrivals during the 12 – 1 PM lunch break. Overhauls are morning only, since they take most of the day.</span>
+                <span className="flex flex-wrap gap-1.5 mt-2">
                   {TIME_SLOTS.map((slot) => (
                     <span
                       key={slot.id}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-medium"
+                      className="inline-flex items-center px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-medium tabular-nums"
                     >
                       {formatWindow(slot.id)}
                     </span>
@@ -238,8 +243,17 @@ export default function SettingsTab({
               </Rule>
               <Rule title={`${TIME_SLOTS[0].graceMinutes}-minute grace period`}>
                 You can still check in up to {TIME_SLOTS[0].graceMinutes} minutes after your window ends. After that the
-                booking is marked as missed and the slot opens for other riders. Running late? Message the shop before
-                your window ends.
+                booking is marked as missed and the time goes to other riders. Running late? Message the shop before your
+                window ends.
+              </Rule>
+              <Rule title="Missed bookings">
+                Missing {MISSED_POLICY.strikes} bookings within {MISSED_POLICY.windowDays} days pauses online booking for{' '}
+                {MISSED_POLICY.pauseDays} days. You can still walk in. Had a good reason? Message the shop; they can excuse
+                it so it doesn&apos;t count.
+              </Rule>
+              <Rule title="Closed days and half days">
+                The shop sometimes closes, or closes early, for example on a holiday. These show on the booking calendar.
+                If it affects your booking, we message you to pick a new date, and it never counts as missed.
               </Rule>
               <Rule title="Cancelling or changing">
                 You can cancel or move your booking online until work starts. After that, message the shop.
@@ -251,38 +265,43 @@ export default function SettingsTab({
                 Please take valuables out of the top box and remove phone holders and cameras.
               </Rule>
               <li className="pt-3.5">
-                <p className="text-sm text-slate-500 leading-relaxed">
-                  <span className="font-semibold text-slate-700">Shop hours:</span> {shop.hours}
-                  <br />
-                  {shop.address} · {shop.phone}
-                </p>
+                <div className="rounded-2xl bg-slate-50 border border-slate-200/70 px-4 py-3 text-sm text-slate-600 leading-relaxed">
+                  <p className="font-semibold text-slate-900">{shop.hours}</p>
+                  <p>{shop.address}</p>
+                  <p className="tabular-nums">{shop.phone}</p>
+                </div>
               </li>
             </SectionCard>
           )}
 
-          {activeSection === 'emails' && <EmailSettings />}
+          {activeSection === 'emails' && (
+            <EmailSettings themePreference={themePreference} onChangeTheme={onChangeTheme} />
+          )}
 
           {activeSection === 'privacy' && (
             <SectionCard title="Privacy & your data" subtitle="Following the Data Privacy Act (RA 10173).">
               <Rule title="What we keep">
-                Your name, email, and phone number; your motorcycles; your bookings and service history; your chats
-                with the shop; and any reviews you write.
+                Your name, email, and mobile number; your motorcycles; your bookings and service history; your chats
+                with the shop; maintenance record requests; and any reviews you write.
               </Rule>
               <Rule title="Who can see it">
-                Only you and MotoCare staff. Other riders can never see your profile, motorcycles, or tickets.
+                Only you and the shop staff. Other riders can never see your profile, motorcycles, chats, or tickets.
               </Rule>
               <Rule title="The public tracking page">
                 Anyone with your ticket number sees only the service, the repair stage, and a partly hidden plate
                 number. Keep your ticket number to yourself.
               </Rule>
+              <Rule title="Your maintenance record">
+                If you ask for one, its QR code opens a public page that shows the motorcycle model, plate, year, and
+                services done, so a buyer can check it&apos;s real. It never shows your name, number, or email.
+              </Rule>
               <Rule title="Emails we send">
-                Booking updates (accepted, drop-off reminders, ready for pickup), maintenance reminders, and monthly
-                care tips you can turn off in Emails &amp; reminders. They&apos;re sent through our email provider
-                (Resend).
+                Only about your bookings, maintenance, and account (see Preferences). They&apos;re sent through our email
+                provider, Resend.
               </Rule>
               <Rule title="We never sell your data">Your details are used only to run your service, never for ads.</Rule>
               <Rule title="Fix or delete your data">
-                Edit your details anytime in My Profile. To delete your account, message the shop.
+                Edit your number and motorcycles anytime in My Profile. To delete your account, message the shop.
               </Rule>
               <li>
                 <button
@@ -299,34 +318,14 @@ export default function SettingsTab({
 
           {activeSection === 'account' && (
             <SectionCard title="Account & security" subtitle="Keep your account safe.">
-              {onChangeTheme && (
-                <Rule title="Appearance">
-                  <span className="block">Light, dark, or follow your phone&apos;s setting. Saved on this device.</span>
-                  <span className="mt-2 inline-grid grid-cols-3 gap-1 p-1 rounded-full bg-slate-100" role="radiogroup" aria-label="Appearance">
-                    {APPEARANCE_OPTIONS.map((option) => (
-                      <button
-                        key={option.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={themePreference === option.id}
-                        onClick={() => onChangeTheme(option.id)}
-                        className={`px-4 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-                          themePreference === option.id ? 'bg-white text-orange-700 shadow-sm' : 'text-slate-500 hover:text-slate-900'
-                        }`}
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                  </span>
-                </Rule>
-              )}
               <Rule title="Your password stays private">
                 Passwords are kept by our secure sign-in service. Not even the shop staff can see it.
               </Rule>
               {canChangePassword ? (
                 <Rule title="Use a strong password">
-                  At least 8 characters with upper and lower case letters, a number, and a symbol. You need your current
-                  password to change it, and we email you when it changes.{' '}
+                  At least 8 characters with upper and lower case letters, a number, and a symbol, no spaces, and not
+                  your name, your email, or a common password. You need your current password to change it, and we email
+                  you when it changes.{' '}
                   <button
                     type="button"
                     onClick={onOpenPasswordModal}
@@ -341,6 +340,17 @@ export default function SettingsTab({
                   keep your account safe, turn on 2-Step Verification in Google.
                 </Rule>
               )}
+              <Rule title="Your mobile number">
+                The shop calls or texts this number about your bookings. Keep it up to date in{' '}
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('profile')}
+                  className="font-semibold text-orange-600 hover:text-orange-700 cursor-pointer"
+                >
+                  My Profile
+                </button>
+                .
+              </Rule>
               <Rule title="Secure connection">Everything between your phone and our servers is encrypted (HTTPS).</Rule>
               <Rule title="On a shared phone or computer">Sign out when you&apos;re done.</Rule>
             </SectionCard>
@@ -362,8 +372,59 @@ export default function SettingsTab({
   );
 }
 
-/** Booking and maintenance emails always come; the monthly care tip can be turned off (profiles.care_tips_off) */
-function EmailSettings() {
+/** An on/off switch, same look everywhere on this page */
+function Toggle({
+  on,
+  label,
+  disabled = false,
+  onClick,
+}: {
+  on: boolean;
+  label: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={`relative shrink-0 w-12 h-7 rounded-full transition cursor-pointer disabled:cursor-default disabled:opacity-60 ${
+        on ? 'bg-orange-500' : 'bg-slate-300'
+      }`}
+    >
+      <span className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-[#fff] shadow transition-transform ${on ? 'translate-x-5' : ''}`} />
+    </button>
+  );
+}
+
+/** A setting: title and explanation on the left, the control on the right */
+function SettingRow({ title, children, control }: { title: string; children: React.ReactNode; control: React.ReactNode }) {
+  return (
+    <li className="py-4 first:pt-0 last:pb-0 flex items-start justify-between gap-4">
+      <div className="min-w-0">
+        <p className="text-sm font-semibold text-slate-900">{title}</p>
+        <div className="mt-0.5 text-sm text-slate-500 leading-relaxed">{children}</div>
+      </div>
+      <div className="shrink-0 pt-0.5">{control}</div>
+    </li>
+  );
+}
+
+/**
+ * Preferences: look (this device), message sound (this device), monthly care tips (account,
+ * profiles.care_tips_off), and the emails that always come.
+ */
+function EmailSettings({
+  themePreference,
+  onChangeTheme,
+}: {
+  themePreference: ThemePreference;
+  onChangeTheme?: (preference: ThemePreference) => void;
+}) {
   const [tipsOn, setTipsOn] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -385,7 +446,7 @@ function EmailSettings() {
     };
   }, []);
 
-  const toggle = async () => {
+  const toggleTips = async () => {
     if (tipsOn === null || saving) return;
     const next = !tipsOn;
     setSaving(true);
@@ -402,58 +463,83 @@ function EmailSettings() {
     setSaving(false);
   };
 
+  const alwaysSent = [
+    {
+      title: 'Booking updates',
+      text: 'When your booking is accepted, the day before and the morning of your drop-off, when your motorcycle is ready, and if a booking is missed.',
+    },
+    {
+      title: `Maintenance reminder every ${PMS_INTERVAL_MONTHS} months`,
+      text: 'A week before and on the day your motorcycle is due for its next check-up.',
+    },
+    { title: 'Maintenance record ready', text: 'When the record you asked for is ready to pick up at the shop.' },
+    { title: 'Password changed', text: 'A security notice whenever your password changes.' },
+  ];
+
   return (
-    <SectionCard title="Notifications" subtitle="Emails and sounds, and what you can turn off.">
-      <Rule title="Sound for new messages">
-        <span className="flex items-start justify-between gap-4">
-          <span>A short ding when the shop messages you. Only on this phone or computer.</span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={soundOn}
-            aria-label="Sound for new messages"
-            onClick={() => {
-              setChatSoundOn(!soundOn);
-              setSoundOn(!soundOn);
-            }}
-            className={`relative shrink-0 w-12 h-7 rounded-full transition cursor-pointer ${soundOn ? 'bg-orange-500' : 'bg-slate-300'}`}
+    <>
+      <div className={`${card} p-5 sm:p-6`}>
+        <h3 className="font-display text-lg font-bold tracking-tight text-slate-900">Preferences</h3>
+        <p className="text-sm text-slate-500">Change these anytime. They save right away.</p>
+        <ul className="mt-4 pt-4 border-t border-slate-100 divide-y divide-slate-100">
+          {onChangeTheme && (
+            <li className="py-4 first:pt-0 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-slate-900">Appearance</p>
+                <p className="mt-0.5 text-sm text-slate-500">Light, dark, or follow your phone. Saved on this device.</p>
+              </div>
+              <span className="shrink-0 inline-grid grid-cols-3 gap-1 p-1 rounded-full bg-slate-100 self-start" role="radiogroup" aria-label="Appearance">
+                {APPEARANCE_OPTIONS.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={themePreference === option.id}
+                    onClick={() => onChangeTheme(option.id)}
+                    className={`px-4 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                      themePreference === option.id ? 'bg-white text-orange-700 shadow-sm' : 'text-slate-500 hover:text-slate-900'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </span>
+            </li>
+          )}
+          <SettingRow
+            title="Sound for new messages"
+            control={
+              <Toggle
+                on={soundOn}
+                label="Sound for new messages"
+                onClick={() => {
+                  setChatSoundOn(!soundOn);
+                  setSoundOn(!soundOn);
+                }}
+              />
+            }
           >
-            <span className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-[#fff] shadow transition-transform ${soundOn ? 'translate-x-5' : ''}`} />
-          </button>
-        </span>
-      </Rule>
-      <Rule title="Monthly care tips">
-        <span className="flex items-start justify-between gap-4">
-          <span>
-            A short tip once a month after a service, like checking your tires or brakes, for up to{' '}
-            {CARE_TIP_LAST_MONTH} months. Just a reminder to look after your motorcycle; you never have to come in.
-          </span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={tipsOn === true}
-            aria-label="Monthly care tips"
-            disabled={tipsOn === null || saving}
-            onClick={toggle}
-            className={`relative shrink-0 w-12 h-7 rounded-full transition cursor-pointer disabled:cursor-default disabled:opacity-60 ${
-              tipsOn ? 'bg-orange-500' : 'bg-slate-300'
-            }`}
+            A short ding when the shop replies in Messages. Only on this phone or computer.
+          </SettingRow>
+          <SettingRow
+            title="Monthly care tips"
+            control={<Toggle on={tipsOn === true} label="Monthly care tips" disabled={tipsOn === null || saving} onClick={toggleTips} />}
           >
-            <span
-              className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-[#fff] shadow transition-transform ${tipsOn ? 'translate-x-5' : ''}`}
-            />
-          </button>
-        </span>
-        {problem && <span className="mt-1.5 block text-xs text-rose-600">{problem}</span>}
-      </Rule>
-      <Rule title={`Maintenance reminder every ${PMS_INTERVAL_MONTHS} months`}>
-        A week before and on the day your motorcycle is due for maintenance. This one always comes.
-      </Rule>
-      <Rule title="Booking updates">
-        When your booking is accepted, the day before and the morning of your drop-off, and when your motorcycle is
-        ready, or if a booking is missed. These always come.
-      </Rule>
-    </SectionCard>
+            A short email once a month after a service, like checking your tires or brakes, for up to {CARE_TIP_LAST_MONTH}{' '}
+            months. Just a friendly reminder; you never have to come in.
+            {problem && <span className="mt-1.5 block text-xs text-rose-600">{problem}</span>}
+          </SettingRow>
+        </ul>
+      </div>
+
+      <SectionCard title="Emails you always get" subtitle="These are about your bookings and account, so they can't be turned off.">
+        {alwaysSent.map((item) => (
+          <Rule key={item.title} title={item.title}>
+            {item.text}
+          </Rule>
+        ))}
+      </SectionCard>
+    </>
   );
 }
 

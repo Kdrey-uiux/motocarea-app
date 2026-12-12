@@ -10,7 +10,7 @@ import {
   ChevronDown,
 } from '../../components/icons';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
-import { autoReplyText, isRecordUpdateEcho } from '../../utils/systemMessages';
+import { AUTO_REPLY_LABEL, autoReplyText, isRecordUpdateEcho } from '../../utils/systemMessages';
 import { SHOP_DISPLAY_NAME, useShopInfo } from '../../utils/shopInfo';
 import { parseOpenHours, shopOpenStatus } from '../../utils/shopHours';
 import { useShopClosures } from '../../utils/shopClosures';
@@ -85,9 +85,16 @@ function formatMessageTime(dateStr: string): string {
   return new Date(dateStr).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-/** Messages from the same side within 10 minutes sit together (one avatar, one time) */
+/** An automatic reply from the system, not a person at the shop */
+const isAutoMessage = (m: ChatMessage) => m.sender_role !== 'customer' && autoReplyText(m.message) !== null;
+
+/**
+ * Messages from the same side within 10 minutes sit together (one avatar, one time).
+ * Automatic replies never group with the staff's own replies, so riders can tell them apart.
+ */
 const sameSide = (a: ChatMessage, b: ChatMessage) =>
   (a.sender_role === 'customer') === (b.sender_role === 'customer') &&
+  isAutoMessage(a) === isAutoMessage(b) &&
   new Date(a.created_at).toDateString() === new Date(b.created_at).toDateString() &&
   Math.abs(new Date(b.created_at).getTime() - new Date(a.created_at).getTime()) < 10 * 60 * 1000;
 
@@ -105,6 +112,15 @@ function openStatusText(status: { open: boolean; opensAt: number | null }): stri
       ? `tomorrow ${time}`
       : `${ph(status.opensAt, { weekday: 'short' })} ${time}`;
   return `Closed now · Opens ${when}`;
+}
+
+/** Auto replies come from the shop too (like a Facebook Page), so the same initials, in grey */
+function AutoAvatar() {
+  return (
+    <span aria-hidden="true" className="shrink-0 w-7 h-7 rounded-full bg-slate-200 text-slate-500 text-[10px] font-bold flex items-center justify-center">
+      GM
+    </span>
+  );
 }
 
 /** The shop's picture in the chat */
@@ -500,14 +516,9 @@ export default function MessagesModal({
               // Like Messenger: one avatar and one time per group of messages from the same side
               const firstOfRun = !prevMsg || isNewDay || !sameSide(prevMsg, msg);
               const lastOfRun = !nextMsg || !sameSide(msg, nextMsg);
-              const isAuto = !isMe && autoReplyText(msg.message) !== null;
+              const isAuto = isAutoMessage(msg);
               const isLastMine = isMe && !messages.slice(idx + 1).some((m) => m.sender_role === 'customer');
-              const caption = [
-                isAuto && 'Automatic reply',
-                (lastOfRun || isAuto) && formatMessageTime(msg.created_at),
-              ]
-                .filter(Boolean)
-                .join(' · ');
+              const caption = lastOfRun ? formatMessageTime(msg.created_at) : '';
 
               return (
                 <div key={msg.id} className={firstOfRun ? 'pt-3 first:pt-0' : 'pt-0.5'}>
@@ -517,12 +528,21 @@ export default function MessagesModal({
                     </div>
                   )}
 
+                  {/* Who is talking: the shop's staff, or the automatic reply */}
+                  {!isMe && firstOfRun && (
+                    <p className={`pl-10 mb-1 text-[11px] font-semibold ${isAuto ? 'text-slate-400' : 'text-slate-500'}`}>
+                      {isAuto ? AUTO_REPLY_LABEL : SHOP_DISPLAY_NAME}
+                    </p>
+                  )}
                   <div className={`flex items-end gap-2 ${isMe ? 'justify-end' : 'justify-start'}`}>
-                    {!isMe && (lastOfRun ? <ShopAvatar /> : <span className="w-7 shrink-0" aria-hidden="true" />)}
+                    {!isMe &&
+                      (lastOfRun ? isAuto ? <AutoAvatar /> : <ShopAvatar /> : <span className="w-7 shrink-0" aria-hidden="true" />)}
                     <div
                       className={`min-w-0 max-w-[80%] ${isPage ? 'sm:max-w-[65%]' : ''} px-3.5 py-2.5 text-sm leading-relaxed break-words rounded-2xl ${
                         isMe
                           ? `bg-orange-500 text-white ${lastOfRun ? 'rounded-br-md' : ''}`
+                          : isAuto
+                          ? `bg-slate-100 text-slate-700 ${lastOfRun ? 'rounded-bl-md' : ''}`
                           : `bg-white border border-slate-200/80 text-slate-800 shadow-2xs ${lastOfRun ? 'rounded-bl-md' : ''}`
                       }`}
                     >

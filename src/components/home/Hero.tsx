@@ -4,11 +4,18 @@ import { motion, useScroll, useTransform } from 'motion/react';
 import { Search, ArrowRight, Bike, Sparkle } from 'lucide-react';
 import { EASE } from './motionVariants';
 import { useSiteContent } from '../../utils/siteContent';
+import { isTicketCodePart } from '../../utils/ticketCode';
 
 export default function Hero() {
   // The part after "MC-": 7KQ4P9 for online bookings, W-7KQ4P9 for walk-in tickets.
   // The tracking page works out which kind it is and asks walk-ins to verify.
   const [ticketDigits, setTicketDigits] = useState('');
+  // Show the format problem only after they try to track (not while still typing)
+  const [triedTrack, setTriedTrack] = useState(false);
+  const ticketValid = isTicketCodePart(ticketDigits);
+  const ticketError = triedTrack && ticketDigits && !ticketValid
+    ? 'Check your ticket number. It has 6 letters and numbers (walk-ins start with W).'
+    : null;
   const navigate = useNavigate();
   const content = useSiteContent();
 
@@ -41,17 +48,23 @@ export default function Hero() {
 
   const handleTrackSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const code = ticketDigits.replace(/^-+|-+$/g, '');
-    if (code) {
-      navigate(`/track/MC-${code}`);
+    if (!ticketDigits) return;
+    if (!ticketValid) {
+      setTriedTrack(true);
+      return;
     }
+    navigate(`/track/MC-${ticketDigits}`);
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    // Letters, digits and dashes; a pasted "MC-7KQ4P9" or "MC-W-7KQ4P9" drops the "MC-"
-    let val = e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '');
-    if (val.startsWith('MC-')) val = val.slice(3);
-    setTicketDigits(val.slice(0, 10));
+    // Letters and digits only; a pasted "MC-7KQ4P9" or "MC-W-7KQ4P9" drops the "MC-",
+    // and a walk-in "W7KQ4P9" becomes "W-7KQ4P9"
+    let val = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (val.startsWith('MC')) val = val.slice(2);
+    if (val.startsWith('W')) val = val.length > 1 ? `W-${val.slice(1, 7)}` : 'W';
+    else val = val.slice(0, 6);
+    setTicketDigits(val);
+    setTriedTrack(false);
   };
 
   const rise = (delay: number) => ({
@@ -158,7 +171,12 @@ export default function Hero() {
           </label>
           <form
             onSubmit={handleTrackSubmit}
-            className="bg-white border border-slate-200 p-1.5 rounded-2xl sm:rounded-full flex flex-col sm:flex-row gap-1.5 shadow-sm focus-within:border-orange-500 focus-within:ring-4 focus-within:ring-orange-500/10 transition"
+            noValidate
+            className={`bg-white border p-1.5 rounded-2xl sm:rounded-full flex flex-col sm:flex-row gap-1.5 shadow-sm focus-within:ring-4 transition ${
+              ticketError
+                ? 'border-rose-300 focus-within:border-rose-500 focus-within:ring-rose-500/10'
+                : 'border-slate-200 focus-within:border-orange-500 focus-within:ring-orange-500/10'
+            }`}
           >
             <div className="flex-1 flex items-center gap-2 px-3 py-2 sm:py-0 min-w-0">
               <Search className="w-4 h-4 text-slate-400 shrink-0" />
@@ -170,26 +188,32 @@ export default function Hero() {
                 type="text"
                 autoCapitalize="characters"
                 autoComplete="off"
-                maxLength={12}
+                maxLength={14}
+                aria-invalid={Boolean(ticketError)}
+                aria-describedby="hero-ticket-help"
                 value={ticketDigits}
                 onChange={handleInputChange}
                 onFocus={() => setIsTyping(true)}
                 onBlur={() => setIsTyping(false)}
-                placeholder="7KQ4P9 or W-7KQ4P9"
+                placeholder="Ticket number"
                 className="w-full min-w-0 bg-transparent text-slate-900 placeholder:not-italic placeholder:text-slate-400 text-base sm:text-sm focus:outline-none font-mono font-bold tracking-wider"
               />
             </div>
             <button
               type="submit"
-              disabled={!ticketDigits.replace(/-/g, '')}
+              disabled={!ticketDigits}
               className="bg-orange-500 hover:bg-orange-600 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-sm px-5 py-3 sm:py-2.5 rounded-xl sm:rounded-full transition flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
             >
               Track Status
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
-          <p className="mt-2 text-xs text-slate-500 text-center">
-            On your dashboard if you booked online, or on the slip from our counter if you walked in.
+          <p
+            id="hero-ticket-help"
+            role={ticketError ? 'alert' : undefined}
+            className={`mt-2 text-xs text-center ${ticketError ? 'text-rose-600 font-medium' : 'text-slate-500'}`}
+          >
+            {ticketError || 'On your dashboard if you booked online, or on the slip from our counter if you walked in.'}
           </p>
         </motion.div>
       </motion.div>

@@ -23,6 +23,10 @@ export default function FaqSection() {
       a: 'No. You pay in cash at the counter when you pick up your motorcycle.',
     },
     {
+      q: 'Is my booking confirmed right away?',
+      a: 'Most bookings are, and you get an email once it’s accepted. Overhauls and problems not on our service list are checked by the shop first. Days that are full or closed can’t be picked on the calendar.',
+    },
+    {
       q: 'How do I know when my motorcycle is ready?',
       a: 'Sign in to follow the repair live, from Check-in to Ready. Walk-in? Use the ticket number and date on your slip.',
     },
@@ -37,6 +41,10 @@ export default function FaqSection() {
     {
       q: 'Is the work covered by a warranty?',
       a: 'Yes, for 7 days after pickup. If a problem from our work comes back, we fix it with no labor charge. Parts follow their manufacturer’s warranty.',
+    },
+    {
+      q: 'Can I get a record of my motorcycle’s services?',
+      a: 'Yes. Your service history is in your dashboard, and we email you when your motorcycle is due for maintenance. Selling your motorcycle? Request a verified maintenance record with a QR code that buyers can scan, then pick it up at the shop.',
     },
   ];
 

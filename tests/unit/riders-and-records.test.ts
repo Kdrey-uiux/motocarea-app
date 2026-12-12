@@ -233,3 +233,16 @@ describe('Pages in long lists', () => {
     expect(paginate([], 1, 10)).toMatchObject({ pageItems: [], totalPages: 1, total: 0 });
   });
 });
+
+describe('ticket number box (landing page)', () => {
+  it('accepts real ticket numbers and refuses junk', async () => {
+    const { isTicketCodePart, newTicketCode, newWalkInCode } = await import('../../src/utils/ticketCode');
+    expect(isTicketCodePart(newTicketCode().slice(3))).toBe(true);
+    expect(isTicketCodePart(newWalkInCode().slice(3))).toBe(true);
+    expect(isTicketCodePart('1234')).toBe(true); // older codes
+    expect(isTicketCodePart('W-4821')).toBe(true);
+    for (const bad of ['', 'ABC', '7KQ4P', '7KQ4P9X', 'OOOOOO', 'W-', 'W-ABC', '12AB']) {
+      expect(isTicketCodePart(bad)).toBe(false);
+    }
+  });
+});

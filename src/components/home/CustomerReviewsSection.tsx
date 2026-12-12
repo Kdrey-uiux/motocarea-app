@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Star, Quote, Bike, MessageSquarePlus } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { SHOP_DISPLAY_NAME } from '../../utils/shopInfo';
 import { parseTicketReview, formatPublicReviewerName } from '../../utils/ticketReviews';
 
 interface PublicReview {
@@ -229,7 +230,7 @@ export default function CustomerReviewsSection() {
                   </blockquote>
                   {r.shop_reply && (
                     <div className="p-3 rounded-xl bg-orange-50/70 border border-orange-100 text-[11px] sm:text-xs text-slate-700 leading-relaxed">
-                      <span className="font-bold text-orange-700">MotoCare replied:</span> {r.shop_reply}
+                      <span className="font-bold text-orange-700">{SHOP_DISPLAY_NAME} replied:</span> {r.shop_reply}
                     </div>
                   )}
                 </div>

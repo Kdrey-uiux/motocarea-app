@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Phone, Mail, MapPin, Navigation } from 'lucide-react';
-import { useShopInfo } from '../../utils/shopInfo';
+import { SHOP_DISPLAY_NAME, useShopInfo } from '../../utils/shopInfo';
 import MotoCareLogo from '../brand/MotoCareLogo';
 import FooterWordmark from './FooterWordmark';
 
@@ -22,7 +22,7 @@ export default function Footer() {
         <div className="space-y-4">
           <MotoCareLogo className="h-16 w-auto text-white" />
           <p className="leading-relaxed">
-            Motorcycle workshop service, preventive maintenance, and live repair tracking.
+            The online service system of {SHOP_DISPLAY_NAME}: book a service, track the repair live, and get maintenance reminders.
           </p>
         </div>
 
@@ -96,7 +96,7 @@ export default function Footer() {
 
       {/* Above the big wordmark below, which reaches up behind this row */}
       <div className="relative z-10 max-w-7xl mx-auto mt-14 pt-6 border-t border-white/10 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-slate-500">
-        <div>© 2026 MotoCare. All rights reserved.</div>
+        <div>© 2026 {SHOP_DISPLAY_NAME} · MotoCare. All rights reserved.</div>
         <div className="flex items-center gap-1">
           <Link to="/terms" className="px-2 py-1.5 rounded-md hover:text-orange-400 transition">
             Terms

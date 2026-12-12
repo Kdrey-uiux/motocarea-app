@@ -84,7 +84,7 @@ export function findWaitingMessage<T extends { sender_role: string; message: str
 }
 
 /** What every automatic message from the shop is called on screen (chat bubbles and the conversation list) */
-export const AUTO_REPLY_LABEL = 'Automatic';
+export const AUTO_REPLY_LABEL = 'Auto reply';
 
 /** An automatic message sent by the shop (not one the rider sent, like a hardcopy request) */
 export function isAutoReply(msg: { sender_role: string; message: string }): boolean {

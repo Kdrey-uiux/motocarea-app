@@ -27,7 +27,7 @@ const PERKS = [
   {
     icon: Radio,
     title: 'Live Tracking',
-    desc: 'Follow all five repair stages from your phone.',
+    desc: 'Follow every repair stage from your phone, from check-in to ready.',
     tone: 'bg-orange-500',
     shape: 'absolute -right-8 bottom-4 w-32 h-16 rounded-t-full border-[14px] border-b-0 border-white/20',
   },
@@ -41,7 +41,7 @@ const PERKS = [
   {
     icon: MessageCircle,
     title: 'Rider Support',
-    desc: 'Chat with the shop about your booking anytime.',
+    desc: 'Message the shop anytime. Common questions get an instant answer.',
     tone: 'bg-orange-600',
     shape: 'absolute right-4 top-4 w-16 h-16 rounded-2xl bg-white/10 rotate-12',
   },
