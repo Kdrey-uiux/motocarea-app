@@ -3,6 +3,8 @@ import { DEFAULT_SITE_CONTENT, useSiteContent } from './siteContent';
 
 /** The shop itself (MotoCare is the app): the chat, the landing page, the privacy policy, the record */
 export const SHOP_DISPLAY_NAME = 'Garahe Motoworks';
+/** The shop's Facebook page (footer of the website) */
+export const SHOP_FACEBOOK_URL = 'https://www.facebook.com/p/Garahe-Motoworks-61561446772526/';
 const SHOP_NAME = SHOP_DISPLAY_NAME;
 // The exact pin of the shop building; used until the owner changes the address
 const DEFAULT_MAPS_QUERY = '14.8152686,120.9882518';

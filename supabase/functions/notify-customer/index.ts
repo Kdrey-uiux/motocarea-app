@@ -115,7 +115,7 @@ interface TicketRow {
 // Used until the owner saves Website content (app_settings 'site_content', migration 22)
 const DEFAULT_SHOP = {
   address: 'Cay Ban Ban St, Parada, Santa Maria, 3022 Bulacan',
-  phone: '+63 985 245 5897',
+  phone: '0908 669 0812',
   hours: 'Monday – Saturday, 8:00 AM – 8:00 PM',
 };
 type ShopInfo = typeof DEFAULT_SHOP;

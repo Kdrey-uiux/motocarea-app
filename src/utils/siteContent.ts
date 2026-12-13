@@ -33,7 +33,7 @@ export interface SiteContent {
 
 export const DEFAULT_SITE_CONTENT: SiteContent = {
   address: 'Cay Ban Ban St, Parada, Santa Maria, 3022 Bulacan',
-  phone: '+63 985 245 5897',
+  phone: '0908 669 0812',
   email: '',
   openDays: 'Monday – Saturday',
   openHours: '8:00 AM – 8:00 PM',

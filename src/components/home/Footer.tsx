@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
-import { Phone, Mail, MapPin, Navigation } from 'lucide-react';
-import { SHOP_DISPLAY_NAME, useShopInfo } from '../../utils/shopInfo';
+import { Phone, Mail, MapPin, Navigation, MessageCircle } from 'lucide-react';
+import { SHOP_DISPLAY_NAME, SHOP_FACEBOOK_URL, useShopInfo } from '../../utils/shopInfo';
 import MotoCareLogo from '../brand/MotoCareLogo';
 import FooterWordmark from './FooterWordmark';
 
@@ -55,10 +55,24 @@ export default function Footer() {
               <MapPin className="w-4 h-4 text-orange-400 shrink-0 mt-0.5" />
               <span className="underline decoration-white/20 underline-offset-4">{shop.address}</span>
             </a>
-            <div className="flex items-center gap-2.5">
+            <a
+              href={`tel:${shop.phone.replace(/[^\d+]/g, '')}`}
+              className="flex items-center gap-2.5 hover:text-orange-400 transition"
+              title="Call the shop"
+            >
               <Phone className="w-4 h-4 text-orange-400 shrink-0" />
               <span>{shop.phone}</span>
-            </div>
+            </a>
+            <a
+              href={SHOP_FACEBOOK_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-2.5 hover:text-orange-400 transition"
+              title="Open our Facebook page"
+            >
+              <MessageCircle className="w-4 h-4 text-orange-400 shrink-0" />
+              <span className="underline decoration-white/20 underline-offset-4">Facebook: {SHOP_DISPLAY_NAME}</span>
+            </a>
             {shop.email && (
               <div className="flex items-center gap-2.5 min-w-0">
                 <Mail className="w-4 h-4 text-orange-400 shrink-0" />
