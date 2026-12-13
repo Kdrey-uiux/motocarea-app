@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Menu, Bell, Check, CheckCheck, Stamp, Sun, Moon } from '../../components/icons';
+import { Menu, Bell, Stamp, Sun, Moon, CalendarClock, MessageSquare, Phone } from '../../components/icons';
 import { NotificationAlert, InternalTab } from '../types/internal';
 import MotoCareLogo from '../../components/brand/MotoCareLogo';
 
@@ -9,6 +9,7 @@ interface InternalHeaderProps {
   notifications?: NotificationAlert[];
   onMarkNotificationRead?: (id: string) => void;
   onClearNotifications?: () => void;
+  onMarkAllNotificationsRead?: () => void;
   pendingHardcopyCount?: number;
   onOpenHardcopyModal?: () => void;
   /** Whether dark is showing right now (for the quick moon/sun toggle) */
@@ -29,6 +30,7 @@ export default function InternalHeader({
   notifications = [],
   onMarkNotificationRead,
   onClearNotifications,
+  onMarkAllNotificationsRead,
   pendingHardcopyCount = 0,
   onOpenHardcopyModal,
   isDarkTheme = false,
@@ -39,6 +41,15 @@ export default function InternalHeader({
   const notifRef = useRef<HTMLDivElement>(null);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
+
+  // Tapping one marks it read and opens where it points
+  const openNotification = (notif: NotificationAlert) => {
+    if (!notif.read) onMarkNotificationRead?.(notif.id);
+    if (notif.targetTab) {
+      setActiveTab?.(notif.targetTab);
+      setIsNotifOpen(false);
+    }
+  };
 
   // Close the notifications on an outside click
   useEffect(() => {
@@ -162,66 +173,85 @@ export default function InternalHeader({
               )}
             </button>
 
-            {/* Notification Popover Dropdown */}
+            {/* Notifications: same look as the rider portal */}
             {isNotifOpen && (
-              <div className="absolute right-0 mt-2 w-80 sm:w-96 max-w-[calc(100vw-2rem)] bg-white border border-slate-200/90 rounded-2xl sm:rounded-[1.75rem] shadow-xl z-50 p-4 space-y-3 animate-in fade-in zoom-in-95">
-                <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                  <div className="flex items-center gap-1.5">
-                    <h4 className="font-bold text-xs text-slate-900">Floor Notifications</h4>
-                    {unreadCount > 0 ? (
-                      <span className="px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 text-[10px] font-bold">
-                        {unreadCount} New
-                      </span>
-                    ) : (
-                      <span className="text-[10px] text-slate-400 font-medium flex items-center gap-1">
-                        <CheckCheck className="w-3 h-3 text-slate-400" /> All caught up
-                      </span>
+              <div className="absolute right-0 mt-2 w-[22rem] max-w-[calc(100vw-1.5rem)] bg-white border border-slate-200/90 rounded-2xl sm:rounded-[1.5rem] shadow-xl z-50 overflow-hidden animate-in fade-in zoom-in-95">
+                <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-3 border-b border-slate-100">
+                  <h4 className="text-base font-bold text-slate-900">Notifications</h4>
+                  <div className="flex items-center gap-1">
+                    {unreadCount > 0 && onMarkAllNotificationsRead && (
+                      <button
+                        type="button"
+                        onClick={onMarkAllNotificationsRead}
+                        className="text-sm font-semibold text-orange-600 hover:text-orange-700 px-2 py-1 rounded-lg cursor-pointer"
+                      >
+                        Mark all as read
+                      </button>
+                    )}
+                    {unreadCount === 0 && notifications.length > 0 && onClearNotifications && (
+                      <button
+                        type="button"
+                        onClick={onClearNotifications}
+                        className="text-sm font-semibold text-slate-500 hover:text-slate-800 px-2 py-1 rounded-lg cursor-pointer"
+                      >
+                        Clear
+                      </button>
                     )}
                   </div>
-                  {notifications.length > 0 && onClearNotifications && (
-                    <button
-                      type="button"
-                      onClick={onClearNotifications}
-                      className="text-[11px] font-semibold text-orange-600 hover:text-orange-700 cursor-pointer"
-                    >
-                      Clear All
-                    </button>
-                  )}
                 </div>
 
-                <div className="max-h-64 overflow-y-auto space-y-2 pr-1">
+                <div className="max-h-[22rem] overflow-y-auto p-2">
                   {notifications.length === 0 ? (
-                    <p className="text-center py-5 text-xs text-slate-400">
-                      No new alerts. Floor queue is running smoothly.
-                    </p>
+                    <div className="py-10 px-4 text-center space-y-1">
+                      <p className="text-sm font-semibold text-slate-700">No notifications yet</p>
+                      <p className="text-sm text-slate-500">New tickets, rider messages and requests show up here while the console is open.</p>
+                    </div>
                   ) : (
-                    notifications.map((notif) => (
-                      <div
-                        key={notif.id}
-                        className={`p-2.5 rounded-xl border text-xs space-y-1 transition ${
-                          notif.read
-                            ? 'bg-slate-50/60 border-slate-100 text-slate-500'
-                            : 'bg-orange-50/60 border-orange-200/80 text-slate-800 font-medium'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-slate-900 text-[11px]">{notif.title}</span>
-                          <span className="text-[10px] text-slate-400">
-                            {new Date(notif.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                          </span>
-                        </div>
-                        <p className="text-[11px] leading-relaxed">{notif.message}</p>
-                        {!notif.read && onMarkNotificationRead && (
-                          <button
-                            type="button"
-                            onClick={() => onMarkNotificationRead(notif.id)}
-                            className="text-[10px] text-orange-600 font-bold hover:underline flex items-center gap-1 mt-1 cursor-pointer"
-                          >
-                            <Check className="w-3 h-3" /> Mark as read
-                          </button>
-                        )}
-                      </div>
-                    ))
+                    <ul className="space-y-0.5">
+                      {notifications.map((notif) => {
+                        const Icon =
+                          notif.type === 'chat'
+                            ? MessageSquare
+                            : notif.type === 'record'
+                            ? Stamp
+                            : notif.type === 'phone'
+                            ? Phone
+                            : notif.type === 'ticket'
+                            ? CalendarClock
+                            : Bell;
+                        const unread = !notif.read;
+                        return (
+                          <li key={notif.id}>
+                            <button
+                              type="button"
+                              onClick={() => openNotification(notif)}
+                              className={`w-full text-left flex items-center gap-3 px-2.5 py-2.5 rounded-xl transition cursor-pointer ${
+                                unread ? 'bg-orange-50/70 hover:bg-orange-50' : 'hover:bg-slate-50'
+                              }`}
+                            >
+                              <span
+                                className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+                                  unread ? 'text-orange-600 bg-orange-100' : 'text-slate-500 bg-slate-100'
+                                }`}
+                              >
+                                <Icon className="w-[18px] h-[18px]" />
+                              </span>
+                              <span className="flex-1 min-w-0">
+                                <span className="block text-sm leading-snug text-slate-700 line-clamp-2">
+                                  <span className={unread ? 'font-bold text-slate-900' : 'font-semibold text-slate-900'}>{notif.title}</span>
+                                  {' · '}
+                                  {notif.message}
+                                </span>
+                                <span className={`block text-xs mt-0.5 ${unread ? 'text-orange-600 font-semibold' : 'text-slate-400'}`}>
+                                  {new Date(notif.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                                </span>
+                              </span>
+                              {unread && <span className="w-2.5 h-2.5 rounded-full bg-orange-500 shrink-0" aria-label="New" />}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   )}
                 </div>
               </div>

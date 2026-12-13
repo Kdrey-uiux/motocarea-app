@@ -3,6 +3,8 @@ import { CheckCircle2, AlertCircle, Info, X } from '../../components/icons';
 import { TOAST_EVENT, ToastMessage } from '../utils/toast';
 
 const AUTO_DISMISS_MS = { success: 3500, info: 4500, error: 7000 };
+/** Toasts with a button stay longer, so there is time to press it */
+const ACTION_DISMISS_MS = 8000;
 
 const STYLES = {
   success: { box: 'border-emerald-200 bg-emerald-50 text-emerald-900', icon: CheckCircle2, iconClass: 'text-emerald-600' },
@@ -24,7 +26,7 @@ export default function ToastViewport() {
       const timer = setTimeout(() => {
         setToasts((prev) => prev.filter((x) => x.id !== t.id));
         timers.delete(timer);
-      }, AUTO_DISMISS_MS[t.type]);
+      }, t.action ? ACTION_DISMISS_MS : AUTO_DISMISS_MS[t.type]);
       timers.add(timer);
     };
     window.addEventListener(TOAST_EVENT, handleToast);
@@ -52,6 +54,18 @@ export default function ToastViewport() {
           >
             <Icon className={`w-4 h-4 shrink-0 mt-0.5 ${style.iconClass}`} />
             <span className="flex-1 leading-relaxed">{t.message}</span>
+            {t.action && (
+              <button
+                type="button"
+                onClick={() => {
+                  t.action?.onClick();
+                  setToasts((prev) => prev.filter((x) => x.id !== t.id));
+                }}
+                className="shrink-0 -my-0.5 px-2.5 py-1 rounded-lg bg-white border border-black/10 font-semibold hover:bg-white/70 cursor-pointer"
+              >
+                {t.action.label}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setToasts((prev) => prev.filter((x) => x.id !== t.id))}

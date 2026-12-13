@@ -143,7 +143,9 @@ export interface NotificationAlert {
   title: string;
   message: string;
   timestamp: string;
-  type: 'ticket' | 'chat' | 'system';
+  type: 'ticket' | 'chat' | 'record' | 'phone' | 'system';
   read: boolean;
   ticketCode?: string;
+  /** Where tapping it goes */
+  targetTab?: InternalTab;
 }

@@ -20,6 +20,7 @@ import { runMissedBookingScanInBackground } from '../utils/bookingLifecycle';
 import { parseTicketNotes } from '../utils/ticketNotesParser';
 import { TICKET_SYNC_CHANNEL, TICKET_SYNC_EVENT, debounce } from '../lib/realtimeSync';
 import { AlertCircle } from '../components/icons';
+import { summarizeMessage } from '../utils/systemMessages';
 import { useThemePreference, rememberConsoleScope } from '../utils/theme';
 
 // Components
@@ -236,7 +237,7 @@ export default function InternalConsole() {
   const requestedTab: InternalTab = urlTab ?? homeTab;
   const setRequestedTab = useCallback((tab: InternalTab) => navigate(internalTabPath(tab)), [navigate]);
   // Tab Guard: staff asking for an admin-only tab see the queue instead
-  // The old Workshop page (/internal/bays) is now Queue › In service
+  // The old Workshop page (/internal/bays) is now Queue › In the shop
   const activeTab: InternalTab =
     requestedTab === 'bays' ? 'queue' : canAccessTab(currentRole, requestedTab) ? requestedTab : 'queue';
 
@@ -266,17 +267,8 @@ export default function InternalConsole() {
   // Sign out from the sidebar or the account menu asks first
   const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
   const closeLogoutConfirm = useCallback(() => setIsLogoutConfirmOpen(false), []);
-  // Live Notifications
-  const [notifications, setNotifications] = useState<NotificationAlert[]>([
-    {
-      id: 'notif-welcome',
-      title: 'Console Initialized',
-      message: `Workshop console session initialized. Active user: ${currentUserName}.`,
-      timestamp: new Date().toISOString(),
-      type: 'system',
-      read: false,
-    },
-  ]);
+  // Live notifications while the console is open (new tickets, rider messages, requests)
+  const [notifications, setNotifications] = useState<NotificationAlert[]>([]);
 
   // Modals state
   const [dispatchTicket, setDispatchTicket] = useState<InternalTicket | null>(null);
@@ -405,12 +397,13 @@ export default function InternalConsole() {
           setNotifications((prev) => [
             {
               id: `notif-${Date.now()}`,
-              title: 'New Service Ticket',
-              message: `New ticket #${newCode} is at Stage 1 (Check-in).`,
+              title: 'New ticket',
+              message: `${newCode} was added to the Queue.`,
               timestamp: new Date().toISOString(),
               type: 'ticket',
               read: false,
               ticketCode: newCode,
+              targetTab: 'queue',
             },
             ...prev,
           ]);
@@ -434,11 +427,12 @@ export default function InternalConsole() {
           setNotifications((prev) => [
             {
               id: `notif-${Date.now()}`,
-              title: 'Customer Message',
-              message: payload.new?.message || 'New customer inquiry received.',
+              title: 'New message',
+              message: summarizeMessage(payload.new?.message) || 'A rider sent a message.',
               timestamp: new Date().toISOString(),
               type: 'chat',
               read: false,
+              targetTab: 'messages',
             },
             ...prev,
           ]);
@@ -459,11 +453,12 @@ export default function InternalConsole() {
           setNotifications((prev) => [
             {
               id: `notif-hc-${Date.now()}`,
-              title: 'New maintenance record request',
-              message: 'A rider asked for a maintenance record.',
+              title: 'Maintenance record request',
+              message: 'A rider asked for a maintenance record. Print it in Records.',
               timestamp: new Date().toISOString(),
-              type: 'system',
+              type: 'record',
               read: false,
+              targetTab: 'records',
             },
             ...prev,
           ]);
@@ -484,8 +479,9 @@ export default function InternalConsole() {
             title: 'Number change request',
             message: 'A rider wants to change their mobile number. Review it on the Dashboard.',
             timestamp: new Date().toISOString(),
-            type: 'system',
+            type: 'phone',
             read: false,
+            targetTab: 'dashboard',
           },
           ...prev,
         ]);
@@ -572,6 +568,10 @@ export default function InternalConsole() {
     setNotifications([]);
   };
 
+  const handleMarkAllNotifsRead = () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  };
+
   // Zero-render security gate: If no valid session, bounce immediately without rendering DOM
   if (!session || session.isActive === false) {
     return <Navigate to="/internal/login" replace />;
@@ -607,6 +607,7 @@ export default function InternalConsole() {
           notifications={notifications}
           onMarkNotificationRead={handleMarkNotifRead}
           onClearNotifications={handleClearNotifs}
+          onMarkAllNotificationsRead={handleMarkAllNotifsRead}
           pendingHardcopyCount={pendingHardcopyCount}
           onOpenHardcopyModal={openHardcopyCount > 0 ? () => navigateToTab('records') : undefined}
           isDarkTheme={isDarkTheme}
@@ -662,6 +663,11 @@ export default function InternalConsole() {
               setActiveTab={navigateToTab}
               currentRole={currentRole}
               currentUserName={currentUserName}
+              attention={{
+                chats: actionData.chatsToAnswer.length,
+                records: pendingHardcopyCount,
+                reviews: actionData.pendingReviews.length,
+              }}
             />
           )}
 

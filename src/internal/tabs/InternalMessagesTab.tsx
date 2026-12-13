@@ -3,8 +3,8 @@ import { db } from '../../lib/supabase';
 import { readSharedSetting, saveSharedSetting, SHARED_SETTINGS } from '../../lib/sharedSettings';
 import { InternalTicket, UserRole } from '../types/internal';
 import { recordAuditLog } from '../utils/databaseAuditLogger';
-import { MessageSquare, Send, Loader2, Search, ArrowLeft } from '../../components/icons';
-import { BTN_PRIMARY, BTN_SECONDARY } from '../../components/ui/buttonStyles';
+import { Send, Loader2, Search, ArrowLeft } from '../../components/icons';
+import { BTN_PRIMARY, BTN_SECONDARY, BTN_SECONDARY_SM } from '../../components/ui/buttonStyles';
 import { toast } from '../utils/toast';
 import { SkeletonGroup, SkeletonRow } from '../../components/ui/Skeleton';
 import { AUTO_REPLY_LABEL, findWaitingMessage, isRecordUpdateEcho, isAutoReply, isSystemMessage, summarizeMessage } from '../../utils/systemMessages';
@@ -164,7 +164,7 @@ export default function InternalMessagesTab({
     return () => window.removeEventListener(SHARED_SETTINGS.resolvedConversations.event, handleResolvedChange);
   }, []);
 
-  const chatEndRef = useRef<HTMLDivElement>(null);
+  const chatBoxRef = useRef<HTMLDivElement>(null);
 
   const toggleResolved = (userId: string) => {
     const updated = resolvedIds.includes(userId)
@@ -248,7 +248,7 @@ export default function InternalMessagesTab({
         phoneVerified: profile ? profile.phone_verified : null,
         blocked: profile?.blocked ?? false,
         blockedReason: profile?.blocked_reason ?? null,
-        bikeModel: matchingTicket?.motorcycles?.model || chatData.bikes.get(uid) || 'Motorcycle Unit',
+        bikeModel: matchingTicket?.motorcycles?.model || chatData.bikes.get(uid) || '',
         latestMessage: last?.message || '',
         latestTime: last?.created_at || '',
         isResolved: resolvedIds.includes(uid),
@@ -282,9 +282,18 @@ export default function InternalMessagesTab({
     };
   }, [fetchMessages]);
 
+  const scrolledChatRef = useRef<string | null>(null);
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [selectedUserId, conversations]);
+    // Scroll only the chat box, not the whole page (scrollIntoView also moved the page up on phones).
+    // Jump straight to the latest message when a chat opens; glide only for new messages.
+    const box = chatBoxRef.current;
+    if (!box) return;
+    // On phones the chat box stays hidden until a chat is tapped, so tapping counts as opening it
+    const chatKey = `${pickedUserId ?? ''}|${selectedUserId ?? ''}`;
+    const opened = scrolledChatRef.current !== chatKey;
+    scrolledChatRef.current = chatKey;
+    box.scrollTo({ top: box.scrollHeight, behavior: opened ? 'auto' : 'smooth' });
+  }, [pickedUserId, selectedUserId, conversations]);
 
   const activeConversations = useMemo(() => {
     return conversations.filter((c) => !resolvedIds.includes(c.userId));
@@ -476,7 +485,7 @@ export default function InternalMessagesTab({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
+        <div className="flex-1 overflow-y-auto thin-scrollbar p-2 space-y-0.5">
           {loading ? (
             <SkeletonGroup label="Loading conversations">
               {[0, 1, 2, 3, 4].map((i) => (
@@ -485,8 +494,7 @@ export default function InternalMessagesTab({
             </SkeletonGroup>
           ) : listedConversations.length === 0 ? (
             <div className="p-8 text-center">
-              <MessageSquare className="w-6 h-6 text-slate-300 mx-auto" />
-              <p className="mt-2 text-sm text-slate-500">
+              <p className="text-sm text-slate-500">
                 {listSearch.trim()
                   ? 'No conversation matches your search.'
                   : activeSubTab === 'ACTIVE'
@@ -509,12 +517,12 @@ export default function InternalMessagesTab({
                   key={c.userId}
                   type="button"
                   onClick={() => setSelectedUserId(c.userId)}
-                  className={`w-full text-left px-3 py-3 rounded-2xl flex items-start gap-3 transition cursor-pointer ${
-                    isSelected ? 'bg-orange-50' : 'hover:bg-slate-50'
+                  className={`w-full text-left px-3 py-2.5 rounded-2xl flex items-center gap-3 transition cursor-pointer ${
+                    isSelected ? 'bg-slate-100' : 'hover:bg-slate-50'
                   }`}
                 >
                   <span
-                    className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm shrink-0 ${
+                    className={`w-12 h-12 rounded-full flex items-center justify-center font-bold text-base shrink-0 ${
                       isSelected ? 'bg-gradient-to-tr from-orange-500 to-amber-400 text-white' : 'bg-slate-100 text-slate-600'
                     }`}
                   >
@@ -528,7 +536,7 @@ export default function InternalMessagesTab({
                         {shortTime(c.latestTime)}
                       </span>
                     </span>
-                    <span className="block text-xs text-slate-400 truncate">{c.bikeModel}</span>
+                    {c.bikeModel && <span className="block text-xs text-slate-400 truncate">{c.bikeModel}</span>}
                     <span className={`mt-0.5 block text-sm truncate ${waiting ? 'text-slate-900 font-medium' : 'text-slate-500'}`}>
                       {preview}
                     </span>
@@ -566,25 +574,19 @@ export default function InternalMessagesTab({
                   <h3 className="font-display text-base font-bold tracking-tight text-slate-900 truncate">
                     {currentConvo.customerName}
                   </h3>
-                  <p className="text-xs text-slate-500 truncate flex items-center gap-1.5">
-                    <span className="truncate">{currentConvo.bikeModel}</span>
+                  {/* Motorcycle, then the number (tap to call); each line cuts off on its own on small screens */}
+                  {currentConvo.bikeModel && <p className="text-xs text-slate-500 truncate">{currentConvo.bikeModel}</p>}
+                  <p className="text-xs text-slate-500 truncate">
                     {currentConvo.customerPhone && currentConvo.customerPhone !== 'N/A' && (
-                      <>
-                        <span className="text-slate-300">·</span>
-                        <a
-                          href={`tel:${currentConvo.customerPhone}`}
-                          className="hover:text-orange-600 shrink-0"
-                          title="Call the customer"
-                        >
-                          {currentConvo.customerPhone}
-                        </a>
-                      </>
+                      <a href={`tel:${currentConvo.customerPhone}`} className="hover:text-orange-600" title="Call the customer">
+                        {currentConvo.customerPhone}
+                      </a>
                     )}
                     {currentConvo.blocked ? (
-                      <span className="shrink-0 font-semibold text-rose-600">Blocked</span>
+                      <span className="ml-1.5 font-semibold text-rose-600">Blocked</span>
                     ) : currentConvo.phoneVerified === true ? (
-                      <span className="shrink-0 text-slate-400" title="Mobile number verified by text code">
-                        · Verified
+                      <span className="ml-1.5 font-medium text-emerald-600" title="Mobile number verified by text code">
+                        ✓<span className="hidden sm:inline"> Verified</span>
                       </span>
                     ) : null}
                   </p>
@@ -600,13 +602,13 @@ export default function InternalMessagesTab({
                       setBlockPanelFor(blockPanelFor === currentConvo.userId ? null : currentConvo.userId);
                     }}
                     aria-expanded={blockPanelFor === currentConvo.userId}
-                    className={`${BTN_SECONDARY} ${currentConvo.blocked ? '' : '!text-rose-600'}`}
+                    className={`${BTN_SECONDARY_SM} ${currentConvo.blocked ? '' : '!text-rose-600'}`}
                     title={currentConvo.blocked ? 'Let this rider book and chat again' : 'Stop this rider from booking and chatting'}
                   >
                     {currentConvo.blocked ? 'Unblock' : 'Block'}
                   </button>
                 )}
-                <button type="button" onClick={() => toggleResolved(currentConvo.userId)} className={BTN_SECONDARY}>
+                <button type="button" onClick={() => toggleResolved(currentConvo.userId)} className={BTN_SECONDARY_SM}>
                   {resolvedIds.includes(currentConvo.userId) ? 'Reopen' : 'Resolve'}
                 </button>
               </div>
@@ -685,59 +687,79 @@ export default function InternalMessagesTab({
               </div>
             )}
 
-            {/* Messages */}
-            <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4 bg-slate-50/50">
+            {/* Messages, like Messenger: rider on the left (one avatar per group), the shop on the right */}
+            <div ref={chatBoxRef} className="flex-1 overflow-y-auto thin-scrollbar px-3 sm:px-6 py-4 bg-white flex flex-col">
+              {/* Few messages sit at the bottom, next to the message box */}
+              <div className="mt-auto">
               {messageGroups.map((group) => (
-                <div key={group.day} className="space-y-3">
-                  <div className="flex items-center gap-3 py-1">
-                    <span className="h-px flex-1 bg-slate-200/80" />
-                    <span className="text-[11px] font-medium text-slate-400">{dayLabel(group.messages[0].created_at)}</span>
-                    <span className="h-px flex-1 bg-slate-200/80" />
-                  </div>
+                <div key={group.day}>
+                  <p className="pt-4 pb-2 first:pt-0 text-center text-[11px] font-semibold text-slate-400">
+                    {dayLabel(group.messages[0].created_at)}
+                  </p>
 
                   {group.messages.map((msg, i) => {
                     const time = new Date(msg.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-                    // Same person again within 10 minutes: one name/time line under the last bubble
+                    // One group = same sender, less than 10 minutes apart
                     const who = (m: typeof msg) => (isAutoReply(m) ? 'auto' : m.sender_role === 'customer' ? 'rider' : `staff:${m.sender_name || ''}`);
+                    const gap = (a: typeof msg, b: typeof msg) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+                    const prev = group.messages[i - 1];
                     const next = group.messages[i + 1];
-                    const lastOfRun =
-                      !next || who(next) !== who(msg) || new Date(next.created_at).getTime() - new Date(msg.created_at).getTime() >= 10 * 60 * 1000;
+                    const firstOfRun = !prev || who(prev) !== who(msg) || gap(prev, msg) >= 10 * 60 * 1000;
+                    const lastOfRun = !next || who(next) !== who(msg) || gap(msg, next) >= 10 * 60 * 1000;
 
-                    // Every automatic message from the shop (chat auto-replies, reminders, missed booking,
-                    // reschedules, record updates) is a shop bubble labelled "Automatic"; staff messages are solid orange
+                    // Automatic messages (auto replies, reminders, reschedules, record updates) are grey;
+                    // staff messages are solid orange; the rider's are white
                     const auto = isAutoReply(msg);
                     const isShop = msg.sender_role === 'staff' || msg.sender_role === 'admin';
                     const text = isSystemMessage(msg.message) ? summarizeMessage(msg.message) : msg.message;
+                    // Rounded like Messenger: the corner next to the avatar side is tighter inside a group
+                    const corners = isShop
+                      ? `${firstOfRun ? '' : 'rounded-tr-md'} ${lastOfRun ? '' : 'rounded-br-md'}`
+                      : `${firstOfRun ? '' : 'rounded-tl-md'} ${lastOfRun ? '' : 'rounded-bl-md'}`;
                     return (
-                      <div key={msg.id} className={`flex flex-col ${isShop ? 'items-end' : 'items-start'} ${lastOfRun ? '' : '-mb-2'}`}>
-                        <div
-                          className={`max-w-[80%] px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words rounded-2xl ${
-                            auto
-                              ? 'bg-orange-50 text-slate-800 border border-orange-200/80 rounded-br-md'
-                              : isShop
-                              ? 'bg-orange-500 text-white rounded-br-md shadow-sm shadow-orange-500/20'
-                              : 'bg-white text-slate-900 border border-slate-200/80 rounded-bl-md'
-                          }`}
-                        >
-                          {text}
+                      <div key={msg.id} className={firstOfRun ? 'pt-3' : 'pt-0.5'}>
+                        {/* Who sent it (shop side): staff name or Auto reply */}
+                        {isShop && firstOfRun && (
+                          <p className="mb-1 pr-1 text-right text-[11px] font-semibold text-slate-400">
+                            {auto ? AUTO_REPLY_LABEL : msg.sender_name || 'Workshop staff'}
+                          </p>
+                        )}
+                        <div className={`flex items-end gap-2 ${isShop ? 'justify-end' : 'justify-start'}`}>
+                          {!isShop &&
+                            (lastOfRun ? (
+                              <span className="w-7 h-7 rounded-full bg-slate-200 text-slate-600 text-xs font-bold flex items-center justify-center shrink-0">
+                                {currentConvo.customerName.charAt(0).toUpperCase()}
+                              </span>
+                            ) : (
+                              <span className="w-7 shrink-0" aria-hidden="true" />
+                            ))}
+                          <div
+                            className={`min-w-0 max-w-[80%] sm:max-w-[65%] px-3.5 py-2 text-sm leading-relaxed whitespace-pre-wrap break-words rounded-2xl ${corners} ${
+                              auto
+                                ? 'bg-slate-100 text-slate-700'
+                                : isShop
+                                ? 'bg-orange-500 text-white'
+                                : 'bg-white text-slate-900 border border-slate-200'
+                            }`}
+                          >
+                            {text}
+                          </div>
                         </div>
                         {lastOfRun && (
-                          <span className="text-[11px] text-slate-400 mt-1 px-1">
-                            {auto ? AUTO_REPLY_LABEL : isShop ? msg.sender_name || 'Workshop staff' : currentConvo.customerName} · {time}
-                          </span>
+                          <p className={`mt-1 text-[11px] text-slate-400 ${isShop ? 'pr-1 text-right' : 'pl-10'}`}>{time}</p>
                         )}
                       </div>
                     );
                   })}
                 </div>
               ))}
-              <div ref={chatEndRef} />
+              </div>
             </div>
 
             {/* Quick replies + composer */}
             <div className="border-t border-slate-100 bg-white px-3 sm:px-4 pt-3 pb-3 space-y-2.5">
               <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                {(quick?.replies.length ?? 0) > 0 && <span className="text-xs text-slate-400 shrink-0 pr-1">Quick replies</span>}
+                {(quick?.replies.length ?? 0) > 0 && <span className="hidden sm:inline text-xs text-slate-400 shrink-0 pr-1">Quick replies</span>}
                 {(quick?.replies ?? []).map((reply) => {
                   const suggested = reply.key === quick?.suggestedKey;
                   return (
@@ -781,10 +803,7 @@ export default function InternalMessagesTab({
           </>
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
-            <span className="w-12 h-12 rounded-2xl bg-orange-50 text-orange-500 flex items-center justify-center">
-              <MessageSquare className="w-6 h-6" />
-            </span>
-            <p className="mt-3 font-display font-bold text-slate-900">No conversation open</p>
+            <p className="font-display font-bold text-slate-900">No conversation open</p>
             <p className="text-sm text-slate-500">Pick a customer on the left to read and reply.</p>
           </div>
         )}

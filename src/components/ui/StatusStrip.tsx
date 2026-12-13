@@ -19,7 +19,8 @@ export default function StatusStrip({
   actions,
   children,
 }: {
-  status: string;
+  /** Optional: leave out when the list heading or tab already says it */
+  status?: string;
   tone?: keyof typeof STRIP_TONE;
   title?: ReactNode;
   detail?: ReactNode;
@@ -31,7 +32,7 @@ export default function StatusStrip({
       {/* Same height with or without buttons, so it doesn't jump */}
       <div className="sm:min-h-[2.75rem] flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="min-w-0 flex-1 flex flex-col items-start gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2.5">
-          <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap ${STRIP_TONE[tone]}`}>{status}</span>
+          {status && <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap ${STRIP_TONE[tone]}`}>{status}</span>}
           {title && <span className="text-[15px] font-bold text-slate-900 leading-snug break-words">{title}</span>}
           {detail && <span className="text-sm text-slate-500 leading-snug break-words">{detail}</span>}
         </div>

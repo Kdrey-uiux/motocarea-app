@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react';
+import { Fragment, useState, useMemo, useCallback, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import InternalBaysTab from './InternalBaysTab';
 import { db } from '../../lib/supabase';
@@ -28,35 +28,17 @@ import { readSharedSetting, SHARED_SETTINGS } from '../../lib/sharedSettings';
 import { QUICK_JOB_STAGES, SERVICE_STAGES, stageName } from '../../utils/serviceStages';
 import { Search, Wrench, ChevronRight, Check, Plus, KeyRound, CheckCircle2, UserCheck, X, CalendarClock, Inbox } from '../../components/icons';
 import NewWalkInTicketModal from '../modals/NewWalkInTicketModal';
+import StatusStrip from '../../components/ui/StatusStrip';
 import ConfirmDialog from '../modals/ConfirmDialog';
 import { parseTicketNotes } from '../../utils/ticketNotesParser';
 import { matchesTicketSearch } from '../../utils/ticketSearch';
 import { InternalStaffMember } from '../types/internal';
 import { toast } from '../utils/toast';
+import { flashTicketCard, focusInQueue, QUEUE_FOCUS_EVENT, type QueueFocus } from '../utils/queueFocus';
 import { ScrollLock } from '../../hooks/useLockBodyScroll';
 import MechanicPicker from '../components/MechanicPicker';
 import { cleanMechanicName } from '../../utils/workshopMechanics';
 import { MISSED_EXCUSED_TAG, MISSED_POLICY } from '../../lib/missedPolicy';
-
-function MotorcycleIcon({ className = "w-6 h-6" }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-    >
-      <circle cx="5" cy="16" r="3" />
-      <circle cx="19" cy="16" r="3" />
-      <path d="M7.5 14h5l4-4h4m-4 0l1.5 3" />
-      <path d="M10 10l1.5 4" />
-      <path d="M12 6h2" />
-    </svg>
-  );
-}
 
 export interface InternalQueueTabProps {
   tickets: InternalTicket[];
@@ -133,9 +115,22 @@ export function InternalQueueTab({
     (tab: QueueTab) => setSearchParams(tab === 'todo' ? {} : { view: tab }, { replace: true }),
     [setSearchParams]
   );
-  // Filters inside Needs action and Upcoming
+  // Filters inside Requests & check-in and Upcoming bookings
   const [todoFilter, setTodoFilter] = useState<TodoFilter>('all');
   const [upcomingFilter, setUpcomingFilter] = useState<UpcomingFilter>('all');
+
+  // "View" on a toast: open the list the motorcycle moved to and light it up
+  useEffect(() => {
+    const handleFocus = (event: Event) => {
+      const { tab, ticketId } = (event as CustomEvent<QueueFocus>).detail;
+      setTodoFilter('all');
+      setUpcomingFilter('all');
+      setChosenTab(tab);
+      flashTicketCard(ticketId);
+    };
+    window.addEventListener(QUEUE_FOCUS_EVENT, handleFocus);
+    return () => window.removeEventListener(QUEUE_FOCUS_EVENT, handleFocus);
+  }, [setChosenTab]);
 
   // Mechanic Quick Assign Modal State
   const [assigningMechanicTicket, setAssigningMechanicTicket] = useState<InternalTicket | null>(null);
@@ -170,14 +165,16 @@ export function InternalQueueTab({
   const reportPlacement = async (ticket: InternalTicket, placement: FloorPlacement | null) => {
     const ready = placement?.estimated_pickup ? ` Ready around ${placement.estimated_pickup}.` : '';
     if (!placement) {
-      toast.success(`#${ticket.ticket_code} checked in. All workstations are taken, so it waits for one (In service).`);
+      toast.success(`#${ticket.ticket_code} checked in. All workstations are taken, so it waits for one in step 2, In the shop.`);
       setChosenTab('inshop');
+      flashTicketCard(ticket.id);
       return;
     }
     const where = placement.assigned_bay === QUICK_JOB_BAY ? 'the quick jobs' : bayDisplay(placement.assigned_bay);
     toast.success(`#${ticket.ticket_code} checked in and put on ${where}.${ready}`);
     // Show staff where the motorcycle went
     setChosenTab('inshop');
+    flashTicketCard(ticket.id);
     await recordAuditLog({
       ticketCode: ticket.ticket_code,
       action: 'BAY_ASSIGNMENT',
@@ -503,7 +500,16 @@ export function InternalQueueTab({
     try {
       const result = await acceptOnlineBooking(ticket, currentStaffName);
       if (!result.success) throw new Error(result.error);
-      toast.success(`#${ticket.ticket_code} accepted. Check it in when the rider arrives.`);
+      if (ticket.dropoff_date === todayDateStr) {
+        // Today's booking stays here, under Arriving today
+        toast.success(`#${ticket.ticket_code} accepted. The rider comes today, so it stays here. Check it in when they arrive.`);
+        flashTicketCard(ticket.id);
+      } else {
+        toast.success(
+          `#${ticket.ticket_code} accepted${ticket.dropoff_date ? ` for ${formatDayDate(ticket.dropoff_date)}` : ''}. It moved to Upcoming bookings.`,
+          { label: 'View', onClick: () => focusInQueue('upcoming', ticket.id) }
+        );
+      }
       onRefresh();
     } catch (err: unknown) {
       console.error('Failed to confirm booking:', err);
@@ -671,6 +677,109 @@ export function InternalQueueTab({
   };
 
   // Every ticket looks the same: where it is, what it is, how far along, and the next step
+  /** One booking in Requests & check-in: a slim card with its one main button */
+  const renderTodoStrip = (ticket: InternalTicket, kind: 'newdate' | 'pending' | 'arriving' | 'missed') => {
+    const notes = parseTicketNotes(ticket.notes);
+    const name = ticket.customer_name || notes.customerName || 'Rider';
+    const arrival = ticket.dropoff_window || notes.arrivalWindow;
+    const when = [ticket.dropoff_date && formatDayDate(ticket.dropoff_date), arrival && formatArrivalWindow(arrival)].filter(Boolean).join(' · ');
+    const record = ticket.user_id ? riderRecords.get(ticket.user_id) : undefined;
+    const isUpdating = updatingId === ticket.id;
+    const day = ticket.dropoff_date || '';
+    const closedWhy = closures.get(day) ?? closures.early?.get(day)?.reason;
+    const closesAt = closures.early?.get(day)?.closesAt;
+
+    // Only the arrival time gets a pill; "new request", "missed" and "shop closed" are already the heading
+    const status = kind === 'arriving' && arrival ? formatArrivalWindow(arrival) : undefined;
+    const verified = !ticket.is_walk_in && ticket.customer_phone_verified === true;
+
+    // The extra lines under the card: when, what the rider said, their record
+    const lines = [
+      kind === 'pending' && when && `Wants ${when}`,
+      kind === 'newdate' &&
+        `${closures.has(day) ? 'Shop closed' : `Shop closes at ${clockText(closesAt ?? 0)}`} on ${formatDayDate(day)}${closedWhy ? ` (${closedWhy})` : ''}.${
+          ticket.customer_phone ? ` Call the rider: ${ticket.customer_phone}` : ''
+        }`,
+      kind === 'missed' && 'Did not arrive. Use Late check-in if they came, or excuse it in the ⋯ menu.',
+      notes.symptoms && `“${notes.symptoms}”`,
+    ].filter(Boolean) as string[];
+
+    return (
+      <div key={ticket.id} data-ticket-id={ticket.id} className="rounded-2xl transition-shadow">
+        <StatusStrip
+          status={status}
+          tone={kind === 'arriving' ? 'info' : 'action'}
+          title={
+            <>
+              {name}
+              {ticket.customer_blocked ? (
+                <span className="ml-1.5 text-xs font-semibold text-rose-600">Blocked</span>
+              ) : verified ? (
+                <span className="ml-1.5 text-xs font-semibold text-emerald-600" title="Mobile number verified by text code">✓ Verified</span>
+              ) : null}
+            </>
+          }
+          detail={[ticket.motorcycles?.model || 'Motorcycle', ticket.motorcycles?.plate_number, ticket.service_type].filter(Boolean).join(' · ')}
+          actions={
+            <>
+              <MoreMenu items={getMenuItems(ticket)} />
+              {kind === 'pending' && (
+                <button
+                  type="button"
+                  disabled={isUpdating}
+                  onClick={() => tools.openCancel(ticket)}
+                  className={`${SECONDARY_BTN} hover:text-rose-700 hover:border-rose-200 hover:bg-rose-50`}
+                >
+                  Decline
+                </button>
+              )}
+              {kind === 'pending' ? (
+                <button type="button" disabled={isUpdating} onClick={() => handleConfirmBooking(ticket)} className={ROW_BTN}>
+                  Accept
+                </button>
+              ) : kind === 'arriving' ? (
+                <button type="button" disabled={isUpdating} onClick={() => handleCheckInMotorcycle(ticket)} className={ROW_BTN}>
+                  Check in
+                </button>
+              ) : kind === 'missed' ? (
+                <button type="button" disabled={isUpdating} onClick={() => handleLateCheckIn(ticket)} className={ROW_BTN}>
+                  Late check-in
+                </button>
+              ) : (
+                <button type="button" disabled={isUpdating} onClick={() => openReschedule(ticket, '')} className={ROW_BTN}>
+                  Pick new date
+                </button>
+              )}
+            </>
+          }
+        >
+          {(lines.length > 0 || (record && record.visits > 0)) && (
+            <div className="mt-1.5 space-y-0.5 text-sm text-slate-500">
+              {lines.map((line) => (
+                <p key={line} className="truncate" title={line}>
+                  {line}
+                </p>
+              ))}
+              {record && record.visits > 0 && (
+                <p>
+                  <span className="font-medium text-emerald-700">Returning customer</span>
+                  {` · ${record.visits} ${record.visits === 1 ? 'visit' : 'visits'} · `}
+                  <span
+                    className={
+                      record.missed >= MISSED_POLICY.strikes ? 'font-semibold text-rose-600' : record.missed > 0 ? 'font-medium text-amber-600' : undefined
+                    }
+                  >
+                    {record.missed} missed in {MISSED_POLICY.windowDays} days
+                  </span>
+                </p>
+              )}
+            </div>
+          )}
+        </StatusStrip>
+      </div>
+    );
+  };
+
   const renderTicketRow = (ticket: InternalTicket) => {
     const isPending = isPendingOnlineBooking(ticket);
     const isMissed = ticket.status === 'MISSED' || ticket.status === 'NO_SHOW';
@@ -738,6 +847,7 @@ export function InternalQueueTab({
       <li
         key={ticket.id}
         id={`ticket-${ticket.id}`}
+        data-ticket-id={ticket.id}
         className="scroll-mt-28 px-4 sm:px-6 py-5 grid grid-cols-1 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_auto] xl:items-center gap-3.5 xl:gap-8 transition"
       >
         <div className="flex items-start gap-3 min-w-0">
@@ -961,35 +1071,48 @@ export function InternalQueueTab({
   ];
   const upcomingChoice = upcomingOptions.find((o) => o.id === upcomingFilter && o.list.length > 0) ?? upcomingOptions[0];
 
+  /** The count in words, so it reads as "how many" and not as a code */
+  // The line under the name: what the badge counts (or that there is nothing)
+  const countText = (id: QueueTab, n: number): string => {
+    if (id === 'todo') return n === 0 ? 'All clear' : 'Waiting for you';
+    if (id === 'inshop') return n === 0 ? 'No motorcycles' : 'Being worked on';
+    if (id === 'ready') return n === 0 ? 'None waiting' : 'Waiting for the rider';
+    return n === 0 ? 'None yet' : 'Booked for later days';
+  };
+
   const tabs: {
     id: QueueTab;
     label: string;
+    /** Shorter name for phones */
+    short?: string;
+    /** Small line above the name: the step in the shop, or "Later days" */
+    step: string;
     /** What is in the list, in plain words, under the name */
     hint: string;
     icon: typeof Inbox;
     count: number;
     tone: 'orange' | 'green';
   }[] = [
-    { id: 'todo', label: 'Needs action', hint: 'Accept or check in', icon: Inbox, count: sections.needsAction.length, tone: 'orange' },
-    { id: 'inshop', label: 'In service', hint: 'Being worked on', icon: Wrench, count: inShopCount, tone: 'orange' },
-    { id: 'ready', label: 'Ready for pickup', hint: 'Done, waiting for rider', icon: KeyRound, count: readyCount, tone: 'green' },
-    { id: 'upcoming', label: 'Upcoming', hint: 'Booked for another day', icon: CalendarClock, count: sections.upcoming.length, tone: 'orange' },
+    { id: 'todo', label: 'Requests & check-in', short: 'Requests', step: 'Step 1', hint: 'Accept new bookings and check in today’s riders', icon: Inbox, count: sections.needsAction.length, tone: 'orange' },
+    { id: 'inshop', label: 'In the shop', step: 'Step 2', hint: 'Motorcycles being worked on now', icon: Wrench, count: inShopCount, tone: 'orange' },
+    { id: 'ready', label: 'Ready for pickup', step: 'Step 3', hint: 'Done, waiting for the rider to pick up', icon: KeyRound, count: readyCount, tone: 'green' },
+    { id: 'upcoming', label: 'Upcoming bookings', short: 'Upcoming', step: 'Later days', hint: 'Accepted bookings for later days', icon: CalendarClock, count: sections.upcoming.length, tone: 'orange' },
   ];
 
   // Header and empty text of the two booking lists
   const listMeta =
     activeTab === 'upcoming'
       ? {
-          title: 'Upcoming',
-          hint: 'Accepted bookings, earliest first',
+          title: 'Upcoming bookings',
+          hint: 'By day. Check them in when the rider arrives.',
           emptyTitle: 'No upcoming bookings',
-          emptyHint: 'Bookings you accept for later dates show up here.',
+          emptyHint: 'Bookings for tomorrow and later show up here once they’re accepted.',
           options: upcomingOptions,
           choice: upcomingChoice,
           choose: (id: string) => setUpcomingFilter(id as UpcomingFilter),
         }
       : {
-          title: 'Needs action',
+          title: 'Requests & check-in',
           hint:
             [
               sections.newDate.length > 0 && `${sections.newDate.length} ${sections.newDate.length === 1 ? 'needs' : 'need'} a new date (shop closed)`,
@@ -998,9 +1121,9 @@ export function InternalQueueTab({
               sections.missedToday.length > 0 && `${sections.missedToday.length} missed today`,
             ]
               .filter(Boolean)
-              .join(' · ') || 'No bookings need action right now',
-          emptyTitle: 'All caught up',
-          emptyHint: 'New booking requests and riders arriving today show up here.',
+              .join(' · ') || 'Booking requests, today’s arrivals and missed bookings',
+          emptyTitle: 'Nothing to do right now',
+          emptyHint: 'New booking requests and riders due today show up here.',
           options: todoOptions,
           choice: todoChoice,
           choose: (id: string) => setTodoFilter(id as TodoFilter),
@@ -1044,48 +1167,54 @@ export function InternalQueueTab({
         </div>
         {/* One list at a time, in the order a motorcycle goes through the shop */}
         {!isSearching && (
-          <div className="mt-3 grid grid-cols-2 lg:grid-cols-4 gap-1.5 p-1.5 rounded-2xl bg-slate-100/80" role="tablist" aria-label="Queue">
-            {tabs.map((tab) => {
+          <div className="mt-3 grid grid-cols-2 gap-2 lg:flex lg:items-center" role="tablist" aria-label="Queue">
+            {tabs.map((tab, i) => {
               const isActive = tab.id === activeTab;
-              const hasItems = tab.count > 0;
-              const TabIcon = tab.icon;
-              const badgeOn = tab.tone === 'green' ? 'bg-emerald-500 text-white shadow-sm shadow-emerald-500/30' : 'bg-orange-500 text-white shadow-sm shadow-orange-500/30';
+              const urgent = tab.id === 'todo' && tab.count > 0;
               return (
+                <Fragment key={tab.id}>
+                {/* Arrow between the steps; a line before Later days (wide screens) */}
+                {i > 0 && tab.id !== 'upcoming' && (
+                  <ChevronRight className="hidden lg:block w-4 h-4 shrink-0 text-slate-300" aria-hidden="true" />
+                )}
+                {tab.id === 'upcoming' && <span className="hidden lg:block w-px h-9 mx-2 shrink-0 bg-slate-200" aria-hidden="true" />}
                 <button
-                  key={tab.id}
                   type="button"
                   role="tab"
                   aria-selected={isActive}
                   aria-label={`${tab.label}: ${tab.count}. ${tab.hint}`}
+                  title={tab.hint}
                   onClick={() => setChosenTab(tab.id)}
-                  className={`relative flex items-center justify-center gap-2 px-2 py-2.5 rounded-xl text-sm font-semibold transition cursor-pointer ${
-                    isActive ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-200/80' : 'text-slate-500 hover:text-slate-900 hover:bg-white/60'
+                  className={`min-w-0 lg:flex-1 flex flex-col items-stretch justify-center px-3 sm:px-4 py-2.5 rounded-xl border bg-white text-left transition cursor-pointer active:scale-[0.98] ${
+                    isActive
+                      ? 'border-orange-500 ring-2 ring-orange-500/15 shadow-[0_6px_16px_-6px_rgba(249,115,22,0.45)]'
+                      : 'border-slate-300 shadow-[0_2px_5px_-1px_rgba(15,23,42,0.14),0_1px_2px_rgba(15,23,42,0.08)] hover:border-orange-300 hover:-translate-y-px hover:shadow-[0_8px_18px_-8px_rgba(15,23,42,0.3)]'
                   }`}
                 >
-                  <TabIcon
-                    className={`w-4 h-4 shrink-0 ${
-                      isActive || hasItems ? (tab.tone === 'green' ? 'text-emerald-500' : 'text-orange-500') : 'text-slate-400'
-                    }`}
-                  />
-                  <span className="min-w-0 text-left leading-tight">
-                    <span className="block">{tab.label}</span>
-                    <span className="hidden sm:block mt-0.5 text-xs font-normal text-slate-500">{tab.hint}</span>
-                  </span>
-                  <span
-                    className={`relative min-w-[24px] h-6 px-2 inline-flex items-center justify-center rounded-full text-xs font-bold tabular-nums shrink-0 ${
-                      hasItems ? badgeOn : 'bg-slate-200 text-slate-400'
-                    }`}
-                  >
-                    {tab.count}
-                    {/* Needs action waiting while you look at another list: a small pulse so it isn't missed */}
-                    {tab.id === 'todo' && hasItems && !isActive && (
-                      <span className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5" aria-hidden="true">
-                        <span className="absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75 motion-safe:animate-ping" />
-                        <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white" />
+                  {/* Step on the left, how many on the right */}
+                  <span className="flex items-start justify-between gap-2">
+                    <span className={`text-[11px] font-medium leading-tight ${isActive ? 'text-orange-600' : 'text-slate-400'}`}>{tab.step}</span>
+                    {/* Same round badge as the sidebar, like a notification */}
+                    {tab.count > 0 && (
+                      <span className="shrink-0 min-w-[1.375rem] h-[1.375rem] px-1.5 rounded-full bg-orange-500 text-white text-xs font-bold leading-[1.375rem] text-center tabular-nums shadow-sm shadow-orange-500/30">
+                        {tab.count}
                       </span>
                     )}
                   </span>
+                  <span className={`max-w-full truncate text-[13px] sm:text-sm font-semibold leading-snug ${isActive ? 'text-orange-700' : 'text-slate-900'}`}>
+                    <span className="sm:hidden">{tab.short ?? tab.label}</span>
+                    <span className="hidden sm:inline">{tab.label}</span>
+                  </span>
+                  {/* What the number means, in words */}
+                  <span
+                    className={`max-w-full truncate text-xs leading-tight mt-0.5 ${
+                      urgent ? 'font-semibold text-orange-600' : tab.count > 0 ? 'text-slate-500' : 'text-slate-400'
+                    }`}
+                  >
+                    {countText(tab.id, tab.count)}
+                  </span>
                 </button>
+                </Fragment>
               );
             })}
           </div>
@@ -1105,8 +1234,99 @@ export function InternalQueueTab({
           currentStaffName={currentStaffName}
           view={activeTab === 'ready' ? 'ready' : 'floor'}
         />
+      ) : activeTab === 'todo' && !isSearching && sections.needsAction.length > 0 ? (
+        /* Requests & check-in: one slim card per booking, grouped by what to do (same look as the other lists) */
+        <div className="space-y-4">
+          {(
+            [
+              { key: 'newdate', title: 'Needs a new date', list: sections.newDate },
+              { key: 'pending', title: 'New booking requests', list: sections.pending },
+              { key: 'arriving', title: 'Arriving today', list: sections.arrivingToday },
+              { key: 'missed', title: 'Missed today', list: sections.missedToday },
+            ] as const
+          )
+            .filter((group) => group.list.length > 0)
+            .map((group) => (
+              <div key={group.key} className="space-y-2">
+                <h3 className="px-1 text-sm font-semibold text-slate-900">
+                  {group.title}
+                  <span className="font-normal text-slate-500"> · {group.list.length}</span>
+                </h3>
+                {group.list.map((t) => renderTodoStrip(t, group.key))}
+              </div>
+            ))}
+        </div>
+      ) : activeTab === 'upcoming' && !isSearching && shownTickets.length > 0 ? (
+        /* Upcoming: one slim card per booking under its day, the same look as Ready for pickup */
+        <div className="space-y-4">
+          {showFilters && (
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter upcoming bookings">
+              {filterChips.map((option) => {
+                const isOn = option.id === listMeta.choice.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={isOn}
+                    onClick={() => listMeta.choose(option.id)}
+                    className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full border text-xs font-semibold transition cursor-pointer ${
+                      isOn
+                        ? 'border-orange-500 bg-orange-50 text-orange-700'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-orange-300 hover:text-slate-900'
+                    }`}
+                  >
+                    {option.label}
+                    <span className={`tabular-nums ${isOn ? 'text-orange-600' : 'text-slate-400'}`}>{option.list.length}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {[...new Set(shownTickets.map((t) => t.dropoff_date || ''))].map((day) => {
+            const dayTickets = shownTickets.filter((t) => (t.dropoff_date || '') === day);
+            const inDays = daysFromToday(day);
+            return (
+              <div key={day} className="space-y-2">
+                <h3 className="px-1 text-sm font-semibold text-slate-900">
+                  {inDays === 1 ? `Tomorrow, ${formatDayDate(day)}` : formatDayDate(day)}
+                  <span className="font-normal text-slate-500">
+                    {inDays > 1 ? ` · in ${inDays} days` : ''} · {dayTickets.length} {dayTickets.length === 1 ? 'booking' : 'bookings'}
+                  </span>
+                </h3>
+                {dayTickets.map((t) => {
+                  const notes = parseTicketNotes(t.notes);
+                  const arrival = t.dropoff_window || notes.arrivalWindow;
+                  return (
+                    <div key={t.id} data-ticket-id={t.id} className="rounded-2xl transition-shadow">
+                      <StatusStrip
+                        status={arrival ? formatArrivalWindow(arrival) : 'Any time'}
+                        tone="info"
+                        title={t.customer_name || notes.customerName || 'Rider'}
+                        detail={[t.motorcycles?.model || 'Motorcycle', t.motorcycles?.plate_number, t.service_type].filter(Boolean).join(' · ')}
+                        actions={
+                          <>
+                            <MoreMenu items={getMenuItems(t)} />
+                            <button
+                              type="button"
+                              disabled={updatingId === t.id}
+                              onClick={() => handleCheckInMotorcycle(t)}
+                              className={`${SECONDARY_BTN} whitespace-nowrap disabled:opacity-50 hover:text-orange-700 hover:border-orange-200 hover:bg-orange-50`}
+                            >
+                              Check in early
+                            </button>
+                          </>
+                        }
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
       ) : (
         <section className="bg-white border border-slate-200/70 rounded-2xl sm:rounded-[1.75rem] card-elevated">
+          {isSearching && (
           <div className="px-5 sm:px-6 py-4 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center gap-3">
             <div className="min-w-0">
               <h2 className="font-display text-lg font-bold tracking-tight text-slate-900">
@@ -1140,21 +1360,33 @@ export function InternalQueueTab({
               </div>
             )}
           </div>
+          )}
 
           {shownTickets.length === 0 ? (
             <div className="px-6 py-12 text-center">
-              <div className="w-12 h-12 rounded-2xl bg-orange-50 flex items-center justify-center mx-auto">
-                <MotorcycleIcon className="w-6 h-6 text-orange-500" />
-              </div>
-              <h3 className="font-display text-base font-bold text-slate-900 mt-4">
+              <h3 className="font-display text-base font-bold text-slate-900">
                 {isSearching ? 'No tickets match your search' : listMeta.emptyTitle}
               </h3>
               <p className="text-sm text-slate-500 mt-1">
                 {isSearching ? 'Try another plate, name, or ticket number.' : listMeta.emptyHint}
               </p>
+              {/* Nothing here: point to the list that has something */}
+              {!isSearching && activeTab === 'todo' && (inShopCount > 0 || sections.upcoming.length > 0) && (
+                <button
+                  type="button"
+                  onClick={() => setChosenTab(inShopCount > 0 ? 'inshop' : 'upcoming')}
+                  className={`${SECONDARY_BTN} mt-4 mx-auto`}
+                >
+                  {inShopCount > 0
+                    ? `See ${inShopCount} in the shop`
+                    : `See ${sections.upcoming.length} upcoming`}
+                </button>
+              )}
             </div>
           ) : (
-            <ul className="divide-y divide-slate-100">{shownTickets.map(renderTicketRow)}</ul>
+            <ul className="divide-y divide-slate-100">
+{shownTickets.map((t) => renderTicketRow(t))}
+            </ul>
           )}
         </section>
       )}

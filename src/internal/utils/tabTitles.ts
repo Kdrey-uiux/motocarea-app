@@ -2,8 +2,8 @@ import { InternalTab } from '../types/internal';
 
 /** Page title + one-line description shown at the top of each console page (and the browser tab) */
 export const INTERNAL_TAB_INFO: Record<InternalTab, { title: string; subtitle: string; staffSubtitle?: string }> = {
-  queue: { title: 'Queue', subtitle: 'Every booking and motorcycle in one place: needs action, in service, ready for pickup, and upcoming.' },
-  bays: { title: 'Queue', subtitle: 'Every booking and motorcycle in one place: needs action, in service, ready for pickup, and upcoming.' },
+  queue: { title: 'Queue', subtitle: 'Every booking and motorcycle, from the first request to pickup.' },
+  bays: { title: 'Queue', subtitle: 'Every booking and motorcycle, from the first request to pickup.' },
   calendar: {
     title: 'Calendar',
     subtitle: 'Bookings per day. Tap a day to see its bookings, or to set it as open, half day or closed.',

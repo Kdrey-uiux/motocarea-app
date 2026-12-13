@@ -75,6 +75,23 @@
   scrollbar-width: none !important;
 }
 
+/* Thin, light scrollbar for lists inside cards (chat, conversation list) */
+.thin-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+.thin-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.thin-scrollbar::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+.thin-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
 /* =========================================================================
    ELEVATED CARDS (staff console): soft two-layer shadow so white cards stand
    out from the gray background; .card-lift adds a small hover lift for cards

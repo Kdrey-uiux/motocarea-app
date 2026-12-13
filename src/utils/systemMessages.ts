@@ -4,6 +4,8 @@
  * readable line for screens that don't render the full notice card.
  */
 
+import { formatArrivalWindow, formatDayDate } from './dates';
+
 export const SYSTEM_MESSAGE = /^\[[A-Z_]+\]/;
 
 export function isSystemMessage(text?: string | null): boolean {
@@ -114,8 +116,12 @@ export function summarizeMessage(text?: string | null): string {
       return `Booking ${code} was missed (not checked in).`;
     case '[BOOKING_REMINDER]':
       return `Reminder: drop-off today for ${code} (${str('timeWindow') || 'scheduled window'}).`;
-    case '[RESCHEDULE_CONFIRMED]':
-      return `${code} rescheduled to ${str('newDropoffDate')} (${str('newTimeWindow')}).`;
+    case '[RESCHEDULE_CONFIRMED]': {
+      // "2026-12-16" and "08:00 AM - 10:00 AM" read as "Wed, Dec 16, 8:00 AM – 10:00 AM"
+      const day = formatDayDate(str('newDropoffDate')) || str('newDropoffDate');
+      const time = formatArrivalWindow(str('newTimeWindow'));
+      return `${code} moved to ${[day, time].filter(Boolean).join(', ')}.`;
+    }
     case '[HARDCOPY_REQUEST]':
       return `Maintenance record request ${str('id')}: ${str('bikeModel')} (${str('plateNumber')}) — ${str('purpose')}`;
     case '[HARDCOPY_STATUS_UPDATE]':

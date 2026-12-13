@@ -5,27 +5,17 @@ import { acceptOnlineBooking, isAwaitingArrival, isPendingOnlineBooking } from '
 import { toast } from '../utils/toast';
 import { useNow } from '../hooks/useNow';
 import { InternalTicket, UserRole, InternalTab } from '../types/internal';
-import { 
-  Plus, 
-  ArrowUpRight, 
-  Wrench,
-  CheckCircle2,
-  Bike,
-  Clock, 
-  KeyRound,
-  Users,
-  Star
-} from '../../components/icons';
+import { Plus, ChevronRight } from '../../components/icons';
 import { bookedWorkOn, dayLimits, useBookingCapacity } from '../../utils/workshopCapacity';
-import { isShopClosedOn, useShopClosures } from '../../utils/shopClosures';
+import { isShopClosedOn, needsNewDate, useShopClosures } from '../../utils/shopClosures';
 import { getSharedServiceCatalog } from '../../utils/serviceCatalog';
 import NewWalkInTicketModal from '../modals/NewWalkInTicketModal';
 import CancelTicketModal from '../modals/CancelTicketModal';
 import PhoneRequestsCard from '../components/PhoneRequestsCard';
 import { normalizeBayNumber, occupiesBay } from '../utils/bays';
-import { useBayCount, bayList, bayDisplay } from '../../utils/workshopBays';
+import { useBayCount, bayList, bayDisplay, isQuickJobTicket } from '../../utils/workshopBays';
 import { stageName } from '../../utils/serviceStages';
-import { BTN_PRIMARY, BTN_SECONDARY } from '../../components/ui/buttonStyles';
+import { BTN_PRIMARY, BTN_SECONDARY, BTN_SECONDARY_SM } from '../../components/ui/buttonStyles';
 import StatusStrip from '../../components/ui/StatusStrip';
 
 // ============================================================================
@@ -84,6 +74,8 @@ export interface WorkshopDashboardProps {
   setActiveTab?: (tab: InternalTab) => void;
   currentRole?: UserRole;
   currentUserName?: string;
+  /** Other things waiting for the shop (same counts as the sidebar badges) */
+  attention?: { chats: number; records: number; reviews: number };
 }
 
 /** Does a date fall inside the selected dashboard period (Today / Yesterday / This Week)? */
@@ -117,6 +109,7 @@ export function WorkshopDashboard({
   setActiveTab,
   currentRole,
   currentUserName = 'Admin',
+  attention = { chats: 0, records: 0, reviews: 0 },
 }: WorkshopDashboardProps) {
   // Bays set by the owner (updates live)
   const bayCount = useBayCount();
@@ -124,7 +117,8 @@ export function WorkshopDashboard({
   const now = useNow();
   // Team management links are for the shop owner only
   const isOwner = currentRole === 'admin';
-  const [selectedPeriod, setSelectedPeriod] = useState<DatePeriod>('TODAY');
+  // The dashboard is about today; the chart below covers the week and month
+  const selectedPeriod: DatePeriod = 'TODAY';
   const [volumeView, setVolumeView] = useState<'WEEKLY' | 'MONTHLY'>('WEEKLY');
   const [isWalkInModalOpen, setIsWalkInModalOpen] = useState(false);
   const [updatingTicketId, setUpdatingTicketId] = useState<string | null>(null);
@@ -187,7 +181,7 @@ export function WorkshopDashboard({
 
   // Safe navigation helper (supports internal tab switching or router navigation)
   const handleNavigate = (pathOrTab: InternalTab | string) => {
-    if (setActiveTab && ['dashboard', 'queue', 'bays', 'staff', 'services', 'messages', 'fleet'].includes(pathOrTab)) {
+    if (setActiveTab && ['dashboard', 'queue', 'bays', 'staff', 'services', 'messages', 'fleet', 'history', 'records', 'reviews'].includes(pathOrTab)) {
       setActiveTab(pathOrTab as InternalTab);
     } else {
       navigate(pathOrTab.startsWith('/') ? pathOrTab : `/${pathOrTab}`);
@@ -465,10 +459,13 @@ export function WorkshopDashboard({
       return byName.get(key)!;
     };
 
-    activeFloorTickets.forEach((t) => {
-      const entry = entryFor(t.assigned_mechanic);
-      if (entry) entry.bays.push(bayDisplay(t.assigned_bay) || 'No workstation yet');
-    });
+    // Only jobs still being worked on (a Ready motorcycle just waits for pickup)
+    activeFloorTickets
+      .filter((t) => t.stage < 5 && t.status !== 'READY_FOR_PICKUP')
+      .forEach((t) => {
+        const entry = entryFor(t.assigned_mechanic);
+        if (entry) entry.bays.push(bayDisplay(t.assigned_bay) || 'No workstation yet');
+      });
     tickets
       .filter((t) => t.status === 'COMPLETED' && isToday(t.paid_at || t.updated_at || t.created_at))
       .forEach((t) => {
@@ -486,9 +483,64 @@ export function WorkshopDashboard({
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const firstName = currentUserName.trim().split(/\s+/)[0] || 'there';
 
+  // Today's numbers (all about now; each opens the matching Queue tab)
+  const doneStatuses = ['COMPLETED', 'CANCELLED', 'CANCELLED_BY_ADMIN', 'MISSED', 'NO_SHOW'];
+  const arrivingToday = tickets.filter(
+    (t) =>
+      !doneStatuses.includes(t.status) &&
+      isAwaitingArrival(t) &&
+      !isPendingOnlineBooking(t) &&
+      t.dropoff_date === todayDateStr
+  ).length;
+  const needsNewDateCount = tickets.filter((t) => !doneStatuses.includes(t.status) && needsNewDate(t, closures)).length;
+  const quickJobsInShop = activeFloorTickets.filter((t) => isQuickJobTicket(t) && t.stage < 5).length;
+  // In the shop but not on a workstation: quick jobs, waiting at Check-in, ready for pickup
+  const offStationTickets = activeFloorTickets.filter((t) => !occupiesBay(t));
+
+  // Needs action: only what's waiting, nothing when it's all done
+  const actionItems = [
+    needsNewDateCount > 0 && {
+      key: 'new-date',
+      count: needsNewDateCount,
+      label: needsNewDateCount === 1 ? 'booking needs a new date' : 'bookings need a new date',
+      detail: 'The shop is closed that day. Ask the rider to pick another.',
+      go: () => handleNavigate('queue'),
+    },
+    inQueueCount > 0 && {
+      key: 'check-in',
+      count: inQueueCount,
+      label: inQueueCount === 1 ? 'motorcycle waiting for a workstation' : 'motorcycles waiting for a workstation',
+      detail: 'At Check-in. Assign one when a workstation is free.',
+      go: () => handleNavigate('/internal/queue?view=inshop'),
+    },
+    attention.chats > 0 && {
+      key: 'chats',
+      count: attention.chats,
+      label: attention.chats === 1 ? 'chat to answer' : 'chats to answer',
+      detail: 'Riders waiting for a reply in Messages.',
+      go: () => handleNavigate('messages'),
+    },
+    attention.records > 0 && {
+      key: 'records',
+      count: attention.records,
+      label: attention.records === 1 ? 'maintenance record to print' : 'maintenance records to print',
+      detail: 'Requested by riders in Service history.',
+      go: () => handleNavigate('records'),
+    },
+    attention.reviews > 0 && {
+      key: 'reviews',
+      count: attention.reviews,
+      label: attention.reviews === 1 ? 'review to check' : 'reviews to check',
+      detail: 'Publish or hide it before it shows on the website.',
+      go: () => handleNavigate('reviews'),
+    },
+  ].filter(Boolean) as { key: string; count: number; label: string; detail: string; go: () => void }[];
+
   // Shared look (same as the customer dashboard): white cards with large rounded corners
   const card = 'bg-white border border-slate-200/70 rounded-2xl sm:rounded-[1.75rem] card-elevated';
-  const orangeButtonShadow = 'shadow-md shadow-orange-500/25 hover:shadow-lg hover:shadow-orange-500/30';
+  // Card header: title + short line on the left, one small action on the right (same on every card)
+  const cardTitle = 'font-display text-lg font-bold tracking-tight text-slate-900';
+  const cardSubtitle = 'text-xs sm:text-sm text-slate-500';
 
   return (
     <div className="space-y-5 pb-12">
@@ -499,19 +551,9 @@ export function WorkshopDashboard({
           <h2 className="font-display text-2xl sm:text-[1.75rem] font-extrabold text-slate-900 tracking-[-0.03em] leading-tight truncate">
             {greeting}, <span className="text-orange-500">{firstName}</span>
           </h2>
-          {/* Phones: one fact per line (no "·" left hanging at the end of a line) */}
-          <p className="mt-1 text-sm text-slate-500 flex flex-col items-start sm:flex-row sm:flex-wrap sm:items-center gap-x-2 gap-y-0.5">
+          <p className="mt-1 text-sm text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span>{new Date(now).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</span>
-            <span className="hidden sm:inline text-slate-300">·</span>
-            <button
-              type="button"
-              onClick={() => handleNavigate('/internal/queue?view=inshop')}
-              className="hover:text-slate-900 transition cursor-pointer"
-              title="Motorcycles at Check-in, waiting for a workstation"
-            >
-              <strong className="font-semibold text-slate-800">{inQueueCount}</strong> waiting at Check-in
-            </button>
-            <span className="hidden sm:inline text-slate-300">·</span>
+            <span className="text-slate-300">·</span>
             <button
               type="button"
               onClick={() => handleNavigate('queue')}
@@ -532,156 +574,291 @@ export function WorkshopDashboard({
         <button
           type="button"
           onClick={() => setIsWalkInModalOpen(true)}
-          className={`self-start sm:self-auto bg-orange-500 hover:bg-orange-600 text-white rounded-full px-4 py-2 text-sm font-semibold ${orangeButtonShadow} flex items-center gap-1.5 transition duration-150 hover:scale-105 active:scale-95 cursor-pointer shrink-0`}
+          className={`${BTN_PRIMARY} self-start sm:self-auto`}
         >
           <Plus className="w-4 h-4" />
-          <span>New walk-in</span>
+          New walk-in
         </button>
       </div>
 
-      {/* Online booking requests: a quick action, one at a time (oldest first), in a slim card like the rider's "What's next" */}
-      {nextRequest && (
-        <StatusStrip
-          status="Booking request"
-          title={`${nextRequest.service_type || 'Service'} · ${nextRequest.motorcycles?.model || 'Motorcycle'}`}
-          detail={[
-            nextRequest.customer_name || 'Rider',
-            nextRequest.dropoff_date &&
-              `drop-off ${new Date(`${nextRequest.dropoff_date}T00:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}`,
-          ]
-            .filter(Boolean)
-            .join(', ')}
-          actions={
-            <>
-              {/* Quick action, one at a time: once answered, the next request takes its place */}
-              {pendingRequestsCount > 1 && (
-                <span className="px-1 text-sm text-slate-400 tabular-nums whitespace-nowrap">1 of {pendingRequestsCount}</span>
-              )}
-              <button
-                type="button"
-                disabled={updatingTicketId === nextRequest.id}
-                onClick={() => setDeclineTarget(nextRequest)}
-                className={BTN_SECONDARY}
-              >
-                Decline
-              </button>
-              <button
-                type="button"
-                disabled={updatingTicketId === nextRequest.id}
-                onClick={() => handleAcceptRequest(nextRequest)}
-                className={BTN_PRIMARY}
-              >
-                Accept
-              </button>
-            </>
-          }
-        />
-      )}
+      {/* 2. Today: four numbers about right now, each opens the matching Queue tab */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4" aria-label="Today">
+        {[
+          {
+            label: 'Arriving today',
+            value: arrivingToday,
+            hint: isClosedToday ? 'The shop is closed today' : 'Booked, not here yet',
+            onClick: () => handleNavigate('queue'),
+          },
+          {
+            label: 'In the shop',
+            value: activeFloorTickets.length,
+            hint: `${occupiedBaysCount} at workstations${quickJobsInShop > 0 ? `, ${quickJobsInShop} quick` : ''}`,
+            onClick: () => handleNavigate('/internal/queue?view=inshop'),
+          },
+          {
+            label: 'Ready for pickup',
+            value: kpis.readyForRelease,
+            hint: 'Waiting for the rider',
+            onClick: () => handleNavigate('/internal/queue?view=ready'),
+          },
+          {
+            label: 'Released today',
+            value: kpis.completedToday,
+            hint: 'Picked up by the rider',
+            onClick: () => handleNavigate('history'),
+          },
+        ].map((stat) => (
+          <button
+            key={stat.label}
+            type="button"
+            onClick={stat.onClick}
+            className={`group ${card} card-lift p-4 sm:p-5 text-left flex flex-col justify-start hover:border-orange-200 cursor-pointer`}
+          >
+            <span className="flex items-center justify-between gap-2 text-xs sm:text-sm font-medium text-slate-500">
+              <span className="truncate">{stat.label}</span>
+              <ChevronRight className="w-4 h-4 shrink-0 text-slate-300 transition group-hover:text-orange-500 group-hover:translate-x-0.5" />
+            </span>
+            <span className="block font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 mt-2 tabular-nums">
+              {stat.value}
+            </span>
+            <span className="block text-[11px] sm:text-xs text-slate-400 mt-1 leading-snug truncate">{stat.hint}</span>
+          </button>
+        ))}
+      </section>
 
-      {/* Owner: riders asking to change their mobile number (hidden when none) */}
-      {isOwner && <PhoneRequestsCard />}
-
-      {/* 2. Key numbers, with the period that "Completed" counts */}
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-          <h3 className="font-display text-lg font-bold tracking-tight text-slate-900">At a glance</h3>
-          <div className="flex items-center p-1 bg-white border border-slate-200/80 rounded-full shadow-2xs">
-            {(['TODAY', 'YESTERDAY', 'THIS_WEEK'] as DatePeriod[]).map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => setSelectedPeriod(p)}
-                aria-pressed={selectedPeriod === p}
-                className={`px-3 py-1 rounded-full text-xs font-semibold transition cursor-pointer ${
-                  selectedPeriod === p ? 'bg-orange-50 text-orange-700' : 'text-slate-500 hover:text-slate-900'
-                }`}
-              >
-                {p === 'TODAY' ? 'Today' : p === 'YESTERDAY' ? 'Yesterday' : 'This week'}
-              </button>
-            ))}
+      {/* 3. Needs action: online booking requests first (answer right here), then everything else waiting */}
+      <section className={`${card} p-5 sm:p-6`}>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className={cardTitle}>Needs action</h3>
+            <p className={cardSubtitle}>
+              {nextRequest || actionItems.length > 0 ? 'Oldest first. Tap one to open it.' : 'Nothing waiting right now.'}
+            </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          {[
-            {
-              label: 'At workstations',
-              value: kpis.activeBikesOnFloor,
-              hint: 'Being inspected, repaired, or tested',
-              icon: Bike,
-              onClick: () => handleNavigate('/internal/queue?view=inshop'),
-            },
-            {
-              label: kpis.periodLabel || 'Completed today',
-              value: kpis.completedToday,
-              hint: kpis.periodSubtext || 'Released to the owner',
-              icon: CheckCircle2,
-              onClick: () => setActiveTab?.('history'),
-            },
-            {
-              label: 'Ready for pickup',
-              value: kpis.readyForRelease,
-              hint: 'Waiting for the owner',
-              icon: KeyRound,
-              onClick: () => handleNavigate('/internal/queue?view=ready'),
-            },
-            {
-              label: 'Customer rating',
-              value: (
+        {nextRequest && (
+          <div className="mt-4">
+            <StatusStrip
+              status="Booking request"
+              title={`${nextRequest.service_type || 'Service'} · ${nextRequest.motorcycles?.model || 'Motorcycle'}`}
+              detail={[
+                nextRequest.customer_name || 'Rider',
+                nextRequest.dropoff_date &&
+                  `drop-off ${new Date(`${nextRequest.dropoff_date}T00:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}`,
+              ]
+                .filter(Boolean)
+                .join(', ')}
+              actions={
                 <>
-                  {reviewStats.avg}
-                  <span className="text-base font-semibold text-slate-400"> / 5</span>
+                  {pendingRequestsCount > 1 && (
+                    <span className="px-1 text-sm text-slate-400 tabular-nums whitespace-nowrap">1 of {pendingRequestsCount}</span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={updatingTicketId === nextRequest.id}
+                    onClick={() => setDeclineTarget(nextRequest)}
+                    className={BTN_SECONDARY}
+                  >
+                    Decline
+                  </button>
+                  <button
+                    type="button"
+                    disabled={updatingTicketId === nextRequest.id}
+                    onClick={() => handleAcceptRequest(nextRequest)}
+                    className={BTN_PRIMARY}
+                  >
+                    Accept
+                  </button>
                 </>
-              ),
-              hint: reviewStats.count > 0 ? `${reviewStats.count} public review${reviewStats.count === 1 ? '' : 's'}` : 'No reviews yet',
-              icon: Star,
-              onClick: () => setActiveTab?.('reviews'),
-            },
-          ].map((stat) => {
-            const Icon = stat.icon;
-            const body = (
-              <>
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-xs sm:text-sm font-medium text-slate-500">{stat.label}</span>
-                  <span className="w-9 h-9 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
-                    <Icon className="w-4 h-4" />
+              }
+            />
+          </div>
+        )}
+
+        {actionItems.length > 0 && (
+          <ul className="mt-4 divide-y divide-slate-100 border-t border-slate-100">
+            {actionItems.map((item) => (
+              <li key={item.key}>
+                <button
+                  type="button"
+                  onClick={item.go}
+                  className="group w-full py-3.5 flex items-center gap-3 text-left cursor-pointer"
+                >
+                  <span className="w-9 h-9 rounded-xl bg-orange-50 text-orange-700 font-display font-bold text-base flex items-center justify-center shrink-0 tabular-nums">
+                    {item.count}
                   </span>
-                </div>
-                <div className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 mt-1">
-                  {stat.value}
-                </div>
-                <p className="text-[11px] sm:text-xs text-slate-400 mt-1 leading-snug line-clamp-2">{stat.hint}</p>
-              </>
-            );
-            return stat.onClick ? (
-              <button
-                key={stat.label}
-                type="button"
-                onClick={stat.onClick}
-                className={`${card} card-lift p-4 sm:p-5 text-left hover:border-orange-200 cursor-pointer`}
-              >
-                {body}
-              </button>
-            ) : (
-              <div key={stat.label} className={`${card} p-4 sm:p-5`}>
-                {body}
-              </div>
-            );
-          })}
-        </div>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold text-slate-900 group-hover:text-orange-700 transition">
+                      {item.count} {item.label}
+                    </span>
+                    <span className="block text-xs text-slate-500 truncate">{item.detail}</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 shrink-0 text-slate-300 group-hover:text-orange-500 transition" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {/* Owner: riders asking to change their mobile number (hidden when none) */}
+        {isOwner && (
+          <div className="empty:hidden mt-4">
+            <PhoneRequestsCard />
+          </div>
+        )}
       </section>
 
-      {/* ==================================================================== */}
-      {/* 3. MIDDLE SECTION: WEEKLY VOLUME & 2x2 STREAMLINED BAY CAPACITY */}
-      {/* ==================================================================== */}
+      {/* 4. In the shop (workstations + everything else at the shop) and Mechanics */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        
-        {/* Completed repairs per day (week) or per week (month) */}
-        <div className={`lg:col-span-7 ${card} p-5 sm:p-6 flex flex-col gap-4`}>
+        <section className={`${isOwner ? 'lg:col-span-8' : 'lg:col-span-12'} ${card} p-5 sm:p-6 space-y-4`}>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 className={cardTitle}>In the shop</h3>
+              <p className={cardSubtitle}>
+                {occupiedBaysCount} of {activeLiftsCount} workstations in use
+                {maintenanceBaysCount > 0 ? ` · ${maintenanceBaysCount} under maintenance` : ''}
+              </p>
+            </div>
+            <button type="button" onClick={() => handleNavigate('/internal/queue?view=inshop')} className={BTN_SECONDARY_SM}>
+              Open
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Workstations: what's on each one */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2 sm:gap-2.5">
+            {bayStatusList.map((bay) => {
+              const isOccupied = bay.status === 'OCCUPIED';
+              const isMaintenance = bay.status === 'MAINTENANCE';
+              return (
+                <button
+                  key={bay.id}
+                  type="button"
+                  onClick={() => handleNavigate('/internal/queue?view=inshop')}
+                  className={`card-lift rounded-2xl border p-3 sm:p-3.5 text-left cursor-pointer hover:border-orange-200 flex items-start gap-2.5 sm:gap-3 min-w-0 ${
+                    isOccupied ? 'bg-orange-50/60 border-orange-200/80' : 'bg-white border-slate-200/80'
+                  }`}
+                >
+                  <span
+                    className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center font-display text-sm font-bold shrink-0 ${
+                      isOccupied ? 'bg-white text-orange-700' : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {bay.name.replace(/\D/g, '').padStart(2, '0')}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    {isOccupied ? (
+                      <>
+                        <span className="block text-sm font-semibold text-slate-900 truncate">{bay.bikeModel}</span>
+                        <span className="block text-xs text-orange-700 truncate">
+                          {bay.stage ? stageName(bay.stage) : 'In use'}
+                          {bay.mechanic ? ` · ${bay.mechanic}` : ''}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="block text-sm font-semibold text-slate-500">{isMaintenance ? 'Maintenance' : 'Free'}</span>
+                        <span className="block text-xs text-slate-400 truncate">{bay.name}</span>
+                      </>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Not on a workstation: quick jobs, waiting at Check-in, ready for pickup */}
+          {offStationTickets.length > 0 && (
+            <div>
+              <p className="text-xs font-semibold text-slate-500 mb-1">Not on a workstation</p>
+              <ul className="divide-y divide-slate-100">
+                {offStationTickets.slice(0, 5).map((t) => (
+                  <li key={t.id} className="py-2.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-900 truncate">
+                        {t.motorcycles?.model || 'Motorcycle'}{' '}
+                        <span className="ml-1 font-mono text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600">
+                          {t.motorcycles?.plate_number || 'No plate'}
+                        </span>
+                      </p>
+                      <p className="text-xs text-slate-500 truncate">
+                        {t.stage >= 5
+                          ? 'Ready for pickup'
+                          : isQuickJobTicket(t)
+                          ? `Quick job · ${stageName(t.stage)}`
+                          : 'Waiting for a workstation'}
+                        {t.assigned_mechanic ? ` · ${t.assigned_mechanic}` : ''}
+                      </p>
+                    </div>
+                    {t.is_walk_in && (
+                      <span className="text-xs text-slate-400 shrink-0 tabular-nums">
+                        {getElapsedTimeBadge(t.created_at).replace(' elapsed', '')} here
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {offStationTickets.length > 5 && (
+                <p className="pt-1 text-xs text-slate-400">and {offStationTickets.length - 5} more in the Queue</p>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* Mechanics working today (shop owner only) */}
+        {isOwner && (
+          <section className={`lg:col-span-4 ${card} p-5 sm:p-6 flex flex-col gap-4`}>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className={cardTitle}>Mechanics</h3>
+                <p className={cardSubtitle}>Working today, from the tickets</p>
+              </div>
+              <button type="button" onClick={() => handleNavigate('staff')} className={BTN_SECONDARY_SM}>
+                Team
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            {mechanicsOnFloor.length === 0 ? (
+              <p className="py-6 text-center text-sm text-slate-400 rounded-2xl border border-dashed border-slate-200 bg-slate-50/50">
+                No mechanic on a ticket yet today
+              </p>
+            ) : (
+              <ul className="space-y-3">
+                {mechanicsOnFloor.map((mech) => {
+                  const isBusy = mech.bays.length > 0;
+                  return (
+                    <li key={mech.name.toLowerCase()} className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-9 h-9 rounded-full bg-orange-50 text-orange-600 flex items-center justify-center font-bold text-sm shrink-0">
+                          {mech.name.charAt(0).toUpperCase()}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-sm font-semibold text-slate-900 truncate">{mech.name}</span>
+                          <span className={`block text-xs truncate ${isBusy ? 'text-orange-700' : 'text-slate-400'}`}>
+                            {isBusy ? `On ${mech.bays.join(', ')}` : 'Free now'}
+                          </span>
+                        </span>
+                      </div>
+                      <span className="text-xs text-slate-500 tabular-nums shrink-0">{mech.completedJobsToday} done</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        )}
+      </div>
+
+      {/* 5. How it's going: completed repairs and the rating riders see on the website */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <section className={`lg:col-span-8 ${card} p-5 sm:p-6 flex flex-col gap-4`}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h3 className="font-display text-lg font-bold tracking-tight text-slate-900">{volumeData.title}</h3>
-              <p className="text-xs sm:text-sm text-slate-500">{volumeData.subtitle}</p>
+              <h3 className={cardTitle}>{volumeData.title}</h3>
+              <p className={cardSubtitle}>{volumeData.subtitle}</p>
             </div>
             <div className="flex items-center p-1 bg-slate-100 rounded-full">
               {(['WEEKLY', 'MONTHLY'] as const).map((view) => (
@@ -703,7 +880,7 @@ export function WorkshopDashboard({
           <div className="relative">
             <div className="flex items-end justify-between gap-2 sm:gap-3 h-40 px-1">
               {volumeData.bars.map((d) => (
-                <div key={d.label} className="flex-1 flex flex-col items-center justify-end h-full">
+                <div key={d.label} className="flex-1 flex flex-col items-center justify-end h-full min-w-0">
                   {d.count > 0 && <span className="text-xs font-semibold text-slate-700 mb-1 tabular-nums">{d.count}</span>}
                   <div
                     style={{ height: d.count > 0 ? `${Math.max(d.heightPct, 12)}%` : '4px' }}
@@ -713,7 +890,7 @@ export function WorkshopDashboard({
                   />
                   <span
                     className={`text-[10px] sm:text-xs mt-2 text-center truncate max-w-full ${
-                      d.isPeak ? 'text-slate-900 font-semibold' : 'text-slate-400'
+                      d.isPeak ? 'text-orange-600 font-semibold' : 'text-slate-400'
                     }`}
                   >
                     {d.label}
@@ -732,232 +909,35 @@ export function WorkshopDashboard({
             <span className="font-medium text-slate-700">{volumeData.totalSummary}</span>
             {volumeData.peakLabel && <span className="text-slate-400 truncate">Busiest: {volumeData.peakLabel}</span>}
           </div>
-        </div>
+        </section>
 
-        {/* Bays at a glance */}
-        <div className={`lg:col-span-5 ${card} p-5 sm:p-6 flex flex-col gap-4`}>
+        <section className={`lg:col-span-4 ${card} p-5 sm:p-6 flex flex-col gap-4`}>
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h3 className="font-display text-lg font-bold tracking-tight text-slate-900">Workstations</h3>
-              <p className="text-xs sm:text-sm text-slate-500">
-                {occupiedBaysCount} of {activeLiftsCount} in use
-                {maintenanceBaysCount > 0 ? ` · ${maintenanceBaysCount} under maintenance` : ''}
-              </p>
+              <h3 className={cardTitle}>Rider rating</h3>
+              <p className={cardSubtitle}>What riders see on the website</p>
             </div>
-            <span className="font-display text-2xl font-bold text-slate-900 tabular-nums">{bayUtilizationPct}%</span>
-          </div>
-
-          <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
-            <div className="h-full bg-orange-500 rounded-full transition-all" style={{ width: `${bayUtilizationPct}%` }} />
-          </div>
-
-          <div className="grid grid-cols-3 gap-2">
-            {bayStatusList.map((bay) => {
-              const isOccupied = bay.status === 'OCCUPIED';
-              const isMaintenance = bay.status === 'MAINTENANCE';
-              return (
-                <button
-                  key={bay.id}
-                  type="button"
-                  onClick={() => handleNavigate('/internal/queue?view=inshop')}
-                  title={
-                    isMaintenance
-                      ? `${bay.name}: under maintenance`
-                      : isOccupied
-                      ? `${bay.name}: ${bay.bikeModel || 'In use'}${bay.plateNumber ? ` (${bay.plateNumber})` : ''}`
-                      : `${bay.name}: available`
-                  }
-                  className={`card-lift rounded-2xl border p-3 text-left cursor-pointer hover:border-orange-200 ${
-                    isOccupied
-                      ? 'bg-orange-50/70 border-orange-200/80 shadow-[0_6px_16px_-8px_rgba(249,115,22,0.35)]'
-                      : 'bg-white border-slate-200/80'
-                  }`}
-                >
-                  <span className="block font-display text-base font-bold text-slate-900">
-                    {bay.name.replace(/\D/g, '').padStart(2, '0')}
-                  </span>
-                  <span
-                    className={`block text-[11px] mt-0.5 truncate ${isOccupied ? 'text-orange-700 font-medium' : 'text-slate-400'}`}
-                  >
-                    {isMaintenance ? 'Maintenance' : isOccupied ? (bay.stage ? `Stage ${bay.stage}` : 'In use') : 'Free'}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => handleNavigate('/internal/queue?view=inshop')}
-            className="mt-auto w-full py-2.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition cursor-pointer flex items-center justify-center gap-1.5"
-          >
-            <Wrench className="w-4 h-4 text-orange-500" />
-            Open Workstations
-          </button>
-        </div>
-
-      </div>
-
-      {/* ==================================================================== */}
-      {/* 4. BOTTOM SECTION: ACTIVE FLOOR ACTIVITY (LEFT) & TECHNICIANS (RIGHT) */}
-      {/* ==================================================================== */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        
-        {/* 🏍️ ACTIVE FLOOR ACTIVITY (8 cols; full width for staff, who don't see the staff roster) */}
-        <div className={`${isOwner ? 'lg:col-span-8' : 'lg:col-span-12'} ${card} p-5 sm:p-6 space-y-4`}>
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h3 className="font-display text-lg font-bold tracking-tight text-slate-900">On the floor now</h3>
-              <p className="text-xs sm:text-sm text-slate-500">
-                {activeFloorTickets.length === 0
-                  ? 'No motorcycles in the shop'
-                  : `${activeFloorTickets.length} motorcycle${activeFloorTickets.length === 1 ? '' : 's'} in the shop${
-                      activeFloorTickets.length > 4 ? ' · showing the first 4' : ''
-                    }`}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => handleNavigate('/internal/queue?view=inshop')}
-              className="text-sm font-semibold text-orange-600 hover:text-orange-700 flex items-center gap-1 cursor-pointer transition shrink-0"
-            >
-              Open Workshop
-              <ArrowUpRight className="w-4 h-4" />
+            <button type="button" onClick={() => handleNavigate('reviews')} className={BTN_SECONDARY_SM}>
+              Reviews
+              <ChevronRight className="w-4 h-4" />
             </button>
           </div>
-
-          {activeFloorTickets.length === 0 ? (
-            <div className="py-10 px-4 text-center rounded-2xl border border-dashed border-slate-200 flex flex-col items-center gap-2">
-              <span className="w-11 h-11 rounded-2xl bg-orange-50 text-orange-500 flex items-center justify-center">
-                <Bike className="w-5 h-5" />
-              </span>
-              <p className="font-semibold text-slate-800">All workstations are clear</p>
-              <p className="text-sm text-slate-500 max-w-sm">Start a walk-in, or check in a rider who booked online from the Queue.</p>
-              <button
-                type="button"
-                onClick={() => setIsWalkInModalOpen(true)}
-                className={`mt-2 px-4 py-2 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition cursor-pointer flex items-center gap-1.5 ${orangeButtonShadow}`}
-              >
-                <Plus className="w-4 h-4" />
-                New walk-in
-              </button>
-            </div>
-          ) : (
-            <div className="divide-y divide-slate-100 -mx-1">
-              {activeFloorTickets.slice(0, 4).map((t) => {
-                const elapsedStr = getElapsedTimeBadge(t.created_at).replace(' elapsed', '');
-
-                return (
-                  <div key={t.id} className="px-1 py-3.5 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <span className="w-11 h-11 rounded-2xl bg-slate-100 text-slate-700 flex flex-col items-center justify-center shrink-0 leading-none">
-                        <span className="text-[9px] text-slate-400">Stage</span>
-                        <span className="font-display text-base font-bold">{t.stage}</span>
-                      </span>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-semibold text-slate-900 truncate">
-                            {t.motorcycles?.model || 'Motorcycle'}
-                          </span>
-                          <span className="font-mono text-[11px] px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600">
-                            {t.motorcycles?.plate_number || 'No plate'}
-                          </span>
-                        </div>
-                        <p className="text-xs sm:text-sm text-slate-500 truncate">
-                          {stageName(t.stage)} · {t.service_type}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="shrink-0 pl-14 sm:pl-0">
-                      <div className="text-xs sm:text-right leading-tight">
-                        <span className="block font-medium text-slate-700 truncate sm:max-w-[220px]">
-                          {bayDisplay(t.assigned_bay) || 'No workstation yet'} · {t.assigned_mechanic || 'No mechanic'}
-                        </span>
-                        {/* Only a walk-in's ticket starts when the motorcycle arrives */}
-                        {t.is_walk_in && (
-                          <span className="text-slate-400 flex items-center gap-1 sm:justify-end">
-                            <Clock className="w-3 h-3" />
-                            {elapsedStr} in the shop
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* 👥 MECHANICS ON THE FLOOR (4 cols) — shop owner only */}
-        {isOwner && (
-        <div className={`lg:col-span-4 ${card} p-5 sm:p-6 space-y-4 flex flex-col justify-between`}>
-          <div>
-            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
-              <div>
-                <h3 className="font-display text-lg font-bold tracking-tight text-slate-900">Mechanics</h3>
-                <p className="text-xs sm:text-sm text-slate-500">Names set on today&apos;s tickets</p>
-              </div>
-              <span className="font-display text-2xl font-bold text-slate-900 tabular-nums">{mechanicsOnFloor.length}</span>
-            </div>
-
-            {mechanicsOnFloor.length === 0 ? (
-              <div className="py-8 px-3 text-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 space-y-2 mt-3">
-                <Users className="w-6 h-6 text-slate-400 mx-auto" />
-                <p className="text-xs font-bold text-slate-700">No mechanic assigned yet</p>
-                <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
-                  Mechanics show up here once their name is set on a ticket.
+          <div className="flex-1 flex flex-col justify-center py-2">
+            {reviewStats.count > 0 ? (
+              <>
+                <p className="font-display text-5xl font-bold tracking-tight text-slate-900 tabular-nums">
+                  {reviewStats.avg}
+                  <span className="text-xl font-semibold text-slate-400"> / 5</span>
                 </p>
-              </div>
+                <p className="mt-1 text-sm text-slate-500">
+                  From {reviewStats.count} public review{reviewStats.count === 1 ? '' : 's'}
+                </p>
+              </>
             ) : (
-              <div className="space-y-3 pt-3">
-                {mechanicsOnFloor.map((mech) => {
-                  const isBusy = mech.bays.length > 0;
-                  return (
-                    <div key={mech.name.toLowerCase()} className="flex items-center justify-between gap-3 text-xs">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-orange-500 to-amber-500 text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-xs">
-                          {mech.name.charAt(0).toUpperCase()}
-                        </div>
-                        <div className="truncate">
-                          <span className="block font-bold text-slate-900 truncate">{mech.name}</span>
-                          <span className="text-[11px] text-slate-500 truncate block">
-                            {isBusy ? (
-                              <span className="text-orange-600 font-semibold">Working on {mech.bays.join(', ')}</span>
-                            ) : (
-                              <span className="text-emerald-600 font-semibold">No motorcycle now</span>
-                            )}
-                          </span>
-                        </div>
-                      </div>
-
-                      <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-full shrink-0">
-                        {mech.completedJobsToday} done today
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
+              <p className="text-sm text-slate-400">No public reviews yet. Riders can rate a service after pickup.</p>
             )}
           </div>
-
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <span className="flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-              <span>Staff accounts are in Team</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => handleNavigate('staff')}
-              className="font-bold text-orange-600 hover:underline cursor-pointer"
-            >
-              Open Team →
-            </button>
-          </div>
-        </div>
-        )}
-
+        </section>
       </div>
 
       {declineTarget && (

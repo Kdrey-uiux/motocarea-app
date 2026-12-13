@@ -27,7 +27,7 @@ import {
   useBookingCapacity,
 } from '../../utils/workshopCapacity';
 import { useBayCount } from '../../utils/workshopBays';
-import { formatWorkMins } from '../../utils/serviceCatalog';
+import { formatWorkMins, getSharedServiceCatalog, needsShopReview } from '../../utils/serviceCatalog';
 
 interface InternalSettingsTabProps {
   currentRole: UserRole;
@@ -419,7 +419,7 @@ export default function InternalSettingsTab({
             <SettingRow
               icon={CheckCircle}
               title="Accept bookings automatically"
-              hint="Overhauls and Something else still wait for you. Change any service in Services."
+              hint={autoAcceptHint()}
             >
               <button
                 type="button"
@@ -468,4 +468,14 @@ export default function InternalSettingsTab({
       {isPasswordOpen && <ChangePasswordModal currentUserName={currentUserName} onClose={() => setIsPasswordOpen(false)} />}
     </div>
   );
+}
+
+/** Which bookings still wait for the owner's OK, read from the services list */
+function autoAcceptHint(): string {
+  const waiting = getSharedServiceCatalog()
+    .filter((s) => needsShopReview(s.id, [s]))
+    .map((s) => s.name || s.title);
+  if (waiting.length === 0) return 'Only Something else waits for you. Change any service in Services.';
+  const shown = waiting.length > 3 ? `${waiting.slice(0, 3).join(', ')} and ${waiting.length - 3} more` : waiting.join(', ');
+  return `${shown} and Something else wait for you. Change any service in Services.`;
 }

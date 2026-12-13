@@ -7,7 +7,7 @@ import { useTicketTools } from '../hooks/useTicketTools';
 import MoreMenu from '../components/MoreMenu';
 import StatusStrip from '../../components/ui/StatusStrip';
 import { BTN_PRIMARY } from '../../components/ui/buttonStyles';
-import { Wrench, Plus, X, ShieldAlert, ArrowRight, Clock, Pause, UserCheck, Power, Trash2, Loader2, KeyRound } from '../../components/icons';
+import { Wrench, Plus, X, ShieldAlert, ArrowRight, Clock, Pause, UserCheck, Power, Trash2, Loader2 } from '../../components/icons';
 import { toast } from '../utils/toast';
 import { normalizeBayNumber, occupiesBay } from '../utils/bays';
 import { SERVICE_STAGES, stageName } from '../../utils/serviceStages';
@@ -21,6 +21,7 @@ import { useShopInfo } from '../../utils/shopInfo';
 import { parseOpenHours, isShopOpenAt } from '../../utils/shopHours';
 import { useShopClosures } from '../../utils/shopClosures';
 import { stageTimes, formatStageTime, SLOW_STAGE_MINUTES, type StageEvent } from '../utils/stageTimer';
+import { focusInQueue } from '../utils/queueFocus';
 
 // Shared looks (same as the staff Dashboard and Queue)
 const CARD = 'bg-white border border-slate-200/70 rounded-2xl sm:rounded-[1.75rem] card-elevated';
@@ -225,7 +226,15 @@ export default function InternalBaysTab({
       toast.error(result.error || 'Could not update the stage. Please try again.');
       return;
     }
-    toast.success(step.stage === 5 ? `#${ticket.ticket_code} is ready for pickup.` : `#${ticket.ticket_code} moved to ${stageName(step.stage)}.`);
+    if (step.stage === 5) {
+      // It leaves this list: say where it went, with a button to see it there
+      toast.success(`#${ticket.ticket_code} is ready for pickup. It moved to step 3, Ready for pickup.`, {
+        label: 'View',
+        onClick: () => focusInQueue('ready', ticket.id),
+      });
+    } else {
+      toast.success(`#${ticket.ticket_code} moved to ${stageName(step.stage)}.`);
+    }
     onRefresh();
   };
   const nextStepButton = (ticket: InternalTicket) => (
@@ -264,13 +273,9 @@ export default function InternalBaysTab({
     });
   };
 
-  // Closing bays still count as "in use" but not toward the shop's bays
+  // Only the shop's own bays count (a closing bay is not free)
   const openBays = baysData.slice(0, bayCount);
   const vacantLiftsCount = openBays.filter((b) => b.status === 'AVAILABLE').length;
-  const occupiedLiftsCount = baysData.filter((b) => b.status === 'OCCUPIED').length;
-  const maintenanceLiftsCount = openBays.filter((b) => b.status === 'MAINTENANCE').length;
-  const workingBays = Math.max(1, bayCount - maintenanceLiftsCount + (baysData.length - bayCount));
-  const usePct = Math.min(100, Math.round((occupiedLiftsCount / workingBays) * 100));
 
   const minutesIn = (createdAt: string) => Math.max(1, Math.floor((now - new Date(createdAt).getTime()) / 60000));
   const formatMinutes = (mins: number) =>
@@ -278,37 +283,6 @@ export default function InternalBaysTab({
 
   return (
     <div className="space-y-4">
-      {/* 1. Slim summary: how full the floor is */}
-      {view === 'floor' && (
-      <div className={`${CARD} px-5 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6`}>
-        <div className="flex items-baseline gap-2 shrink-0">
-          <span className="font-display text-3xl font-bold text-slate-900 tabular-nums">{occupiedLiftsCount}</span>
-          <span className="text-sm text-slate-500">of {workingBays} workstations in use</span>
-        </div>
-        <div className="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
-          <div className="h-full bg-orange-500 rounded-full transition-all" style={{ width: `${usePct}%` }} />
-        </div>
-        <p className="text-sm text-slate-500 shrink-0">
-          {vacantLiftsCount} free
-          {maintenanceLiftsCount > 0 && ` · ${maintenanceLiftsCount} maintenance`}
-          {quickJobs.length > 0 && ` · ${quickJobs.length} quick ${quickJobs.length === 1 ? 'job' : 'jobs'}`}
-          {readyTickets.length > 0 && ` · ${readyTickets.length} ready`}
-        </p>
-        {isOwner && (
-          <button
-            type="button"
-            onClick={() => changeBayCount(bayCount + 1)}
-            disabled={bayAction !== null || bayCount >= MAX_BAYS}
-            className="shrink-0 self-start sm:self-auto px-4 py-2 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold shadow-md shadow-orange-500/25 transition cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-            title={bayCount >= MAX_BAYS ? `The workshop can have up to ${MAX_BAYS} workstations` : 'Add another workstation'}
-          >
-            {bayAction === 'adding' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-            Add workstation
-          </button>
-        )}
-      </div>
-      )}
-
       {/* 2. Waiting for a bay (only when there are some) */}
       {view === 'floor' && queueTickets.length > 0 && (
         <section className="rounded-2xl sm:rounded-[1.75rem] border border-slate-200/70 bg-white card-elevated px-4 sm:px-5 py-4 flex flex-col lg:flex-row lg:items-center gap-3">
@@ -329,12 +303,14 @@ export default function InternalBaysTab({
             {queueTickets.map((t) => (
               <div
                 key={t.id}
+                data-ticket-id={t.id}
                 className="flex items-center gap-3 bg-white border border-slate-200/70 rounded-full pl-4 pr-1.5 py-1.5 card-elevated min-w-0 max-w-full"
               >
                 <div className="min-w-0 leading-tight">
-                  <p className="text-sm font-semibold text-slate-900 truncate">{t.motorcycles?.model || 'Motorcycle'}</p>
+                  <p className="text-sm font-semibold text-slate-900 truncate">{t.customer_name?.trim() || (t.is_walk_in ? 'Walk-in customer' : 'Rider')}</p>
                   <p className="text-xs text-slate-500 truncate">
-                    <span className="font-mono">{t.motorcycles?.plate_number}</span> {t.is_walk_in && ` · waiting ${formatMinutes(minutesIn(t.created_at))}`}
+                    {[t.motorcycles?.model || 'Motorcycle', t.motorcycles?.plate_number].filter(Boolean).join(' · ')}
+                    {t.is_walk_in && ` · waiting ${formatMinutes(minutesIn(t.created_at))}`}
                   </p>
                 </div>
                 <button
@@ -354,23 +330,17 @@ export default function InternalBaysTab({
       {/* 3. Ready for pickup: done, waiting for the rider. Release gives the gate pass */}
       {view === 'ready' && readyTickets.length === 0 && (
         <div className={`${CARD} px-6 py-12 text-center`}>
-          <div className="w-12 h-12 rounded-2xl bg-emerald-50 flex items-center justify-center mx-auto">
-            <KeyRound className="w-6 h-6 text-emerald-600" />
-          </div>
-          <h3 className="font-display text-base font-bold text-slate-900 mt-4">Nothing waiting for pickup</h3>
+          <h3 className="font-display text-base font-bold text-slate-900">Nothing waiting for pickup</h3>
           <p className="text-sm text-slate-500 mt-1">Motorcycles marked Ready show up here until you release them.</p>
         </div>
       )}
       {view === 'ready' && readyTickets.length > 0 && (
         <div className="space-y-2">
           {readyTickets.map((t) => (
+            <div key={t.id} data-ticket-id={t.id} className="rounded-2xl transition-shadow">
             <StatusStrip
-              key={t.id}
-              status="Ready for pickup"
-              title={`${t.motorcycles?.model || 'Motorcycle'} · ${t.service_type || 'Service'}`}
-              detail={[t.motorcycles?.plate_number, t.customer_name?.trim() || (t.is_walk_in ? 'Walk-in customer' : null)]
-                .filter(Boolean)
-                .join(', ')}
+              title={t.customer_name?.trim() || (t.is_walk_in ? 'Walk-in customer' : 'Rider')}
+              detail={[t.motorcycles?.model || 'Motorcycle', t.motorcycles?.plate_number, t.service_type].filter(Boolean).join(' · ')}
               actions={
                 <>
                   <MoreMenu items={tools.menuItemsFor(t, true)} />
@@ -378,6 +348,7 @@ export default function InternalBaysTab({
                 </>
               }
             />
+            </div>
           ))}
         </div>
       )}
@@ -386,17 +357,18 @@ export default function InternalBaysTab({
       {view === 'floor' && quickJobs.length > 0 && (
         <div className="space-y-2">
           {quickJobs.map((t) => (
+            <div key={t.id} data-ticket-id={t.id} className="rounded-2xl transition-shadow">
             <StatusStrip
-              key={t.id}
               status="Quick job"
-              title={`${t.service_type || 'Service'} · ${t.motorcycles?.model || 'Motorcycle'}`}
+              title={t.customer_name?.trim() || (t.is_walk_in ? 'Walk-in customer' : 'Rider')}
               detail={[
+                t.motorcycles?.model || 'Motorcycle',
                 t.motorcycles?.plate_number,
-                t.customer_name?.trim() || (t.is_walk_in ? 'Walk-in customer' : null),
+                t.service_type,
                 !needsReadyTime(t.estimated_pickup) && `ready around ${t.estimated_pickup}`,
               ]
                 .filter(Boolean)
-                .join(', ')}
+                .join(' · ')}
               actions={
                 <>
                   <MoreMenu items={tools.menuItemsFor(t, true)} />
@@ -404,6 +376,7 @@ export default function InternalBaysTab({
                 </>
               }
             />
+            </div>
           ))}
         </div>
       )}
@@ -425,7 +398,7 @@ export default function InternalBaysTab({
             const customer = ticket.customer_name?.trim() || (ticket.is_walk_in ? 'Walk-in customer' : 'Rider');
 
             return (
-              <div key={bay.id} className={`${CARD} relative overflow-hidden p-5 flex flex-col min-h-[16rem]`}>
+              <div key={bay.id} data-ticket-id={ticket.id} className={`${CARD} relative overflow-hidden p-5 flex flex-col min-h-[16rem] transition-shadow`}>
                 <div className="flex items-center justify-between gap-3">
                   <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900">
                     <span className="w-8 h-8 rounded-xl bg-orange-500 text-white font-display font-bold flex items-center justify-center shadow-md shadow-orange-500/25">
@@ -462,16 +435,14 @@ export default function InternalBaysTab({
                 </div>
 
                 <div className="mt-4 min-w-0">
-                  <p className="font-display text-lg font-bold tracking-tight text-slate-900 leading-snug truncate" title={ticket.motorcycles?.model}>
-                    {ticket.motorcycles?.model || 'Motorcycle'}
-                  </p>
-                  {/* Who owns the motorcycle on this bay */}
-                  <p className="mt-0.5 text-sm font-medium text-slate-700 truncate" title={customer}>
+                  {/* Who owns the motorcycle first (same as every list), then the motorcycle */}
+                  <p className="font-display text-lg font-bold tracking-tight text-slate-900 leading-snug truncate" title={customer}>
                     {customer}
                   </p>
-                  <p className="text-xs text-slate-500 truncate">
-                    <span className="font-mono">{ticket.motorcycles?.plate_number || 'No plate'}</span> · {ticket.service_type}
+                  <p className="mt-0.5 text-sm font-medium text-slate-700 truncate" title={ticket.motorcycles?.model}>
+                    {ticket.motorcycles?.model || 'Motorcycle'} · {ticket.motorcycles?.plate_number || 'No plate'}
                   </p>
+                  <p className="text-xs text-slate-500 truncate">{ticket.service_type}</p>
                 </div>
 
                 <div className="mt-4 grid grid-cols-5 gap-1" aria-label={`Stage ${ticket.stage} of 5`}>
@@ -578,11 +549,11 @@ export default function InternalBaysTab({
                     <button
                       type="button"
                       onClick={() => toggleMaintenance(bay.id)}
-                      className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition cursor-pointer"
-                      title="Set to maintenance"
+                      className="px-2.5 h-8 rounded-full text-xs font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-200/60 transition cursor-pointer"
+                      title="Can't be used for now (broken lift, cleaning)"
                       aria-label={`Set Workstation ${bay.bayNumber} to maintenance`}
                     >
-                      <Power className="w-4 h-4" />
+                      Maintenance
                     </button>
                     {isOwner && isLastBay && canRemoveLast && (
                       <button
@@ -602,7 +573,7 @@ export default function InternalBaysTab({
                     className="px-4 py-1.5 rounded-full bg-white border border-slate-200 group-hover:border-orange-300 text-slate-700 group-hover:text-orange-700 text-xs font-semibold transition cursor-pointer flex items-center gap-1 shadow-xs"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    Assign
+                    Put a motorcycle here
                   </button>
                 </div>
               </div>
@@ -610,6 +581,20 @@ export default function InternalBaysTab({
           );
         })}
       </div>
+      )}
+
+      {/* Owner: one more workstation when the shop gets another lift */}
+      {view === 'floor' && isOwner && bayCount < MAX_BAYS && (
+        <button
+          type="button"
+          onClick={() => changeBayCount(bayCount + 1)}
+          disabled={bayAction !== null}
+          className="px-4 py-2 rounded-full border border-dashed border-slate-300 hover:border-orange-300 bg-white/60 hover:bg-white flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-orange-700 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          title="Add a workstation when the shop gets another lift"
+        >
+          {bayAction === 'adding' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+          Add workstation
+        </button>
       )}
 
       {tools.modals}
@@ -691,12 +676,9 @@ export default function InternalBaysTab({
                       className="w-full text-left px-3 py-3 rounded-2xl hover:bg-orange-50 flex items-center justify-between gap-3 transition cursor-pointer group"
                     >
                       <div className="min-w-0">
-                        <p className="font-medium text-slate-900 truncate">
-                          {t.motorcycles?.model || 'Motorcycle'}
-                          <span className="ml-2 font-mono text-xs text-slate-500">{t.motorcycles?.plate_number}</span>
-                        </p>
+                        <p className="font-medium text-slate-900 truncate">{t.customer_name || 'Walk-in customer'}</p>
                         <p className="text-xs text-slate-500 truncate">
-                          {t.ticket_code} · {t.customer_name || 'Walk-in'} · {t.service_type}
+                          {[t.motorcycles?.model || 'Motorcycle', t.motorcycles?.plate_number, t.service_type].filter(Boolean).join(' · ')}
                         </p>
                       </div>
                       <ArrowRight className="w-4 h-4 text-slate-300 group-hover:text-orange-500 shrink-0" />

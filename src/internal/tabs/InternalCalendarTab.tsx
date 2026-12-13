@@ -18,16 +18,16 @@ import {
   reopenShopDay,
   useShopClosures,
 } from '../../utils/shopClosures';
-import { comingHolidays, holidayOn } from '../../utils/phHolidays';
+import { holidayOn, holidaysIn } from '../../utils/phHolidays';
 import { parseTicketNotes } from '../../utils/ticketNotesParser';
 import { formatArrivalWindow, formatDayDate, formatFullDayDate, localDateString } from '../../utils/dates';
-import { ChevronLeft, ChevronRight, Inbox } from '../../components/icons';
+import { ChevronLeft, ChevronRight } from '../../components/icons';
 
 interface InternalCalendarTabProps {
   tickets: InternalTicket[];
   currentRole: UserRole;
   currentUserName: string;
-  /** Opens Queue › Needs action, where bookings on a closed day wait for a new date */
+  /** Opens Queue › Requests & check-in, where bookings on a closed day wait for a new date */
   onOpenNeedsNewDate: () => void;
 }
 
@@ -39,13 +39,16 @@ const ROUND_BTN =
 /** Bookings that no longer happen on their day */
 const NOT_SHOWN = ['CANCELLED', 'CANCELLED_BY_ADMIN', 'MISSED', 'NO_SHOW'];
 
+/** Bookings shown for a day before "Show all" */
+const DAY_PREVIEW = 4;
+
 const bookingsText = (n: number) => `${n} ${n === 1 ? 'booking' : 'bookings'}`;
 
 /**
  * Shop Calendar: online bookings per day, the holidays, and the days the shop is closed. The
  * owner sets a day as Open, Half day or Closed; staff can only look. A holiday stays open until
  * the owner picks otherwise (the shop is open on many of them).
- * Bookings on a closed day are not cancelled: they wait for a new date in Queue › Needs action.
+ * Bookings on a closed day are not cancelled: they wait for a new date in Queue › Requests & check-in.
  */
 export default function InternalCalendarTab({ tickets, currentRole, currentUserName, onOpenNeedsNewDate }: InternalCalendarTabProps) {
   const isOwner = currentRole === 'admin';
@@ -56,16 +59,29 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
   const [isClosing, setIsClosing] = useState<'closed' | 'half' | null>(null);
   const [isReopening, setIsReopening] = useState(false);
   const [busy, setBusy] = useState(false);
+  // A busy day shows its first few bookings; the rest on tap
+  const [showAll, setShowAll] = useState(false);
 
   // Phones: the day's details are under the calendar, so bring them into view when a day is tapped
   const pickDay = (dateKey: string) => {
     setSelected(dateKey);
     setIsReopening(false);
+    setShowAll(false);
     if (window.matchMedia('(max-width: 1023px)').matches) {
       requestAnimationFrame(() =>
         document.getElementById('calendar-day')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
       );
     }
+  };
+
+  // Another month: pick today if it's in that month, else its first day, so the details below match
+  const showMonth = (next: Date) => {
+    const first = new Date(next.getFullYear(), next.getMonth(), 1);
+    setMonth(first);
+    const key = localDateString(first);
+    setSelected(todayKey.slice(0, 7) === key.slice(0, 7) ? todayKey : key);
+    setIsReopening(false);
+    setShowAll(false);
   };
 
   const bookingsByDay = useMemo(() => {
@@ -93,17 +109,17 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
   const monthClosed = cells.filter((d) => d && closures.has(d)).length;
   const monthHalf = cells.filter((d) => d && closures.early?.has(d)).length;
 
-  const upcomingClosed = useMemo(
-    () =>
-      [
-        ...[...closures].map(([date, reason]) => ({ date, text: reason })),
-        ...[...(closures.early ?? [])].map(([date, e]) => ({ date, text: `Until ${clockText(e.closesAt)} · ${e.reason}` })),
-      ]
-        .filter((d) => d.date >= todayKey)
-        .sort((a, b) => a.date.localeCompare(b.date)),
-    [closures, todayKey]
-  );
-  const holidays = useMemo(() => comingHolidays(todayKey, 5), [todayKey]);
+  // The month on screen: its holidays (not Sundays, always closed) and every day the owner closed or made a half day
+  const monthKey = localDateString(month).slice(0, 7);
+  const monthName = month.toLocaleDateString('en-US', { month: 'long' });
+  const comingDays = useMemo(() => {
+    const inMonth = (date: string) => date.startsWith(monthKey);
+    const byDate = new Map<string, string>();
+    for (const [date, name] of holidaysIn(Number(monthKey.slice(0, 4)))) if (inMonth(date) && !isSundayDate(date)) byDate.set(date, name);
+    for (const [date, reason] of closures) if (inMonth(date)) byDate.set(date, byDate.get(date) ?? reason);
+    for (const [date, e] of closures.early ?? []) if (inMonth(date)) byDate.set(date, byDate.get(date) ?? e.reason);
+    return [...byDate].map(([date, name]) => ({ date, name })).sort((a, b) => a.date.localeCompare(b.date));
+  }, [closures, monthKey]);
 
   const goToDay = (date: string) => {
     const [y, m] = date.split('-').map(Number);
@@ -111,7 +127,8 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
     pickDay(date);
   };
 
-  const dayBookings = bookingsByDay.get(selected) ?? [];
+  // Earliest arrival first
+  const dayBookings = [...(bookingsByDay.get(selected) ?? [])].sort((a, b) => (bookingEndMinute(a) ?? 9999) - (bookingEndMinute(b) ?? 9999));
   const dayReason = closures.get(selected);
   const dayEarly = closures.early?.get(selected);
   const dayHoliday = holidayOn(selected);
@@ -141,7 +158,7 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
     if (isHalf) {
       const until = clockText(hour * 60);
       toast.success(
-        `${formatDayDate(from)}: open until ${until}.${moved > 0 ? ` ${bookingsText(moved)} moved to Queue › Needs action for a new date.` : ''}`
+        `${formatDayDate(from)}: open until ${until}.${moved > 0 ? ` ${bookingsText(moved)} moved to Queue › Requests & check-in for a new date.` : ''}`
       );
       broadcastTicketSync({ action: 'SHOP_CLOSED' });
       await recordAuditLog({
@@ -156,7 +173,7 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
     }
     const when = days.length > 1 ? `${formatDayDate(days[0])} to ${formatDayDate(days[days.length - 1])}` : formatDayDate(days[0]);
     toast.success(
-      `Shop closed: ${when}.${moved > 0 ? ` ${bookingsText(moved)} moved to Queue › Needs action for a new date.` : ''}`
+      `Shop closed: ${when}.${moved > 0 ? ` ${bookingsText(moved)} moved to Queue › Requests & check-in for a new date.` : ''}`
     );
     broadcastTicketSync({ action: 'SHOP_CLOSED' });
     await recordAuditLog({
@@ -190,8 +207,50 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
     });
   };
 
+  // Coming holidays and days off: what the owner decided for each
+  const holidaysCard = (
+<section className={CARD}>
+          <div className="px-5 sm:px-6 py-4 border-b border-slate-100">
+            <h2 className="font-display text-lg font-bold tracking-tight text-slate-900">Holidays and days off in {monthName}</h2>
+            <p className="text-sm text-slate-500">
+              {isOwner ? 'Tap one to change it. Holidays stay open unless you close them.' : 'Holidays stay open unless the owner closes them.'}
+            </p>
+          </div>
+          {comingDays.length === 0 && (
+            <p className="px-5 sm:px-6 py-6 text-sm text-slate-500">No holidays or days off this month. Sundays are always closed.</p>
+          )}
+          <ul className="p-3 sm:p-4 grid grid-cols-1 sm:grid-cols-2 gap-2 empty:hidden">
+            {comingDays.map(({ date, name }) => {
+              const early = closures.early?.get(date);
+              const isClosed = closures.has(date);
+              return (
+                <li key={date}>
+                  <button
+                    type="button"
+                    onClick={() => goToDay(date)}
+                    className="w-full h-full px-4 py-3 rounded-2xl border border-slate-200 bg-white hover:border-orange-300 hover:bg-orange-50/40 flex items-center justify-between gap-3 text-left text-sm transition cursor-pointer"
+                  >
+                    <span className="min-w-0">
+                      <span className="block font-semibold text-slate-900 break-words">{name}</span>
+                      <span className="block text-slate-500">{formatDayDate(date)}</span>
+                    </span>
+                    <span
+                      className={`shrink-0 px-2.5 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap ${
+                        isClosed ? 'bg-rose-100 text-rose-700' : early ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'
+                      }`}
+                    >
+                      {isClosed ? 'Closed' : early ? `Until ${clockText(early.closesAt)}` : 'Open'}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+  );
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] gap-5 items-start">
+    <div className="space-y-5">
       {/* Month */}
       <section className={`${CARD} p-3 sm:p-6`}>
         <div className="flex items-center justify-between gap-2">
@@ -217,10 +276,10 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
             >
               Today
             </button>
-            <button type="button" aria-label="Previous month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} className={ROUND_BTN}>
+            <button type="button" aria-label="Previous month" onClick={() => showMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} className={ROUND_BTN}>
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <button type="button" aria-label="Next month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} className={ROUND_BTN}>
+            <button type="button" aria-label="Next month" onClick={() => showMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} className={ROUND_BTN}>
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
@@ -260,7 +319,7 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
                 aria-pressed={isSelected}
                 title={reason ? `Closed: ${reason}` : early ? `Open until ${clockText(early.closesAt)}: ${early.reason}` : holiday}
                 onClick={() => pickDay(dateKey)}
-                className={`min-h-[4rem] sm:min-h-[5.5rem] min-w-0 rounded-2xl border-2 p-1 sm:p-2.5 flex flex-col items-center sm:items-start gap-0.5 text-left transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 ${
+                className={`min-h-[3.75rem] sm:min-h-[4.75rem] min-w-0 rounded-2xl border-2 p-1 sm:p-2 flex flex-col items-center sm:items-start gap-0.5 text-left transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 ${
                   // Highlights are borders only: orange = today, dark = the picked day
                   isToday ? 'border-orange-500' : isSelected ? 'border-slate-400' : reason ? 'border-rose-100' : early ? 'border-amber-100' : sunday ? 'border-transparent' : 'border-slate-100'
                 } ${
@@ -296,9 +355,10 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
                 {/* The holiday's name; the shop can still be open */}
                 {holiday && !reason && (
                   <>
-                    <span className={`text-[10px] sm:hidden leading-tight ${isPastDay ? 'text-slate-400' : 'text-sky-700'}`}>Holiday</span>
+                    <span className={`text-[10px] sm:hidden leading-tight ${isPastDay ? 'text-slate-400' : 'text-slate-600'}`}>Holiday</span>
                     <span
-                      className={`hidden sm:line-clamp-2 w-full text-xs leading-tight break-words ${isPastDay ? 'text-slate-400' : 'text-sky-700'}`}
+                      className={`hidden sm:line-clamp-2 w-full text-[11px] leading-tight hyphens-auto ${isPastDay ? 'text-slate-400' : 'text-slate-600'}`}
+                      lang="en"
                     >
                       {holiday}
                     </span>
@@ -323,26 +383,28 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
             <span className="w-3.5 h-3.5 rounded border-2 border-orange-500" /> Today
           </li>
           <li className="flex items-center gap-1.5">
-            <span className="w-3.5 h-3.5 rounded bg-rose-100 border border-rose-200" /> Closed by the owner
+            <span className="w-3.5 h-3.5 rounded bg-rose-100 border border-rose-200" /> Closed
           </li>
           <li className="flex items-center gap-1.5">
             <span className="w-3.5 h-3.5 rounded bg-amber-100 border border-amber-200" /> Half day
           </li>
           <li className="flex items-center gap-1.5">
-            <span className="font-semibold text-sky-700">Holiday</span> Open unless the owner closes it
+            <span className="w-3.5 h-3.5 rounded bg-slate-100 border border-slate-200" /> Sunday (closed)
           </li>
+          <li>Holidays are open unless the owner closes them</li>
         </ul>
       </section>
 
-      <div className="space-y-5">
+      {/* Under the calendar: the picked day, then the holidays and days off */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* The picked day */}
         <section id="calendar-day" className={`${CARD} scroll-mt-20`}>
-          <div className="px-5 py-4 border-b border-slate-100 space-y-3">
+          <div className="px-5 sm:px-6 py-4 border-b border-slate-100 space-y-3">
             <div>
               <h2 className="font-display text-lg font-bold tracking-tight text-slate-900">{formatFullDayDate(selected)}</h2>
               <span
                 className={`mt-1.5 inline-block max-w-full px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                  dayReason ? 'bg-rose-100 text-rose-700' : dayEarly ? 'bg-amber-100 text-amber-800' : isSunday ? 'bg-slate-100 text-slate-600' : 'bg-emerald-50 text-emerald-700'
+                  dayReason ? 'bg-rose-100 text-rose-700' : dayEarly ? 'bg-amber-100 text-amber-800' : isSunday || isPast ? 'bg-slate-100 text-slate-600' : 'bg-emerald-50 text-emerald-700'
                 }`}
               >
                 {dayReason
@@ -354,7 +416,7 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
               {dayBookings.length > 0 && <span className="ml-2 text-sm text-slate-500">{bookingsText(dayBookings.length)}</span>}
               {dayHoliday && (
                 <p className="mt-2 text-sm text-slate-600">
-                  <span className="font-semibold text-sky-700">Holiday: {dayHoliday}.</span>
+                  <span className="font-semibold text-slate-900">Holiday: {dayHoliday}.</span>
                   {!isPast && !isSunday && !dayReason && !dayEarly && ' The shop is open unless the owner changes it.'}
                 </p>
               )}
@@ -384,94 +446,51 @@ export default function InternalCalendarTab({ tickets, currentRole, currentUserN
               <button
                 type="button"
                 onClick={onOpenNeedsNewDate}
-                className="w-full h-10 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5"
+                className="w-full h-10 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold shadow-md shadow-orange-500/25 transition cursor-pointer inline-flex items-center justify-center"
               >
-                <Inbox className="w-4 h-4" />
                 {waiting} {waiting === 1 ? 'needs' : 'need'} a new date
               </button>
             )}
           </div>
           {dayBookings.length === 0 ? (
-            <p className="px-5 py-8 text-center text-sm text-slate-500">No online bookings on this day.</p>
+            <p className="px-5 sm:px-6 py-8 text-center text-sm text-slate-500">No online bookings on this day.</p>
           ) : (
-            <ul className="divide-y divide-slate-100 max-h-[26rem] overflow-y-auto">
-              {dayBookings.map((t) => {
+            <ul className="divide-y divide-slate-100">
+              {(showAll ? dayBookings : dayBookings.slice(0, DAY_PREVIEW)).map((t) => {
                 const notes = parseTicketNotes(t.notes);
                 const time = t.dropoff_window || notes.arrivalWindow;
                 return (
-                  <li key={t.id} className="px-5 py-3 text-sm">
-                    <p className="font-semibold text-slate-900 break-words">
-                      {t.customer_name || notes.customerName || 'Rider'}
-                      <span className="font-normal text-slate-500"> · {t.motorcycles?.model || 'Motorcycle'}</span>
-                    </p>
-                    <p className="text-slate-600 break-words">{t.service_type || 'General service'}</p>
-                    <p className="text-xs text-slate-500">
-                      {[time && formatArrivalWindow(time), `#${t.ticket_code}`].filter(Boolean).join(' · ')}
-                    </p>
+                  <li key={t.id} className="px-5 sm:px-6 py-3 text-sm flex items-start gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold text-slate-900 break-words">{t.customer_name || notes.customerName || 'Rider'}</p>
+                      <p className="text-slate-500 break-words">
+                        {[t.motorcycles?.model, t.motorcycles?.plate_number, t.service_type || 'General service'].filter(Boolean).join(' · ')}
+                      </p>
+                    </div>
+                    {time && (
+                      <span className="shrink-0 px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold whitespace-nowrap">
+                        {formatArrivalWindow(time)}
+                      </span>
+                    )}
                   </li>
                 );
               })}
             </ul>
           )}
+          {dayBookings.length > DAY_PREVIEW && (
+            <div className="px-5 sm:px-6 py-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowAll((v) => !v)}
+                className="text-sm font-semibold text-orange-600 hover:text-orange-700 cursor-pointer"
+              >
+                {showAll ? 'Show fewer' : `Show all ${dayBookings.length} bookings`}
+              </button>
+            </div>
+          )}
         </section>
 
-        {/* The next holidays, and what the owner decided for each */}
-        <section className={CARD}>
-          <div className="px-5 py-4 border-b border-slate-100">
-            <h2 className="font-display text-lg font-bold tracking-tight text-slate-900">Coming holidays</h2>
-            <p className="text-sm text-slate-500">
-              {isOwner ? 'Open unless you pick Half day or Closed.' : 'Open unless the owner closes them.'}
-            </p>
-          </div>
-          <ul className="divide-y divide-slate-100">
-            {holidays.map(({ date, name }) => {
-              const early = closures.early?.get(date);
-              const isClosed = closures.has(date);
-              return (
-                <li key={date}>
-                  <button
-                    type="button"
-                    onClick={() => goToDay(date)}
-                    className="w-full px-5 py-3 flex items-center justify-between gap-3 text-left text-sm hover:bg-slate-50 transition cursor-pointer"
-                  >
-                    <span className="min-w-0">
-                      <span className="block font-semibold text-slate-900 break-words">{name}</span>
-                      <span className="block text-xs text-slate-500">{formatFullDayDate(date)}</span>
-                    </span>
-                    <span
-                      className={`shrink-0 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                        isClosed ? 'bg-rose-100 text-rose-700' : early ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'
-                      }`}
-                    >
-                      {isClosed ? 'Closed' : early ? `Until ${clockText(early.closesAt)}` : 'Open'}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-
-        {/* What is already closed from today on */}
-        {upcomingClosed.length > 0 && (
-          <section className={CARD}>
-            <h2 className="px-5 py-4 border-b border-slate-100 font-display text-lg font-bold tracking-tight text-slate-900">Closed and half days</h2>
-            <ul className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
-              {upcomingClosed.map(({ date, text }) => (
-                <li key={date}>
-                  <button
-                    type="button"
-                    onClick={() => goToDay(date)}
-                    className="w-full px-5 py-3 flex items-center justify-between gap-3 text-left text-sm hover:bg-slate-50 transition cursor-pointer"
-                  >
-                    <span className="font-semibold text-slate-900 whitespace-nowrap">{formatDayDate(date)}</span>
-                    <span className="text-slate-500 truncate">{text}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
+        {holidaysCard}
       </div>
 
       {isClosing && (
