@@ -29,7 +29,6 @@ import {
   getNextService,
   formatServiceDate,
   nextServiceShort,
-  PMS_INTERVAL_MONTHS,
   suggestBikeToBook,
 } from '../../utils/serviceSchedule';
 import { CARD } from '../ui';
@@ -765,7 +764,7 @@ export default function OverviewTab({
           <div className="min-w-0">
             <h3 className="text-base font-bold text-slate-900">Maintenance reminder</h3>
             <p className="text-sm text-slate-500">
-              A friendly reminder {PMS_INTERVAL_MONTHS} months after the last service, by email. Come in sooner if something feels wrong.
+              MotoCare emails you a care tip every month after your last service. Come in sooner if something feels wrong.
             </p>
           </div>
           {onViewHistoryClick && serviceHistory.length > 0 && (
@@ -878,7 +877,7 @@ export default function OverviewTab({
         <div className="lg:col-span-5 p-5 sm:p-7 flex flex-col justify-between gap-5">
           <div className="space-y-3">
             <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
-              Find <span className="text-orange-500">MotoCare</span>
+              Find <span className="text-orange-500">Garahe Motoworks</span>
             </h3>
             <div className="space-y-2 text-sm text-slate-600">
               <p className="flex items-start gap-2">

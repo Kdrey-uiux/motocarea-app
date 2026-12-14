@@ -38,7 +38,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
   openDays: 'Monday – Saturday',
   openHours: '8:00 AM – 8:00 PM',
   closedDays: 'Sunday',
-  heroLocation: 'Santa Maria, Bulacan',
+  heroLocation: 'Garahe Motoworks',
   heroHeadline: 'Your Motorcycle Deserves Expert Care',
   heroDescription: 'Book a service online, follow every repair stage live, and ride out knowing exactly what was done.',
   services: [

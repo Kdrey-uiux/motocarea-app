@@ -287,7 +287,7 @@ export default function InternalLogin() {
         {/* Footer Note */}
         <div className="mt-6 pt-4 border-t border-slate-100 text-center">
           <p className="text-xs text-slate-500 font-medium">
-            MotoCare · Santa Maria, Bulacan
+            MotoCare · Garahe Motoworks
           </p>
         </div>
 
